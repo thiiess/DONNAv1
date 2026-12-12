@@ -273,6 +273,46 @@ final class InternalAssistantClient {
         AIOutputType.interpretation, .clarification, .proposal, .explanation
     ].map { tagPrefix(for: $0) }
 
+    // MARK: - Gentle rewrite (B2)
+
+    private static let rewritePrompt = """
+    Formuliere die Antwort einer Kalender-Assistentin ohne Schuld, Druck, Vorwurf oder Bewertung um.
+    Behalte alle Fakten, Uhrzeiten, Titel und Angebote bei. Beschreibe nur, was passiert ist, und biete höchstens eine konkrete Hilfe an.
+    Keine Ratschläge, keine Begründungen, keine Gesundheitstipps, keine Ausrufezeichen, höchstens 2 Sätze, Deutsch.
+    Beispiele:
+    "Du hast Lernen schon wieder vergessen!" -> "Lernen ist heute ausgefallen. Soll ich es auf morgen legen?"
+    "Du musst dich mehr anstrengen." -> "Diese Woche war viel los. Soll ich etwas für die nächste Woche anpassen?"
+    """
+
+    /// Rewrites a reply that ToneFilter flagged. Throws on any failure; the caller then
+    /// keeps the original text.
+    func rewriteGently(_ text: String) async throws -> String {
+        guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
+            throw AssistantError.missingAPIKey
+        }
+        let body: [String: Any] = [
+            "system_instruction": ["parts": [["text": Self.rewritePrompt]]],
+            "contents": [["role": "user", "parts": [["text": text]]]],
+            "generationConfig": [
+                "responseMimeType": "application/json",
+                "responseJsonSchema": [
+                    "type": "object",
+                    "properties": ["text": ["type": "string"]],
+                    "required": ["text"]
+                ] as [String: Any]
+            ]
+        ]
+        let data = try await Self.performWithFallback(
+            bodyData: try JSONSerialization.data(withJSONObject: body), apiKey: apiKey)
+        let raw = try extractText(from: data)
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let out = (obj["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !out.isEmpty else {
+            throw AssistantError.malformedResponse
+        }
+        return out
+    }
+
     // MARK: - Request with model fallback
 
     /// Sends the request to the primary model. On overload (429/5xx) or a network error

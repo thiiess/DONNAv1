@@ -64,6 +64,14 @@ final class InteractionOrchestrator {
         clearTransientState()
         phase = .interpreting
 
+        // Messages that speak of wanting to die get a fixed pointer to real help,
+        // never a calendar proposal. Checked before everything else.
+        if CrisisSupport.detect(userInput) {
+            lastAssistantMessage = CrisisSupport.answer
+            phase = .idle
+            return
+        }
+
         // Overview questions ("Was steht diese Woche an?") are answered on-device:
         // Gemini only ever sees an anonymised 12-hour window and no titles.
         if let overview = OverviewAnswers.detect(userInput) {
@@ -143,7 +151,18 @@ final class InteractionOrchestrator {
             return
         }
 
-        applyResponse(parsed)
+        // B2 tone check: on-device classifier (Mac with Apple Intelligence only); a flagged
+        // reply is rewritten by Gemini. Any failure keeps the original text.
+        var reviewed = parsed
+        if !Swift.Task.isCancelled, await ToneFilter.hasPressure(parsed.content),
+           let gentle = try? await assistantClient.rewriteGently(parsed.content) {
+            #if DEBUG
+            print("[DEBUG] ToneFilter: rewrote \"\(parsed.content)\" -> \"\(gentle)\"")
+            #endif
+            reviewed = ParsedAIResponse(outputType: parsed.outputType, content: gentle, proposalJSON: parsed.proposalJSON)
+        }
+
+        applyResponse(reviewed)
     }
 
     // MARK: - Consent lifecycle
