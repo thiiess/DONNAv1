@@ -72,6 +72,14 @@ final class InteractionOrchestrator {
             return
         }
 
+        // Questions about DONNA itself get fixed, verified answers: a language model
+        // would otherwise guess about features, bugs or privacy (Bloom, Kap. 7.4).
+        if let topic = AppHelpAnswers.detect(userInput) {
+            lastAssistantMessage = AppHelpAnswers.answer(topic)
+            phase = .idle
+            return
+        }
+
         let events       = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []
         let occurrences  = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
         let sleepWindows = (try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []
