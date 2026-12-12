@@ -30,7 +30,7 @@ enum AssistantError: LocalizedError {
 
 final class InternalAssistantClient {
 
-    private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
     private static let apiKeyName = "donna_gemini_api_key"
 
     // System prompt enforces the AI Interface Contract (Section 6 of the spec).
@@ -208,20 +208,17 @@ final class InternalAssistantClient {
            lastMsg.outputType == .clarification {
             isClarificationAnswer = true
             #if DEBUG
-            print("[DEBUG] InternalAssistantClient: clarification answer — adding [PROPOSAL] prefill (turn \(conversationHistory.count + 1))")
+            print("[DEBUG] InternalAssistantClient: clarification answer — adding [PROPOSAL] instruction (turn \(conversationHistory.count + 1))")
             #endif
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)"
+            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Deine Antwort MUSS mit dem Tag [PROPOSAL] beginnen und den vollständigen Vorschlag enthalten: zuerst die kurze deutsche Beschreibung, dann auf einer neuen Zeile den [PROPOSAL_DATA]-Block."
         } else {
             isClarificationAnswer = false
             currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)"
         }
+        // The request must end with this user turn: Gemini rejects requests ending with a
+        // model turn (HTTP 400), so the [PROPOSAL] format is enforced by the instruction above
+        // instead of a model-turn prefill.
         contents.append(["role": "user", "parts": [["text": currentUserText]]])
-        // Prefill: a trailing model turn forces Gemini to continue from this prefix,
-        // making it impossible to respond without a type tag.
-        // Gemini returns only the continuation text, so we prepend the tag after extraction.
-        if isClarificationAnswer {
-            contents.append(["role": "model", "parts": [["text": "[PROPOSAL] "]]])
-        }
 
         let body: [String: Any] = [
             "system_instruction": [
@@ -259,17 +256,23 @@ final class InternalAssistantClient {
         }
 
         var rawText = try extractText(from: data)
-        // Gemini returns only the continuation after a prefill turn.
-        // Prepend the seeded tag if it's not already present (guards against
-        // responses that repeat the tag themselves, possibly after whitespace).
+        // Safety net for clarification answers: if the model ignored the instruction and
+        // sent no tag at all, treat the reply as a proposal. A reply that already carries
+        // any known tag (e.g. a second [CLARIFICATION]) is left as it is.
         if isClarificationAnswer {
             let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-            rawText = trimmed.hasPrefix("[PROPOSAL]") ? trimmed : "[PROPOSAL] " + trimmed
+            let hasKnownTag = Self.knownTags.contains { trimmed.hasPrefix($0) }
+            rawText = hasKnownTag ? trimmed : "[PROPOSAL] " + trimmed
         }
         return rawText
     }
 
     // MARK: - Private helpers
+
+    /// Every type tag ResponseParser accepts — the same set `tagPrefix(for:)` produces.
+    private static let knownTags: [String] = [
+        AIOutputType.interpretation, .clarification, .proposal, .explanation
+    ].map { tagPrefix(for: $0) }
 
     private static func tagPrefix(for outputType: AIOutputType) -> String {
         switch outputType {

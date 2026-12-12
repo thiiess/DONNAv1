@@ -109,7 +109,9 @@ struct ChatView: View {
         isSending = true
 
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
-        let history = Array(allMessages.suffix(10))
+        // Error notices are stored as assistant messages; feeding them back to Gemini as
+        // model turns would teach it to answer with error text, so they stay out of the history.
+        let history = Array(allMessages.filter { !Self.isErrorNotice($0) }.suffix(10))
 
         _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text))
 
@@ -119,6 +121,15 @@ struct ChatView: View {
             isSending = false
             sendTask = nil
         }
+    }
+
+    private static let errorNoticePrefixes = [
+        "Serverfehler", "DONNA ist", "Netzwerkfehler", "API-Schlüssel", "Ungültige"
+    ]
+
+    private static func isErrorNotice(_ message: ChatMessage) -> Bool {
+        guard message.role == .assistant else { return false }
+        return errorNoticePrefixes.contains { message.content.hasPrefix($0) }
     }
 
     private func persistAssistantResponse(orchestrator: InteractionOrchestrator) {
