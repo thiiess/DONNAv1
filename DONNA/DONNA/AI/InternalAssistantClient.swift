@@ -37,9 +37,12 @@ final class InternalAssistantClient {
     private static let systemPrompt = """
     Du bist DONNAs interner Assistent. Du erhältst anonymisierten Kalender-Kontext und eine Nutzernachricht.
 
-    ABSOLUTE PFLICHT — GILT FÜR JEDE ANTWORT, AUCH IN MEHRZUG-GESPRÄCHEN:
-    Beginne JEDE Antwort mit genau einem dieser Tags: [INTERPRETATION], [CLARIFICATION], [PROPOSAL], [EXPLANATION].
-    Kein Text davor. Kein "Alles klar". Kein "Verstanden". Kein "Danke". Direkt mit dem Tag beginnen.
+    ANTWORTFORMAT — GILT FÜR JEDE ANTWORT, AUCH IN MEHRZUG-GESPRÄCHEN:
+    Du antwortest immer als JSON-Objekt mit den Feldern "type", "text" und "proposal".
+    "type" ist einer von: interpretation, clarification, proposal, explanation (entspricht den Tags [INTERPRETATION], [CLARIFICATION], [PROPOSAL], [EXPLANATION] unten).
+    "text" ist die kurze deutsche Beschreibung, ohne Tag. Kein "Alles klar", kein "Verstanden", kein "Danke".
+    "proposal" ist nur bei type=proposal gesetzt und enthält genau das Objekt, das unten im [PROPOSAL_DATA]-Block steht; sonst null.
+    Die Beispiele unten zeigen Tags und [PROPOSAL_DATA] nur, um den Inhalt zu erklären. Antworte trotzdem immer als JSON.
 
     TON (gilt für jeden Text nach dem Tag):
     Maximal 2 Sätze. Nie Ausrufezeichen. Nie "Super", "Toll", "Wunderbar", "Kein Problem".
@@ -210,7 +213,7 @@ final class InternalAssistantClient {
             #if DEBUG
             print("[DEBUG] InternalAssistantClient: clarification answer — adding [PROPOSAL] instruction (turn \(conversationHistory.count + 1))")
             #endif
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Deine Antwort MUSS mit dem Tag [PROPOSAL] beginnen und den vollständigen Vorschlag enthalten: zuerst die kurze deutsche Beschreibung, dann auf einer neuen Zeile den [PROPOSAL_DATA]-Block."
+            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal."
         } else {
             isClarificationAnswer = false
             currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)"
@@ -224,7 +227,14 @@ final class InternalAssistantClient {
             "system_instruction": [
                 "parts": [["text": Self.systemPrompt]]
             ],
-            "contents": contents
+            "contents": contents,
+            // Structured output: Gemini must answer with JSON matching `responseSchema`,
+            // so a missing or malformed type tag can no longer happen. The JSON is mapped
+            // back to the tagged text format below, so ResponseParser stays unchanged.
+            "generationConfig": [
+                "responseMimeType": "application/json",
+                "responseJsonSchema": Self.responseSchema
+            ]
         ]
 
         let bodyData: Data
@@ -256,6 +266,11 @@ final class InternalAssistantClient {
         }
 
         var rawText = try extractText(from: data)
+        // Map the structured JSON answer to the tagged format ResponseParser expects.
+        // If the model ever returns non-JSON text, it is passed on unchanged.
+        if let tagged = Self.taggedText(fromStructuredJSON: rawText) {
+            rawText = tagged
+        }
         // Safety net for clarification answers: if the model ignored the instruction and
         // sent no tag at all, treat the reply as a proposal. A reply that already carries
         // any known tag (e.g. a second [CLARIFICATION]) is left as it is.
@@ -273,6 +288,73 @@ final class InternalAssistantClient {
     private static let knownTags: [String] = [
         AIOutputType.interpretation, .clarification, .proposal, .explanation
     ].map { tagPrefix(for: $0) }
+
+    // MARK: - Structured output
+
+    /// JSON schema for every answer. `type` replaces the text tag, `text` is the short
+    /// German description, `proposal` replaces the [PROPOSAL_DATA] block.
+    /// All proposal fields except `type` are optional and nullable; buildCommand
+    /// already falls back to defaults for missing or null values.
+    static let responseSchema: [String: Any] = {
+        func nullable(_ type: String) -> [String: Any] { ["type": [type, "null"]] }
+        let proposalProperties: [String: Any] = [
+            "type": ["type": "string", "enum": [
+                "createEvent", "createTask", "createRoutine", "skipRoutine",
+                "updateRoutine", "setSleepWindow", "startRecoveryDay"
+            ]],
+            "title": nullable("string"), "date": nullable("string"),
+            "startHour": nullable("integer"), "startMinute": nullable("integer"),
+            "endHour": nullable("integer"), "endMinute": nullable("integer"),
+            "isAllDay": nullable("boolean"), "isLocked": nullable("boolean"),
+            "isAnnual": nullable("boolean"), "recurrence": nullable("string"),
+            "prepMinutes": nullable("integer"), "notes": nullable("string"),
+            "dueDate": nullable("string"), "priority": nullable("string"),
+            "frequency": nullable("string"), "durationMinutes": nullable("integer"),
+            "category": nullable("string"),
+            "preferredTimeHour": nullable("integer"), "preferredTimeMinute": nullable("integer"),
+            "routineTitle": nullable("string"), "reason": nullable("string"),
+            "bedtimeHour": nullable("integer"), "bedtimeMinute": nullable("integer"),
+            "wakeHour": nullable("integer"), "wakeMinute": nullable("integer")
+        ]
+        return [
+            "type": "object",
+            "properties": [
+                "type": ["type": "string", "enum": ["interpretation", "clarification", "proposal", "explanation"]],
+                "text": ["type": "string"],
+                "proposal": [
+                    "type": ["object", "null"],
+                    "properties": proposalProperties,
+                    "required": ["type"]
+                ] as [String: Any]
+            ],
+            "required": ["type", "text"]
+        ]
+    }()
+
+    /// Maps a structured JSON answer to the tagged text format ResponseParser expects:
+    /// `[TAG] text`, plus `\n[PROPOSAL_DATA]{…}[/PROPOSAL_DATA]` for proposals.
+    /// Returns nil when `raw` is not a JSON object of the expected shape.
+    static func taggedText(fromStructuredJSON raw: String) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let typeStr = obj["type"] as? String else { return nil }
+        let outputType: AIOutputType
+        switch typeStr {
+        case "interpretation": outputType = .interpretation
+        case "clarification":  outputType = .clarification
+        case "proposal":       outputType = .proposal
+        case "explanation":    outputType = .explanation
+        default: return nil
+        }
+        let text = (obj["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = tagPrefix(for: outputType) + " " + text
+        if outputType == .proposal,
+           let proposal = obj["proposal"] as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: proposal.filter { !($0.value is NSNull) }, options: [.sortedKeys]),
+           let json = String(data: data, encoding: .utf8) {
+            result += "\n[PROPOSAL_DATA]" + json + "[/PROPOSAL_DATA]"
+        }
+        return result
+    }
 
     private static func tagPrefix(for outputType: AIOutputType) -> String {
         switch outputType {

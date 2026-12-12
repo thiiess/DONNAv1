@@ -16,7 +16,7 @@ Hinweis: Xcode hatte das Test-Target zunächst als **visionOS** angelegt (`SDKRO
 ## Ausführen
 ```bash
 cd ~/Developer/DONNAv1/DONNA
-xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -E "Test Case|error:|Executed|TEST" | tail -40
+xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "test case|error:|executed|TEST (SUCCEEDED|FAILED)" | tail -40
 ```
 
 ## Was abgedeckt ist (`CoreLogicTests.swift`, In-Memory-Datenbank — echte Daten bleiben unberührt)
@@ -27,6 +27,12 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -E "Test
 - Erholungstag macht heutige Routinen optional, Undo stellt sie wieder her
 - Spalten-Layout überlappender Termine
 - „Ändern"-Editor: Felder bleiben erhalten, Ende vor Beginn wird korrigiert
+
+## `StructuredOutputTests.swift` (12.12.2026)
+- Gemini antwortet als JSON (`responseMimeType` + `responseJsonSchema`), `InternalAssistantClient.taggedText(fromStructuredJSON:)` übersetzt es ins Tag-Format für `ResponseParser`
+- Klärung, Vorschlag mit/ohne Daten, Erholungstag, Null-Felder fallen weg, Nicht-JSON bleibt unverändert
+
+Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).
 
 `ScienceEngineTests.swift` stammt aus V1 und wurde nie gebaut — falls es nach dem Einrichten nicht kompiliert, ist das der erste Fix.
 
