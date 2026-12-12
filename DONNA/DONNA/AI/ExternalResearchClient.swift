@@ -8,7 +8,7 @@ import Foundation
 
 final class ExternalResearchClient {
 
-    private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+    private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
     private static let apiKeyName = "donna_gemini_api_key"
 
     /// Performs a grounded web search for `query` and returns the raw response text.

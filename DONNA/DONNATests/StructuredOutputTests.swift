@@ -50,4 +50,20 @@ final class StructuredOutputTests: XCTestCase {
     func testSchemaIsSerializable() throws {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(InternalAssistantClient.responseSchema))
     }
+
+    func testProposalFieldsAreRequiredSoRecurrenceIsNotDropped() throws {
+        let props = try XCTUnwrap(InternalAssistantClient.responseSchema["properties"] as? [String: Any])
+        let proposal = try XCTUnwrap(props["proposal"] as? [String: Any])
+        let required = try XCTUnwrap(proposal["required"] as? [String])
+        XCTAssertTrue(required.contains("recurrence"))
+        XCTAssertTrue(required.contains("isAllDay"))
+    }
+
+    func testOnlyOverloadAndNetworkErrorsFallBack() {
+        XCTAssertTrue(InternalAssistantClient.isRetryable(.apiError(503, "")))
+        XCTAssertTrue(InternalAssistantClient.isRetryable(.apiError(429, "")))
+        XCTAssertTrue(InternalAssistantClient.isRetryable(.networkError("Zeitüberschreitung")))
+        XCTAssertFalse(InternalAssistantClient.isRetryable(.apiError(400, "")))
+        XCTAssertFalse(InternalAssistantClient.isRetryable(.missingAPIKey))
+    }
 }

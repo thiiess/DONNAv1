@@ -30,7 +30,13 @@ enum AssistantError: LocalizedError {
 
 final class InternalAssistantClient {
 
-    private static let endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+    /// Primary model first, then a fallback when Google's free tier is overloaded or slow.
+    /// 12.12.2026: gemini-3.8-flash took 45–70 s per answer (queueing, not thinking);
+    /// gemini-3.6-flash answered DONNA's test cases in 3–6 s.
+    private static let models = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    private static func endpoint(for model: String) -> String {
+        "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+    }
     private static let apiKeyName = "donna_gemini_api_key"
 
     // System prompt enforces the AI Interface Contract (Section 6 of the spec).
@@ -188,14 +194,6 @@ final class InternalAssistantClient {
         guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
             throw AssistantError.missingAPIKey
         }
-        guard var components = URLComponents(string: Self.endpoint) else {
-            throw AssistantError.invalidURL
-        }
-        components.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-        guard let url = components.url else {
-            throw AssistantError.invalidURL
-        }
-
         var contents: [[String: Any]] = conversationHistory.suffix(10).map { msg in
             let geminiRole = msg.role == .user ? "user" : "model"
             let text: String
@@ -249,26 +247,7 @@ final class InternalAssistantClient {
             throw AssistantError.networkError("Request-Serialisierung fehlgeschlagen: \(error.localizedDescription)")
         }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = bodyData
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await Self.session.data(for: request)
-        } catch {
-            throw AssistantError.networkError(error.localizedDescription)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw AssistantError.networkError("Keine HTTP-Antwort erhalten.")
-        }
-        guard http.statusCode == 200 else {
-            let body = String(data: data, encoding: .utf8) ?? "–"
-            throw AssistantError.apiError(http.statusCode, body)
-        }
+        let data = try await Self.performWithFallback(bodyData: bodyData, apiKey: apiKey)
 
         var rawText = try extractText(from: data)
         // Map the structured JSON answer to the tagged format ResponseParser expects.
@@ -293,6 +272,61 @@ final class InternalAssistantClient {
     private static let knownTags: [String] = [
         AIOutputType.interpretation, .clarification, .proposal, .explanation
     ].map { tagPrefix(for: $0) }
+
+    // MARK: - Request with model fallback
+
+    /// Sends the request to the primary model. On overload (429/5xx) or a network error
+    /// such as a timeout it retries once with the next model; other errors are thrown
+    /// at once. A cancelled request (Stopp button) is never retried.
+    private static func performWithFallback(bodyData: Data, apiKey: String) async throws -> Data {
+        var lastError: Error = AssistantError.invalidURL
+        for (index, model) in models.enumerated() {
+            do {
+                return try await perform(model: model, bodyData: bodyData, apiKey: apiKey,
+                                         timeout: index == 0 ? 20 : 25)
+            } catch let error as AssistantError {
+                lastError = error
+                guard index < models.count - 1, isRetryable(error), !Swift.Task.isCancelled else { throw error }
+                #if DEBUG
+                print("[DEBUG] InternalAssistantClient: \(model) failed (\(error)) — falling back to \(models[index + 1])")
+                #endif
+            }
+        }
+        throw lastError
+    }
+
+    static func isRetryable(_ error: AssistantError) -> Bool {
+        switch error {
+        case .apiError(let code, _): return [429, 500, 502, 503, 504].contains(code)
+        case .networkError:          return true
+        default:                     return false
+        }
+    }
+
+    private static func perform(model: String, bodyData: Data, apiKey: String, timeout: TimeInterval) async throws -> Data {
+        guard let url = URL(string: endpoint(for: model)) else { throw AssistantError.invalidURL }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // Key in a header instead of the URL, so it never shows up in logged URLs.
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        request.httpBody = bodyData
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw AssistantError.networkError(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw AssistantError.networkError("Keine HTTP-Antwort erhalten.")
+        }
+        guard http.statusCode == 200 else {
+            throw AssistantError.apiError(http.statusCode, String(data: data, encoding: .utf8) ?? "–")
+        }
+        return data
+    }
 
     // MARK: - Structured output
 
@@ -329,10 +363,12 @@ final class InternalAssistantClient {
                 "proposal": [
                     "type": ["object", "null"],
                     "properties": proposalProperties,
-                    "required": ["type"]
+                    // Every field is required but nullable: with optional fields Gemini
+                    // silently dropped e.g. "recurrence" ("jeden Dienstag" became one event).
+                    "required": Array(proposalProperties.keys).sorted()
                 ] as [String: Any]
             ],
-            "required": ["type", "text"]
+            "required": ["type", "text", "proposal"]
         ]
     }()
 
