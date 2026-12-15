@@ -52,12 +52,8 @@ struct RoutineEditorSheet: View {
         ) {
             EditorTitleField(prompt: "Wie heißt die Routine?", text: $title)
 
-            section("Wann") {
-                HStack(spacing: 8) {
-                    ForEach(Rhythm.allCases, id: \.self) { r in
-                        ChoiceChip(label: r.rawValue, isOn: rhythm == r) { withAnimation(DS.animation) { rhythm = r } }
-                    }
-                }
+            EditorSection("Wann") {
+                ChipRow(options: Rhythm.allCases, label: \.rawValue, selection: $rhythm)
                 if rhythm == .custom {
                     HStack(spacing: 6) {
                         ForEach(Routine.weekdayOrder, id: \.self) { day in
@@ -67,33 +63,20 @@ struct RoutineEditorSheet: View {
                 }
                 Toggle("Feste Uhrzeit", isOn: $hasTime.animation())
                 if hasTime {
-                    DatePicker("Uhrzeit", selection: $time, displayedComponents: .hourAndMinute)
+                    DatePicker("Um", selection: $time, displayedComponents: .hourAndMinute)
                 }
                 Text(hasTime ? "Erinnerung 15 Minuten vorher." : "Ohne Uhrzeit gibt es keine Erinnerung.")
                     .font(.caption)
                     .foregroundStyle(DS.Colors.textTertiary)
             }
 
-            section("Dauer") {
-                Stepper("\(minutes) Minuten", value: $minutes, in: 5...480, step: 5)
+            EditorSection("Dauer") {
+                StepperRow(label: "\(minutes) Minuten", value: $minutes, range: 5...480, step: 5)
             }
 
-            section("Bereich") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach([RoutineCategory.sport, .learning, .nutrition, .skincare, .sleep, .custom], id: \.self) { c in
-                        ChoiceChip(label: c.label, isOn: category == c) { category = c }
-                    }
-                }
+            EditorSection("Bereich") {
+                ChipRow(options: [RoutineCategory.sport, .learning, .nutrition, .skincare, .sleep, .custom], label: \.label, selection: $category)
             }
-        }
-        .tint(DS.Colors.warmAccent)
-        .foregroundStyle(DS.Colors.textPrimary)
-    }
-
-    private func section(_ name: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(name).font(.caption).foregroundStyle(DS.Colors.textTertiary)
-            content()
         }
     }
 

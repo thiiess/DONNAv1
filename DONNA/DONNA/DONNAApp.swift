@@ -40,6 +40,9 @@ struct DONNAApp: App {
     }()
 
     init() {
+        // Dates and 24-hour times in German, also where the system region is another one:
+        // the pickers on the Mac ignore the environment's locale.
+        UserDefaults.standard.set("de_DE", forKey: "AppleLocale")
         NotificationActionHandler.shared.install(container: sharedModelContainer)
     }
 
@@ -74,6 +77,9 @@ struct DONNAApp: App {
                     #if DEBUG
                     if TestEnvironment.isDemo {
                         DemoData.fill(sharedModelContainer.mainContext)
+                        #if os(macOS)
+                        DemoSnapshot.runIfRequested()
+                        #endif
                         return
                     }
                     #endif

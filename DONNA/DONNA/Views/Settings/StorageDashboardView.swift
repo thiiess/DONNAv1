@@ -35,16 +35,17 @@ struct StorageDashboardView: View {
     private var totalKB: Double { rows.map(\.estimatedKB).reduce(0, +) }
 
     var body: some View {
-        List {
-            overviewSection
-            detailSection
-            retentionSection
-            cleanupSection
+        Form {
+            Group {
+                overviewSection
+                detailSection
+                retentionSection
+                cleanupSection
+            }
+            .listRowBackground(DS.Colors.backgroundSecondary)
         }
-        .navigationTitle("Speicher")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
-        #endif
+        .donnaForm()
+        .donnaTitle("Speicher")
         .onAppear { loadStats() }
     }
 
@@ -56,11 +57,11 @@ struct StorageDashboardView: View {
                 Label("Gesamt (geschätzt)", systemImage: "internaldrive")
                 Spacer()
                 Text(formatKB(totalKB))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
                     .monospacedDigit()
             }
         } header: {
-            Text("Übersicht")
+            DonnaSectionHeader("Übersicht")
         }
     }
 
@@ -68,59 +69,58 @@ struct StorageDashboardView: View {
         Section {
             ForEach(rows) { row in
                 DisclosureGroup {
+                    layerRow("Aktuell", count: row.hotCount, color: DS.Colors.warmAccent)
                     if row.hasLayers {
-                        layerRow("HOT",  count: row.hotCount,  color: .orange)
-                        layerRow("WARM", count: row.warmCount, color: .yellow)
-                        layerRow("COLD", count: row.coldCount, color: .blue)
-                    } else {
-                        layerRow("HOT", count: row.hotCount, color: .orange)
+                        layerRow("Älter", count: row.warmCount, color: DS.Colors.warmAccent.opacity(0.5))
+                        layerRow("Archiviert", count: row.coldCount, color: DS.Colors.textTertiary)
                     }
                 } label: {
                     HStack {
                         Label(row.name, systemImage: row.icon)
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text("\(row.totalCount) Einträge")
+                            Text(row.totalCount == 1 ? "1 Eintrag" : "\(row.totalCount) Einträge")
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DS.Colors.textSecondary)
                             Text(formatKB(row.estimatedKB))
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(DS.Colors.textTertiary)
                                 .monospacedDigit()
                         }
                     }
                 }
             }
         } header: {
-            Text("Kategorien")
+            DonnaSectionHeader("Kategorien")
         } footer: {
-            Text("Geschätzte Werte – tatsächliche Größen können abweichen.")
+            Text("Die Größen sind geschätzt.").foregroundStyle(DS.Colors.textTertiary)
         }
     }
 
     private var retentionSection: some View {
         Section {
-            Picker("HOT-Zeitraum", selection: $hotPeriodMonths) {
+            Picker("Alles behalten für", selection: $hotPeriodMonths) {
                 ForEach(hotOptions, id: \.self) { months in
-                    Text("\(months) Monate").tag(months)
+                    Text(months == 1 ? "1 Monat" : "\(months) Monate").tag(months)
                 }
             }
             .onChange(of: hotPeriodMonths) { _, newValue in
                 UserDefaults.standard.set(newValue, forKey: DataLifecycleManager.hotPeriodMonthsKey)
             }
 
-            Picker("Chat-Verlauf", selection: $chatHistoryMonths) {
+            Picker("Chat behalten für", selection: $chatHistoryMonths) {
                 ForEach(chatOptions, id: \.self) { months in
-                    Text("\(months) Monate").tag(months)
+                    Text(months == 1 ? "1 Monat" : "\(months) Monate").tag(months)
                 }
             }
             .onChange(of: chatHistoryMonths) { _, newValue in
                 UserDefaults.standard.set(newValue, forKey: DataLifecycleManager.chatHistoryMonthsKey)
             }
         } header: {
-            Text("Aufbewahrungsfristen")
+            DonnaSectionHeader("Aufbewahrungsfristen")
         } footer: {
-            Text("Ältere Einträge werden beim nächsten Bereinigen komprimiert oder gelöscht.")
+            Text("Älteres wird beim Aufräumen zusammengefasst, alte Chatnachrichten werden gelöscht. DONNA räumt einmal pro Woche auf.")
+                .foregroundStyle(DS.Colors.textTertiary)
         }
     }
 
@@ -133,26 +133,27 @@ struct StorageDashboardView: View {
                     if isRunning {
                         ProgressView()
                             .padding(.trailing, 4)
-                        Text("Wird bereinigt…")
+                        Text("Wird aufgeräumt …")
                     } else {
-                        Label("Jetzt bereinigen", systemImage: "sparkles.rectangle.stack")
+                        SettingsAction("Jetzt aufräumen", icon: "sparkles")
                     }
                 }
             }
+            .buttonStyle(.plain)
             .disabled(isRunning)
             .confirmationDialog(
-                "Speicher bereinigen?",
+                "Jetzt aufräumen?",
                 isPresented: $showConfirmClean,
                 titleVisibility: .visible
             ) {
-                Button("Bereinigen", role: .destructive) { runCleanup() }
+                Button("Aufräumen", role: .destructive) { runCleanup() }
             } message: {
                 Text("Alte Einträge werden komprimiert. Chat-Nachrichten älter als \(chatHistoryMonths) Monate werden gelöscht. Dies kann nicht rückgängig gemacht werden.")
             }
         } footer: {
             if let last = UserDefaults.standard.object(forKey: "donna_lifecycle_lastRun") as? Date {
-                Text("Zuletzt bereinigt: \(last.formatted(date: .abbreviated, time: .shortened))")
-                    .foregroundStyle(.secondary)
+                Text("Zuletzt aufgeräumt: \(last.formatted(date: .abbreviated, time: .shortened))")
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
         }
     }
@@ -169,7 +170,7 @@ struct StorageDashboardView: View {
             Spacer()
             Text("\(count)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Colors.textSecondary)
                 .monospacedDigit()
         }
         .padding(.leading, 8)

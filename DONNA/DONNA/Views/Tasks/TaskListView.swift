@@ -49,11 +49,9 @@ struct TaskListView: View {
         NavigationStack {
             Group {
                 if openTasks.isEmpty && recentlyDone.isEmpty {
-                    VStack(spacing: DS.Spacing.vertical) {
-                        Text("Keine offenen Aufgaben").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
-                        ChoiceChip(label: "Aufgabe anlegen", isOn: true) { showingCreationSheet = true }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    DonnaEmptyState(icon: "checkmark.circle", title: "Noch keine Aufgaben",
+                                    text: "Alles, was du einmal erledigen möchtest. Ein Datum ist nicht nötig.",
+                                    button: "Aufgabe anlegen") { showingCreationSheet = true }
                 } else {
                     List {
                         ForEach(sections, id: \.title) { section in
@@ -66,9 +64,7 @@ struct TaskListView: View {
                                         })
                                     }
                                     .buttonStyle(.plain)
-                                    .listRowBackground(Color.clear)
-                                    .listRowSeparator(.hidden)
-                                    .listRowInsets(EdgeInsets(top: 4, leading: DS.Spacing.horizontal, bottom: 4, trailing: DS.Spacing.horizontal))
+                                    .donnaListRow()
                                     #if os(iOS)
                                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                         Button {
@@ -106,9 +102,7 @@ struct TaskListView: View {
                                 }
                             } header: {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(section.title)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(DS.Colors.warmAccent)
+                                    DonnaSectionHeader(section.title)
                                     if let subtitle = section.subtitle {
                                         Text(subtitle)
                                             .font(.caption2)
@@ -116,6 +110,7 @@ struct TaskListView: View {
                                     }
                                 }
                                 .textCase(nil)
+                                .donnaListHeader()
                             }
                         }
                         if !recentlyDone.isEmpty {
@@ -126,7 +121,7 @@ struct TaskListView: View {
                                         .donnaListRow()
                                 }
                             } header: {
-                                DonnaSectionHeader("Zuletzt erledigt")
+                                DonnaSectionHeader("Zuletzt erledigt").donnaListHeader()
                             }
                         }
                     }
@@ -139,10 +134,8 @@ struct TaskListView: View {
             .background(DS.Colors.appBackground)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showingCreationSheet = true } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(DS.Colors.warmAccent)
-                    }
+                    Button { showingCreationSheet = true } label: { Label("Neue Aufgabe", systemImage: "plus") }
+                        .tint(DS.Colors.warmAccent)
                 }
             }
             .sheet(isPresented: $showingCreationSheet) {

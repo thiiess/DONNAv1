@@ -100,6 +100,9 @@ struct ContentView: View {
         .id(router.tab)
         .tint(DS.Colors.warmAccent)
         .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 112) }
+        #if DEBUG
+        .modifier(DemoSheet())
+        #endif
         #endif
     }
 }

@@ -13,17 +13,19 @@ struct ChatView: View {
     @State private var router = AppRouter.shared
 
     var body: some View {
+        #if os(iOS)
+        NavigationStack { chat.donnaTitle("DONNA") }
+        #else
+        chat.navigationTitle("DONNA")
+        #endif
+    }
+
+    private var chat: some View {
         VStack(spacing: 0) {
             BriefingCardView()
 
             if let orchestrator {
-                if orchestrator.phase == .awaitingConsent {
-                    ProposalFeedView(orchestrator: orchestrator)
-                        .frame(maxHeight: orchestrator.isEditingProposal ? 380 : 200)
-                    Divider()
-                }
-
-                ChatMessageList(onSend: handleSend)
+                ChatMessageList(orchestrator: orchestrator)
 
                 Divider()
             } else {
@@ -92,7 +94,6 @@ struct ChatView: View {
             .padding(.vertical, 12)
         }
         .background(DS.Colors.appBackground)
-        .navigationTitle("DONNA")
         .task {
             if orchestrator == nil {
                 orchestrator = InteractionOrchestrator(modelContext: modelContext)
@@ -213,23 +214,38 @@ private struct ChatMessageList: View {
         filter: #Predicate<ChatMessage> { !$0.isBriefing },
         sort: \ChatMessage.timestamp
     ) private var messages: [ChatMessage]
-    let onSend: () -> Void
+    let orchestrator: InteractionOrchestrator
+
+    private var isWaiting: Bool { orchestrator.phase == .awaitingConsent }
+
+    /// The open proposal is shown as a card at the end, not a second time as a bubble.
+    private var shown: [ChatMessage] {
+        isWaiting && messages.last?.outputType == .proposal && messages.last?.role == .assistant ? messages.dropLast() : messages
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if messages.isEmpty {
-                        Text("Hallo. Was beschäftigt dich heute?")
-                            .font(DS.Typography.body)
-                            .foregroundStyle(DS.Colors.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, DS.Spacing.section)
+                        VStack(spacing: 8) {
+                            Text("Hallo. Was beschäftigt dich heute?")
+                                .font(DS.Typography.heading)
+                                .foregroundStyle(DS.Colors.textPrimary)
+                            Text("Schreib zum Beispiel „Zahnarzt morgen um 10“ oder „Verschieb Sport auf 18 Uhr“.")
+                                .font(.callout)
+                                .foregroundStyle(DS.Colors.textSecondary)
+                        }
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 340)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 64)
                     }
-                    ForEach(messages) { message in
+                    ForEach(shown) { message in
                         MessageBubble(message: message)
                             .id(message.id)
                     }
+                    if isWaiting { ProposalCard(orchestrator: orchestrator).padding(.top, 4) }
                 }
                 .padding()
                 Color.clear.frame(height: 1).id("bottom")
@@ -242,6 +258,8 @@ private struct ChatMessageList: View {
                 NotificationScheduler.shared.updateBadgeCount(modelContext: modelContext)
             }
             .onAppear { scrollToBottom(proxy: proxy) }
+            .onChange(of: isWaiting) { _, _ in scrollToBottom(proxy: proxy) }
+            .onChange(of: orchestrator.isEditingProposal) { _, _ in scrollToBottom(proxy: proxy) }
             // Bounded viewport: without this the ScrollView can report its full
             // content height and drive the window to grow with the chat history.
             .frame(maxHeight: .infinity)

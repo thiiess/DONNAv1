@@ -7,6 +7,8 @@ import SwiftData
 @MainActor
 enum DemoData {
     static func fill(_ context: ModelContext) {
+        AppRouter.shared.tab = UserDefaults.standard.string(forKey: "donna_tab").flatMap(AppTab.init(rawValue:)) ?? .donna
+        if UserDefaults.standard.bool(forKey: "donna_empty") { return }
         let h = CommandHandler(modelContext: context)
         let cal = Calendar.current
         func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
@@ -40,7 +42,6 @@ enum DemoData {
         }
         try? context.save()
         DONNAUndoManager.shared.clear()
-        AppRouter.shared.tab = UserDefaults.standard.string(forKey: "donna_tab").flatMap(AppTab.init(rawValue:)) ?? .donna
     }
 }
 #endif
@@ -57,10 +58,60 @@ struct DemoSheet: ViewModifier {
             switch name {
             case "task": TaskEditorSheet()
             case "routine": RoutineEditorSheet()
-            case "event": EventCreationSheet()
+            case "event": EventEditorSheet()
+            case "eventEdit": DemoPick<CalendarEvent> { EventEditorSheet(event: $0) } match: { $0.title == "Zahnarzt" }
+            case "taskEdit": DemoPick<DONNATask> { TaskEditorSheet(task: $0) } match: { $0.title == "Folien abgeben" }
+            case "routineEdit": DemoPick<Routine> { RoutineEditorSheet(routine: $0) } match: { $0.title == "Gym" }
+            case "routineDetail": NavigationStack { DemoPick<Routine> { RoutineDetailView(routine: $0) } match: { $0.title == "Sport" } }
+            case "profile": NavigationStack { LearnedProfileView() }
+            case "storage": NavigationStack { StorageDashboardView() }
             default: OnboardingView()
             }
         }
+    }
+}
+#endif
+
+#if DEBUG
+/// The first matching entry of the example data.
+private struct DemoPick<Model: PersistentModel>: View {
+    @Query private var items: [Model]
+    let content: (Model) -> AnyView
+    let match: (Model) -> Bool
+
+    init(content: @escaping (Model) -> some View, match: @escaping (Model) -> Bool) {
+        self.content = { AnyView(content($0)) }
+        self.match = match
+    }
+
+    var body: some View {
+        if let item = items.first(where: match) { content(item) }
+    }
+}
+#endif
+
+#if DEBUG && os(macOS)
+import AppKit
+
+/// `-donna_snapshot /path.png`: the demo draws its own window (and an open sheet) into a
+/// file and quits. Works without screen access, also while the Mac is locked.
+@MainActor
+enum DemoSnapshot {
+    static func runIfRequested() {
+        guard TestEnvironment.isDemo, let path = UserDefaults.standard.string(forKey: "donna_snapshot") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            if let window = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }) {
+                save(window.attachedSheet ?? window, to: path)
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private static func save(_ window: NSWindow, to path: String) {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }
 #endif

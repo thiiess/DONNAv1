@@ -41,51 +41,41 @@ struct TaskEditorSheet: View {
             canSave: !trimmedTitle.isEmpty,
             onSave: save,
             deleteLabel: task == nil ? nil : "Aufgabe löschen",
-            onDelete: {
-                if let task { _ = CommandHandler(modelContext: modelContext).execute(.deleteTask(id: task.id)) }
-            },
+            deleteActions: task.map { task in
+                [EditorDelete("Löschen") { _ = CommandHandler(modelContext: modelContext).execute(.deleteTask(id: task.id)) }]
+            } ?? [],
             subject: task.map { ChatSubject(kind: .task, id: $0.id, title: $0.title) }
         ) {
             EditorTitleField(prompt: "Was ist zu tun?", text: $title)
             dateSection
             prioritySection
-            TextField("Notizen", text: $notes, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(3...8)
-                .foregroundStyle(DS.Colors.textPrimary)
+            EditorNotesField(text: $notes)
         }
     }
 
     private var dateSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        EditorSection("Wann") {
+            FlowLayout(spacing: 8) {
                 ChoiceChip(label: "Kein Datum", isOn: !hasDate) { withAnimation(DS.animation) { hasDate = false; hasTime = false } }
                 ChoiceChip(label: "Heute", isOn: isDay(0)) { pickDay(0) }
                 ChoiceChip(label: "Morgen", isOn: isDay(1)) { pickDay(1) }
             }
             if hasDate {
-                DatePicker("Fällig am", selection: $due, displayedComponents: .date)
+                DatePicker("Tag", selection: $due, displayedComponents: .date)
                 Toggle("Uhrzeit", isOn: $hasTime.animation())
                 if hasTime {
-                    DatePicker("Fällig um", selection: $due, displayedComponents: .hourAndMinute)
+                    DatePicker("Um", selection: $due, displayedComponents: .hourAndMinute)
                 }
                 Text(hasTime ? "Erinnerung 30 Minuten vorher." : "Erinnerung am Morgen des Tages.")
                     .font(.caption)
                     .foregroundStyle(DS.Colors.textTertiary)
             }
         }
-        .tint(DS.Colors.warmAccent)
-        .foregroundStyle(DS.Colors.textPrimary)
     }
 
     private var prioritySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Priorität").font(.caption).foregroundStyle(DS.Colors.textTertiary)
-            HStack(spacing: 8) {
-                ForEach(Priority.allCases, id: \.self) { p in
-                    ChoiceChip(label: p.label, isOn: priority == p) { priority = p }
-                }
-            }
+        EditorSection("Priorität") {
+            ChipRow(options: Priority.allCases, label: \.label, selection: $priority)
         }
     }
 

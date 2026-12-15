@@ -1,5 +1,66 @@
 import SwiftUI
 
+/// One answer in the question before deleting.
+struct EditorDelete: Identifiable {
+    let id = UUID()
+    let label: String
+    let run: () -> Void
+    init(_ label: String, run: @escaping () -> Void) {
+        self.label = label
+        self.run = run
+    }
+}
+
+/// Several options, one chosen. Wraps onto a second line when there is no room.
+struct ChipRow<Option: Hashable>: View {
+    let options: [Option]
+    let label: (Option) -> String
+    @Binding var selection: Option
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(options, id: \.self) { option in
+                ChoiceChip(label: label(option), isOn: selection == option) {
+                    withAnimation(DS.animation) { selection = option }
+                }
+            }
+        }
+    }
+}
+
+/// Places views next to each other and continues on the next line when the row is full.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: proposal.width ?? rows.width, height: rows.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, arrange(subviews, width: bounds.width).points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (points: [CGPoint], width: CGFloat, height: CGFloat) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return (points, widest, y + rowHeight)
+    }
+}
+
 /// Shared frame of every editor: title, content, optional delete, cancel and save.
 struct EditorSheet<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +71,9 @@ struct EditorSheet<Content: View>: View {
     /// Called on save; the sheet closes afterwards.
     let onSave: () -> Void
     var deleteLabel: String? = nil
-    var onDelete: () -> Void = {}
+    /// The question before deleting; nil = deleteLabel as a question.
+    var deleteQuestion: String? = nil
+    var deleteActions: [EditorDelete] = []
     /// Shows „DONNA fragen": closes the editor and opens the chat about this entry.
     var subject: ChatSubject? = nil
     @ViewBuilder let content: Content
@@ -20,10 +83,10 @@ struct EditorSheet<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DS.Colors.textSecondary)
+                .font(DS.Typography.subheading)
+                .foregroundStyle(DS.Colors.textPrimary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(.vertical, 14)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Spacing.section) {
@@ -31,14 +94,15 @@ struct EditorSheet<Content: View>: View {
                     if let subject { AskDonnaButton(subject: subject) { dismiss() } }
                     if let deleteLabel {
                         Button(deleteLabel) { confirmsDelete = true }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(DS.Colors.destructive)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 8)
+                            .buttonStyle(.donna(.destructive, fillsWidth: true))
+                            .padding(.top, -12)
                     }
                 }
                 .padding(.horizontal, DS.Spacing.horizontal)
                 .padding(.vertical, DS.Spacing.section)
+                .tint(DS.Colors.warmAccent)
+                .foregroundStyle(DS.Colors.textPrimary)
+                .donnaRows()
             }
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
@@ -50,14 +114,11 @@ struct EditorSheet<Content: View>: View {
                     .foregroundStyle(DS.Colors.textSecondary)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button {
+                Button(saveLabel) {
                     onSave()
                     dismiss()
-                } label: {
-                    Text(saveLabel).foregroundStyle(canSave ? DS.Colors.onAccent : DS.Colors.textTertiary)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DS.Colors.warmAccent)
+                .buttonStyle(.donna)
                 .disabled(!canSave)
                 .keyboardShortcut(.defaultAction)
             }
@@ -66,12 +127,14 @@ struct EditorSheet<Content: View>: View {
         }
         .background(DS.Colors.backgroundPrimary)
         #if os(macOS)
-        .frame(minWidth: 420, idealWidth: 440, minHeight: 480, idealHeight: 560)
+        .frame(minWidth: 420, idealWidth: 440, minHeight: 520, idealHeight: 620)
         #endif
-        .confirmationDialog("\(deleteLabel ?? "Löschen")?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) {
-                onDelete()
-                dismiss()
+        .confirmationDialog(deleteQuestion ?? "\(deleteLabel ?? "Löschen")?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            ForEach(deleteActions) { action in
+                Button(action.label, role: .destructive) {
+                    action.run()
+                    dismiss()
+                }
             }
         }
     }
@@ -87,14 +150,8 @@ struct AskDonnaButton: View {
             AppRouter.shared.ask(about: subject)
         } label: {
             Label("DONNA fragen", systemImage: "bubble.left.and.bubble.right")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(DS.Colors.warmAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(DS.Colors.warmAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: DS.Radius.card))
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.donna(.secondary, fillsWidth: true))
     }
 }
 

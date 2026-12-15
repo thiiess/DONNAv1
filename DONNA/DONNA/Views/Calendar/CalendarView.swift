@@ -13,7 +13,12 @@ private enum CalendarMode: String, CaseIterable {
 
 struct CalendarView: View {
     @State private var selectedDate: Date = .now
-    @State private var calendarMode: CalendarMode = .day
+    @State private var calendarMode: CalendarMode = {
+        #if DEBUG
+        if TestEnvironment.isDemo, let mode = UserDefaults.standard.string(forKey: "donna_mode").flatMap(CalendarMode.init(rawValue:)) { return mode }
+        #endif
+        return .day
+    }()
     @State private var showingCreationSheet = false
 
     var body: some View {
@@ -65,21 +70,19 @@ struct CalendarView: View {
             .background(DS.Colors.appBackground)
             .donnaTitle("Kalender")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showingCreationSheet = true } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(DS.Colors.warmAccent)
-                    }
-                }
                 ToolbarItem(placement: Self.todayPlacement) {
                     Button("Heute") {
                         withAnimation(DS.animation) { selectedDate = .now }
                     }
                     .foregroundStyle(DS.Colors.warmAccent)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showingCreationSheet = true } label: { Label("Neuer Termin", systemImage: "plus") }
+                        .tint(DS.Colors.warmAccent)
+                }
             }
             .sheet(isPresented: $showingCreationSheet) {
-                EventCreationSheet(initialDate: selectedDate)
+                EventEditorSheet(initialDate: selectedDate)
             }
         }
     }
@@ -96,7 +99,7 @@ struct CalendarView: View {
         }
     }
     #else
-    private static let todayPlacement = ToolbarItemPlacement.secondaryAction
+    private static let todayPlacement = ToolbarItemPlacement.primaryAction
     #endif
 
     // MARK: - Navigation Header
@@ -124,7 +127,6 @@ struct CalendarView: View {
                     Text(selectedDate, format: .dateTime.day().month(.wide).year())
                         .font(DS.Typography.subheading)
                         .foregroundStyle(DS.Colors.textPrimary)
-                        .fontDesign(.default)
                         .monospacedDigit()
                 }
             case .week:
@@ -190,7 +192,9 @@ private struct WeekView: View {
 
     @Query private var allEvents: [CalendarEvent]
     @Query private var allOccurrences: [RoutineOccurrence]
+    @Query(filter: #Predicate<DONNATask> { $0.dueDate != nil }) private var datedTasks: [DONNATask]
     @State private var selectedEvent: CalendarEvent? = nil
+    @State private var selectedTask: DONNATask?
 
     private var days: [Date] {
         (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: weekStart) }
@@ -202,8 +206,10 @@ private struct WeekView: View {
                 ForEach(days, id: \.self) { day in
                     WeekDayRow(day: day,
                                events: eventsOn(day),
+                               tasks: datedTasks.filter { $0.status != .cancelled && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: day) },
                                occurrences: occurrencesOn(day),
                                onEventTap: { selectedEvent = $0 },
+                               onTaskTap: { selectedTask = $0 },
                                onDayTap: { onSelectDay(day) })
                     Rectangle()
                         .fill(DS.Colors.separator)
@@ -212,8 +218,9 @@ private struct WeekView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
         .sheet(item: $selectedEvent) { event in
-            EventDetailView(event: event)
+            EventEditorSheet(event: event)
         }
     }
 
@@ -233,8 +240,10 @@ private struct WeekView: View {
 private struct WeekDayRow: View {
     let day: Date
     let events: [CalendarEvent]
+    let tasks: [DONNATask]
     let occurrences: [RoutineOccurrence]
     let onEventTap: (CalendarEvent) -> Void
+    let onTaskTap: (DONNATask) -> Void
     let onDayTap: () -> Void
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
@@ -242,51 +251,75 @@ private struct WeekDayRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(day, format: .dateTime.weekday(.wide).day().month(.abbreviated))
-                .font(.caption.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isToday ? DS.Colors.warmAccent : DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDayTap)
 
-            if !events.isEmpty || !occurrences.isEmpty {
-                ForEach(events) { event in
-                    HStack(spacing: 6) {
-                        Circle().fill(DS.Colors.warmAccent).frame(width: 6, height: 6)
-                        Text(event.title).font(.caption).foregroundStyle(DS.Colors.textPrimary)
-                        Spacer()
-                        if event.isAnnual || event.spansWholeDay {
-                            Text("ganztägig").font(.caption2).foregroundStyle(DS.Colors.textTertiary)
-                        } else {
-                            Text(event.startTime, format: .dateTime.hour().minute())
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(DS.Colors.textSecondary)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { onEventTap(event) }
-                }
-                ForEach(occurrences) { occ in
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(occ.status == .completed ? DS.Colors.success : DS.Colors.textTertiary)
-                            .frame(width: 6, height: 6)
-                        Text(occ.routine?.title ?? "Routine")
-                            .font(.caption)
-                            .foregroundStyle(DS.Colors.textPrimary)
-                        Spacer()
-                        if NotificationPlanner.hasTime(occ) {
-                            Text(occ.scheduledDate, format: .dateTime.hour().minute())
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(DS.Colors.textTertiary)
-                        }
-                    }
-                }
-            }
+            ForEach(lines) { line in lineView(line) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, DS.Spacing.horizontal)
         .padding(.vertical, 10)
         .background(isToday ? DS.Colors.warmAccent.opacity(0.06) : Color.clear)
+    }
+
+    private struct Line: Identifiable {
+        let id: UUID
+        let title: String
+        var icon = "circle.fill"
+        let color: Color
+        /// nil = no time of day, listed first.
+        let time: Date?
+        var isDone = false
+        let action: () -> Void
+    }
+
+    /// Everything of the day in the order it happens.
+    private var lines: [Line] {
+        let fromEvents = events.map { event in
+            Line(id: event.id, title: event.title, color: DS.Colors.warmAccent,
+                 time: event.isAnnual || event.spansWholeDay ? nil : event.startTime) { onEventTap(event) }
+        }
+        let fromTasks = tasks.map { task in
+            let done = task.status == .completed
+            return Line(id: task.id, title: task.title, icon: done ? "checkmark.circle.fill" : "circle",
+                        color: done ? DS.Colors.success : DS.Colors.priority(task.priority),
+                        time: task.dueTimeIncluded ? task.dueDate : nil, isDone: done) { onTaskTap(task) }
+        }
+        let fromRoutines = occurrences.map { occ in
+            let done = occ.status == .completed
+            return Line(id: occ.id, title: occ.routine?.title ?? "Routine", icon: done ? "checkmark.circle.fill" : "arrow.clockwise",
+                        color: done ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom),
+                        time: NotificationPlanner.hasTime(occ) ? occ.scheduledDate : nil,
+                        isDone: occ.status != .scheduled, action: onDayTap)
+        }
+        let all = fromEvents + fromTasks + fromRoutines
+        return all.filter { $0.time == nil } + all.filter { $0.time != nil }.sorted { $0.time! < $1.time! }
+    }
+
+    private func lineView(_ line: Line) -> some View {
+        Button(action: line.action) {
+            HStack(spacing: 8) {
+                Image(systemName: line.icon)
+                    .font(line.icon == "circle.fill" ? .system(size: 7) : .caption2)
+                    .foregroundStyle(line.color)
+                    .frame(width: 14)
+                Text(line.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .foregroundStyle(line.isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                Spacer()
+                if let time = line.time {
+                    Text(time, format: .dateTime.hour().minute())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(DS.Colors.textSecondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -297,7 +330,7 @@ private struct MonthView: View {
     var onSelectDay: (Date) -> Void = { _ in }
 
     @Query private var allEvents: [CalendarEvent]
-    @Query private var allOccurrences: [RoutineOccurrence]
+    @Query(filter: #Predicate<DONNATask> { $0.dueDate != nil }) private var datedTasks: [DONNATask]
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
     /// German two-letter weekday names, rotated to the calendar's first weekday so the
@@ -357,10 +390,10 @@ private struct MonthView: View {
         return days
     }
 
+    /// Events and open tasks. Routines stay out: with a daily one every day had a dot.
     private func hasActivity(on day: Date) -> Bool {
-        let cal = Calendar.current
-        return allEvents.contains { $0.occurs(on: day) }
-            || allOccurrences.contains { cal.isDate($0.scheduledDate, inSameDayAs: day) }
+        allEvents.contains { $0.occurs(on: day) }
+            || datedTasks.contains { $0.status == .open && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: day) }
     }
 }
 

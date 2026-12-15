@@ -32,7 +32,7 @@ struct RoutineListView: View {
                                     .donnaListRow()
                             }
                         } header: {
-                            DonnaSectionHeader("Alle Routinen")
+                            DonnaSectionHeader("Alle Routinen").donnaListHeader()
                         }
                     }
                     .listStyle(.plain)
@@ -53,16 +53,9 @@ struct RoutineListView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: DS.Spacing.vertical) {
-            Image(systemName: "arrow.clockwise").font(.largeTitle).foregroundStyle(DS.Colors.warmAccent)
-            Text("Noch keine Routinen").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
-            Text("Eine Routine ist etwas, das regelmäßig wiederkommt, zum Beispiel Sport oder Lernen.")
-                .font(DS.Typography.caption)
-                .foregroundStyle(DS.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-            ChoiceChip(label: "Routine anlegen", isOn: true) { isCreating = true }
-        }
-        .padding(DS.Spacing.section)
+        DonnaEmptyState(icon: "arrow.clockwise", title: "Noch keine Routinen",
+                        text: "Eine Routine ist etwas, das regelmäßig wiederkommt, zum Beispiel Sport oder Lernen.",
+                        button: "Routine anlegen") { isCreating = true }
     }
 
     @ViewBuilder
@@ -73,25 +66,13 @@ struct RoutineListView: View {
                     OccurrenceRow(occurrence: occ).donnaListRow()
                 }
             } header: {
-                DonnaSectionHeader(title)
+                DonnaSectionHeader(title).donnaListHeader()
             }
         }
     }
 }
 
 // MARK: - Rows
-
-struct DonnaSectionHeader: View {
-    let title: String
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(DS.Colors.warmAccent)
-            .textCase(nil)
-    }
-}
 
 extension View {
     func donnaListRow() -> some View {

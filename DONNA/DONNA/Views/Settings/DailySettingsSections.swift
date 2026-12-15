@@ -14,7 +14,7 @@ struct SleepSettingsSection: View {
         Section {
             Button { isEditing = true } label: {
                 HStack {
-                    Label("Schlafzeit", systemImage: "moon.zzz.fill").foregroundStyle(DS.Colors.textPrimary)
+                    Label("Schlafzeit", systemImage: "moon.zzz").foregroundStyle(DS.Colors.textPrimary)
                     Spacer()
                     if let current, current.isProtected {
                         Text("\(current.bedtime, format: .dateTime.hour().minute()) – \(current.wakeTime, format: .dateTime.hour().minute())")
@@ -60,25 +60,28 @@ private struct SleepEditorSheet: View {
                 DatePicker("Aufstehen um", selection: $wakeTime, displayedComponents: .hourAndMinute)
             }
         }
-        .tint(DS.Colors.warmAccent)
-        .foregroundStyle(DS.Colors.textPrimary)
     }
 }
 
 /// Are notifications allowed at all — and a button to see one arrive.
-struct NotificationStatusSection: View {
+struct NotificationStatusRow: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAllowed: Bool?
     @State private var testSent = false
 
     var body: some View {
-        Section {
+        Group {
             if isAllowed == false {
-                Button("In den Systemeinstellungen erlauben") { openURL(Self.settingsURL) }
-                    .foregroundStyle(DS.Colors.warmAccent)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Mitteilungen sind für DONNA ausgeschaltet. Ohne sie kommen keine Erinnerungen.")
+                        .font(.callout)
+                        .foregroundStyle(DS.Colors.textSecondary)
+                    Button("In den Systemeinstellungen erlauben") { openURL(Self.settingsURL) }
+                        .buttonStyle(.donna)
+                }
             } else {
-                Button(testSent ? "Kommt in 5 Sekunden" : "Testmitteilung senden") {
+                Button {
                     Swift.Task { @MainActor in
                         isAllowed = await NotificationScheduler.shared.requestPermission()
                         guard isAllowed == true else { return }
@@ -87,19 +90,13 @@ struct NotificationStatusSection: View {
                         try? await Swift.Task.sleep(for: .seconds(6))
                         testSent = false
                     }
+                } label: {
+                    SettingsAction(testSent ? "Kommt in 5 Sekunden" : "Testmitteilung senden", icon: "bell")
                 }
-                .foregroundStyle(DS.Colors.warmAccent)
+                .buttonStyle(.plain)
                 .disabled(testSent)
             }
-        } header: {
-            DonnaSectionHeader("Mitteilungen")
-        } footer: {
-            Text(isAllowed == false
-                 ? "Mitteilungen sind für DONNA ausgeschaltet. Ohne sie kommen keine Erinnerungen."
-                 : "Erinnert wird vor Terminen, Routinen mit Uhrzeit und fälligen Aufgaben.")
-                .foregroundStyle(DS.Colors.textTertiary)
         }
-        .listRowBackground(DS.Colors.backgroundSecondary)
         .task(id: scenePhase) { isAllowed = await NotificationScheduler.shared.isAuthorized() }
     }
 
@@ -109,6 +106,23 @@ struct NotificationStatusSection: View {
         #else
         URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
         #endif
+    }
+}
+
+/// A tappable row in the settings: same size and icon as its neighbours, in the accent.
+struct SettingsAction: View {
+    let title: String
+    let icon: String
+    init(_ title: String, icon: String) {
+        self.title = title
+        self.icon = icon
+    }
+
+    var body: some View {
+        Label(title, systemImage: icon)
+            .foregroundStyle(DS.Colors.warmAccent)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 
@@ -125,20 +139,22 @@ struct BackupSettingsSection: View {
 
     var body: some View {
         Section {
-            Button("Daten exportieren") {
+            Button {
                 do { exportDocument = BackupDocument(content: try DONNABackup(modelContext: modelContext).data()) }
                 catch { message = "Der Export hat nicht geklappt." }
-            }
-            .foregroundStyle(DS.Colors.warmAccent)
-            Button("Daten importieren") { isImporting = true }
-                .foregroundStyle(DS.Colors.warmAccent)
+            } label: { SettingsAction("Daten exportieren", icon: "square.and.arrow.up") }
+            .buttonStyle(.plain)
+            Button { isImporting = true } label: { SettingsAction("Daten importieren", icon: "square.and.arrow.down") }
+                .buttonStyle(.plain)
             if !copies.isEmpty {
-                Menu("Sicherung wiederherstellen") {
+                Menu {
                     ForEach(copies, id: \.self) { url in
                         Button(url.deletingPathExtension().lastPathComponent) { load(url) }
                     }
-                }
-                .foregroundStyle(DS.Colors.warmAccent)
+                } label: { SettingsAction("Sicherung wiederherstellen", icon: "clock.arrow.circlepath") }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
             }
         } header: {
             DonnaSectionHeader("Datensicherung")
@@ -195,7 +211,7 @@ private struct ImportSheet: View {
     var body: some View {
         EditorSheet(title: "Daten importieren", saveLabel: "Importieren", canSave: true, onSave: { onImport(replace) }) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(backup.summary).font(.headline)
+                Text(backup.summary).font(DS.Typography.subheading)
                 Text("Stand: \(backup.createdAt, format: .dateTime.day().month(.wide).hour().minute())")
                     .foregroundStyle(DS.Colors.textSecondary)
             }
@@ -212,6 +228,5 @@ private struct ImportSheet: View {
                 .font(.caption)
                 .foregroundStyle(DS.Colors.textTertiary)
         }
-        .foregroundStyle(DS.Colors.textPrimary)
     }
 }

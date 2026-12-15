@@ -43,7 +43,7 @@ struct BriefingCardView: View {
 
                 Text(briefing.content)
                     .font(.callout)
-                    .foregroundStyle(DS.Colors.donnaBubbleFg)
+                    .foregroundStyle(DS.Colors.textPrimary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -62,7 +62,7 @@ struct BriefingCardView: View {
             }
             .background(DS.Colors.donnaBubbleBg)
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, DS.Spacing.horizontal)
             .padding(.top, 8)
         }
     }

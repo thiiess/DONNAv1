@@ -22,6 +22,7 @@ struct QuickReplyBar: View {
 
     private var shown: [String] {
         if !replies.isEmpty { return replies }
+        if latest.isEmpty { return ["Was steht heute an?", "Was steht diese Woche an?"] }
         return latest.first.map(ProactiveMonitor.isWeeklySummary) == true ? [WeeklyCheckIn.startLabel] : []
     }
 
@@ -30,23 +31,13 @@ struct QuickReplyBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(shown, id: \.self) { reply in
-                        Button { onPick(reply) } label: {
-                            Text(reply)
-                                .font(.callout)
-                                .lineLimit(1)
-                                .foregroundStyle(DS.Colors.warmAccent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(DS.Colors.warmAccent.opacity(0.15), in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                        ChoiceChip(label: reply, isOn: false) { onPick(reply) }
                     }
                 }
                 .padding(.horizontal, DS.Spacing.horizontal)
             }
             // Fixed height, not fixedSize: see BriefingCardView for what that breaks.
-            .frame(height: 34)
+            .frame(height: 36)
             .padding(.top, 10)
         }
     }

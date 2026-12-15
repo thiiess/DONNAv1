@@ -137,6 +137,9 @@ enum DS {
         static let button: CGFloat = 999
     }
 
+    /// Lists and pages on a wide Mac window stay this narrow.
+    static let readableWidth: CGFloat = 760
+
     // MARK: Animation
 
     static let animation = Animation.easeInOut(duration: 0.2)
@@ -207,7 +210,7 @@ extension View {
 
     func dsCard() -> some View {
         self
-            .background(DS.Colors.backgroundTertiary)
+            .background(DS.Colors.backgroundSecondary)
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
     }
 

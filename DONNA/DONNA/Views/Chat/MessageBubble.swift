@@ -8,11 +8,9 @@ struct MessageBubble: View {
             if message.role == .user { Spacer(minLength: 40) }
 
             VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
-                if message.role == .assistant {
-                    Text(message.outputType.badgeLabel.uppercased())
-                        .font(.caption2.weight(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(DS.Colors.warmAccent.opacity(0.85))
+                // An ordinary answer needs no label.
+                if message.role == .assistant, message.outputType != .interpretation {
+                    DonnaSectionHeader(message.outputType.badgeLabel)
                 }
 
                 Text(message.content)

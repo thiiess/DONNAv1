@@ -195,11 +195,20 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 - Composer is a themed capsule with the send button inside
 - iPhone tab order: Kalender, Aufgaben, DONNA, Routinen, Mehr; on the Mac DONNA comes first
 
+### Shared parts (since 15.12.) — use these, never system styles
+- Buttons: `.buttonStyle(.donna)` (main action), `.donna(.secondary)`, `.donna(.destructive)`. Never `.bordered` / `.borderedProminent`. Capsule = action, `ChoiceChip` / `ChipRow` = choice
+- Every editor is an `EditorSheet` with `EditorTitleField` → `EditorSection("Wann")` → … → `EditorNotesField`; „DONNA fragen" and delete come from the frame
+- Headings above groups: `DonnaSectionHeader`; empty lists: `DonnaEmptyState`; settings-like pages: `Form { … }.donnaForm()` with `.donnaTitle(…)`; tappable settings row: `SettingsAction`
+- Toggles and date pickers get label left / control right from `.donnaRows()` (EditorSheet sets it); on the Mac they are checkboxes next to the label otherwise
+- Calendar blocks share `DayView.block`: quiet surface + coloured edge (events accent, routines area colour)
+- An open proposal is a card at the end of the chat, never a bubble as well
+- `AppleLocale` is set to de_DE in `DONNAApp.init`, because Mac pickers ignore the environment's locale
+- Look at every screen: iPhone simulator with `-donna_demo YES …`; Mac without screen access via `-donna_snapshot /path.png` (sidebar stays white there, that is the capture, not the app). More options: `-donna_mode Woche`, `-donna_empty YES`, `-donna_sheet eventEdit|taskEdit|routineEdit|routineDetail|profile|storage`
+- Debug section in the settings: launch with `-donna_debug YES`
+
 ### Rules
 - All sheets: plain `VStack`, no `Form`/`Section`/`List` (Settings itself is a `.formStyle(.grouped)` Form)
 - Title fields: `.title2.weight(.semibold)` + bottom divider
-- Date/time chips: active = `warmAccent` fill + `onAccent` text, inactive = `warmAccent.opacity(0.15)` + `warmAccent` text
-- Toggles: always `.tint(DS.Colors.warmAccent)`
 - Never hard-code a brand colour — always `DS.Colors.*`, so themes keep working
 
 ---
@@ -229,8 +238,8 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `CalendarView.swift` | Calendar with Day/Week/Month views |
 | `DayView.swift` | Day view — all-day banner on top; timed events + routines in side-by-side lanes (warmAccent left bar for events) |
 | `DayTimelineLayout.swift` | Pure lane/column layout for overlapping timeline items |
-| `EventCreationSheet.swift` | New event sheet — chips, toggles, isAnnual, no Form |
-| `EventDetailView.swift` | Edit event sheet — same layout as creation |
+| `EventEditorSheet.swift` | Create and edit events in one sheet |
+| `Components.swift` | Shared buttons, headers, empty state, rows |
 | `TaskListView.swift` | Task list — completion circle button, priority color bars |
 | `EditorSheet.swift` | Shared frame and parts of all editors, `AskDonnaButton` |
 | `TaskEditorSheet.swift` / `RoutineEditorSheet.swift` | Create and edit in one sheet |

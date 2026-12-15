@@ -11,10 +11,13 @@ struct LearnedProfileView: View {
 
     private var profile: LearnedProfile? { profiles.first }
 
-    /// All preferences that are user-visible (excludes internal cooldown markers).
+    /// Markers that only say „already suggested" and the retired language choice.
+    private static let internalKeys = ["cooldown_", MemoryNote.keyPrefix, "someday_stack_", "recovery_pattern_", "sleep_deficit_streak_", "app_language"]
+
+    /// Everything else is shown, so nothing is remembered in secret.
     private var displayedPreferences: [Preference] {
         preferences
-            .filter { !$0.key.hasPrefix("cooldown_") && !$0.key.hasPrefix(MemoryNote.keyPrefix) }
+            .filter { pref in !Self.internalKeys.contains { pref.key.hasPrefix($0) } }
             .sorted { $0.createdAt < $1.createdAt }
     }
 
@@ -23,36 +26,40 @@ struct LearnedProfileView: View {
     }
 
     var body: some View {
-        List {
-            profileSummarySection
-            memorySection
-            preferencesSection
-            resetSection
+        Form {
+            Group {
+                profileSummarySection
+                memorySection
+                preferencesSection
+                resetSection
+            }
+            .listRowBackground(DS.Colors.backgroundSecondary)
         }
-        .scrollContentBackground(.hidden)
-        .background(DS.Colors.appBackground)
+        .donnaForm()
         .donnaTitle("Was DONNA weiß")
         .confirmationDialog(
-            "Beobachtete Präferenzen löschen?",
+            "Beobachtetes löschen?",
             isPresented: $showResetConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Zurücksetzen", role: .destructive, action: deleteObservedPreferences)
+            Button("Löschen", role: .destructive, action: deleteObservedPreferences)
         } message: {
-            Text("Nur automatisch erkannte Präferenzen werden gelöscht. Explizit eingegebene Einstellungen bleiben erhalten.")
+            Text("Deine eigenen Angaben bleiben erhalten.")
         }
     }
 
     // MARK: - Sections
 
     private var profileSummarySection: some View {
-        Section("Was DONNA über mich weiß") {
+        Section {
             if let profile {
                 profileRows(for: profile)
             } else {
-                Text("Noch keine Daten gesammelt.")
-                    .foregroundStyle(.secondary)
+                Text("Noch nichts. Das füllt sich, während du DONNA benutzt.")
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
+        } header: {
+            DonnaSectionHeader("Gelernt")
         }
     }
 
@@ -61,13 +68,13 @@ struct LearnedProfileView: View {
         if let bedtime = profile.avgBedtime {
             LabeledContent("Ø Schlafenszeit") {
                 Text(bedtime, format: .dateTime.hour().minute())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
         }
         if let duration = profile.avgSleepDuration {
             LabeledContent("Ø Schlafdauer") {
                 Text(String(format: "%.1f Std.", duration))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
         }
         LabeledContent("Schlaftrend") {
@@ -77,22 +84,22 @@ struct LearnedProfileView: View {
         if let start = profile.productiveHoursStart, let end = profile.productiveHoursEnd {
             LabeledContent("Produktive Stunden") {
                 Text("\(start):00 – \(end):00")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
         }
         if let sport = profile.avgSportPerWeek {
             LabeledContent("Ø Sport / Woche") {
                 Text(String(format: "%.1f Einheiten", sport))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
         }
         LabeledContent("Datenpunkte") {
             Text("\(profile.totalDataPoints)")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Colors.textSecondary)
         }
         LabeledContent("Zuletzt aktualisiert") {
             Text(profile.lastUpdated, style: .relative)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Colors.textSecondary)
         }
     }
 
@@ -102,7 +109,7 @@ struct LearnedProfileView: View {
         Section {
             if notes.isEmpty {
                 Text("Noch nichts gemerkt.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DS.Colors.textSecondary)
             } else {
                 ForEach(notes) { note in
                     HStack(alignment: .top) {
@@ -110,7 +117,7 @@ struct LearnedProfileView: View {
                             Text(note.text)
                             Text(note.date.formatted(date: .abbreviated, time: .omitted))
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(DS.Colors.textTertiary)
                         }
                         Spacer()
                         Button {
@@ -126,35 +133,38 @@ struct LearnedProfileView: View {
                 }
             }
         } header: {
-            Text("Aus deinen Check-ins")
+            DonnaSectionHeader("Aus deinen Check-ins")
         } footer: {
             Text("DONNA merkt sich hier nur, was du bestätigt hast. Die Notizen bleiben auf dem Gerät und gehen nicht an Gemini.")
+                .foregroundStyle(DS.Colors.textTertiary)
         }
     }
 
     private var preferencesSection: some View {
-        Section("Gespeicherte Präferenzen") {
+        Section {
             if displayedPreferences.isEmpty {
-                Text("Keine Präferenzen gespeichert.")
-                    .foregroundStyle(.secondary)
+                Text("Noch nichts gespeichert.")
+                    .foregroundStyle(DS.Colors.textSecondary)
             } else {
                 ForEach(displayedPreferences) { preference in
                     PreferenceRow(preference: preference)
                 }
                 .onDelete(perform: deletePreferences)
             }
+        } header: {
+            DonnaSectionHeader("Deine Angaben")
         }
     }
 
     private var resetSection: some View {
         Section {
-            Button("Beobachtete Präferenzen löschen", role: .destructive) {
-                showResetConfirmation = true
+            Button { showResetConfirmation = true } label: {
+                Label("Beobachtetes löschen", systemImage: "trash").foregroundStyle(DS.Colors.destructive)
             }
-        } header: {
-            Text("Profil zurücksetzen")
+            .buttonStyle(.plain)
         } footer: {
-            Text("Loescht alle automatisch erkannten Praeferenzen (Quelle: \u{201E}Beobachtet\u{201C}) sowie Cooldown-Marker. Explizit eingegebene Einstellungen bleiben erhalten.")
+            Text("Löscht nur, was DONNA selbst beobachtet hat. Deine eigenen Angaben bleiben.")
+                .foregroundStyle(DS.Colors.textTertiary)
         }
     }
 
@@ -188,14 +198,14 @@ private struct PreferenceRow: View {
                 Spacer()
                 SourceBadge(source: preference.source)
             }
-            Text(preference.value)
+            Text(preference.value.readableValue)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Colors.textSecondary)
                 .lineLimit(1)
             if let confirmedAt = preference.confirmedAt {
                 Text("Bestätigt \(confirmedAt.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(DS.Colors.textTertiary)
             }
         }
         .padding(.vertical, 2)
@@ -225,16 +235,16 @@ private extension Trend {
     var localizedName: String {
         switch self {
         case .stable:    return "Stabil"
-        case .improving: return "Verbessernd"
+        case .improving: return "Wird besser"
         case .declining: return "Verschlechternd"
         }
     }
 
     var trendColor: Color {
         switch self {
-        case .stable:    return .secondary
-        case .improving: return .green
-        case .declining: return .orange
+        case .stable:    return DS.Colors.textSecondary
+        case .improving: return DS.Colors.success
+        case .declining: return DS.Colors.warmAccent
         }
     }
 }
@@ -242,7 +252,7 @@ private extension Trend {
 private extension PreferenceSource {
     var localizedName: String {
         switch self {
-        case .explicit:  return "Manuell"
+        case .explicit:  return "Von dir"
         case .observed:  return "Beobachtet"
         case .`default`: return "Standard"
         }
@@ -250,16 +260,35 @@ private extension PreferenceSource {
 
     var badgeColor: Color {
         switch self {
-        case .explicit:  return .blue
-        case .observed:  return .purple
-        case .`default`: return .gray
+        case .explicit:  return DS.Colors.warmAccent
+        case .observed:  return DS.Colors.textSecondary
+        case .`default`: return DS.Colors.textTertiary
         }
     }
 }
 
 private extension String {
     var readableTitle: String {
-        self.replacingOccurrences(of: "_", with: " ").capitalized
+        switch self {
+        case "productive_time_of_day": return "Produktive Tageszeit"
+        case "productive_hours_start": return "Produktiv ab"
+        case "productive_hours_end":   return "Produktiv bis"
+        case let key where key.hasPrefix("exhaustion_day_"): return "Erholungstag " + key.dropFirst("exhaustion_day_".count)
+        default: return replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    var readableValue: String {
+        switch self {
+        case "morning":  return "Morgens"
+        case "midday":   return "Mittags"
+        case "evening":  return "Abends"
+        case "variable": return "Wechselnd"
+        case "true":     return "Ja"
+        case "false":    return "Nein"
+        case let hour where Int(hour).map((0...23).contains) == true: return hour + ":00 Uhr"
+        default: return self
+        }
     }
 }
 

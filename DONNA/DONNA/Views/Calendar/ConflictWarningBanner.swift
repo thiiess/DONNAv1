@@ -5,6 +5,7 @@ import SwiftUI
 struct ConflictWarningBanner: View {
     let message: String
     let isBlocking: Bool
+    var icon: String? = nil
 
     private var accent: Color {
         isBlocking ? DS.Colors.destructive : DS.Colors.warmAccent
@@ -12,7 +13,7 @@ struct ConflictWarningBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: isBlocking ? "moon.zzz.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: icon ?? (isBlocking ? "moon.zzz.fill" : "exclamationmark.triangle.fill"))
                 .font(.caption)
                 .foregroundStyle(accent)
                 .padding(.top, 1)

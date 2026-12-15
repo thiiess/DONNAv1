@@ -59,27 +59,23 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                erscheinungsbildSection
+                // What is changed often comes first, then what is set up once.
                 SleepSettingsSection()
-                BackupSettingsSection()
+                mitteilungenSection
+                kontextmodusSection
+                erscheinungsbildSection
+                apiKeySection
                 learnedProfileSection
                 wissenschaftSection
-                kontextmodusSection
+                BackupSettingsSection()
                 datenschutzSection
-                NotificationStatusSection()
-                morgenbriefingSection
-                abendUndRoutinenSection
-                wochenrueckblickSection
                 #if DEBUG
-                debugSection
+                if UserDefaults.standard.bool(forKey: "donna_debug") { debugSection }
                 #endif
-                apiKeySection
             }
             // Grouped cards: clear sections on the Mac (the default macOS form packs labels
             // into a column and slid under the toolbar) and on the iPhone alike.
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .background(DS.Colors.appBackground)
+            .donnaForm()
             .donnaTitle("Einstellungen")
         }
         .onAppear(perform: refreshMaskedKey)
@@ -98,14 +94,11 @@ struct SettingsView: View {
             NavigationLink {
                 StorageDashboardView()
             } label: {
-                Label("Speicher-Dashboard", systemImage: "internaldrive")
+                Label("Speicher", systemImage: "internaldrive")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
         } header: {
-            Text("Lernprofil")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Dein Profil")
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
     }
@@ -121,13 +114,13 @@ struct SettingsView: View {
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
             Toggle(isOn: $scienceSleep) {
-                Label("Schlaf", systemImage: "moon.zzz.fill")
+                Label("Schlaf", systemImage: "moon.zzz")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
             Toggle(isOn: $scienceLearning) {
-                Label("Lernen", systemImage: "book.fill")
+                Label("Lernen", systemImage: "book")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
@@ -139,12 +132,9 @@ struct SettingsView: View {
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
         } header: {
-            Text("Wissenschaftliche Regeln")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Hinweise aus der Forschung")
         } footer: {
-            Text("Deaktivierte Regeln werden von der ScienceEngine nicht mehr geprüft.")
+            Text("DONNA beachtet diese Regeln bei Vorschlägen, zum Beispiel Pausen nach Sport.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
@@ -154,54 +144,18 @@ struct SettingsView: View {
 
     private var kontextmodusSection: some View {
         Section {
-            if let active = activeModes.first {
-                HStack {
-                    Text("Aktiver Modus")
-                        .foregroundStyle(DS.Colors.textSecondary)
-                    Spacer()
-                    Text(active.name.capitalized)
-                        .foregroundStyle(DS.Colors.textPrimary)
-                        .font(.body.weight(.medium))
-                }
-            } else {
-                Text("Kein Modus aktiv")
-                    .foregroundStyle(DS.Colors.textTertiary)
-            }
-
-            HStack(spacing: 10) {
-                ForEach(["normal", "study", "work"], id: \.self) { modeName in
-                    let label: String = {
-                        switch modeName {
-                        case "normal": return "Alltag"
-                        case "study":  return "Studium"
-                        default:       return "Beruf"
-                        }
-                    }()
-                    let isActive = activeModes.first?.name == modeName
-                    Button {
-                        withAnimation(DS.animation) { switchContextMode(to: modeName) }
-                    } label: {
-                        Text(label)
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: DS.Radius.chip)
-                                    .fill(isActive ? DS.Colors.warmAccent : DS.Colors.backgroundTertiary)
-                            )
-                            .foregroundStyle(isActive ? DS.Colors.onAccent : DS.Colors.textSecondary)
+            HStack(spacing: 8) {
+                ForEach([("normal", "Alltag"), ("study", "Studium"), ("work", "Beruf")], id: \.0) { name, label in
+                    ChoiceChip(label: label, isOn: (activeModes.first?.name ?? "normal") == name) {
+                        withAnimation(DS.animation) { switchContextMode(to: name) }
                     }
-                    .buttonStyle(.plain)
-                    .animation(DS.animation, value: isActive)
                 }
+                Spacer(minLength: 0)
             }
         } header: {
-            Text("Kontextmodus")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Gerade wichtig")
         } footer: {
-            Text("Passt DONNAs Vorschläge und Prioritäten an deine aktuelle Lebensphase an.")
+            Text("DONNA richtet ihre Vorschläge danach aus.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
@@ -231,10 +185,7 @@ struct SettingsView: View {
                 Text("Alle Chatnachrichten werden unwiderruflich gelöscht. DONNAs Lernprofil bleibt erhalten.")
             }
         } header: {
-            Text("Datenschutz")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Datenschutz")
         } footer: {
             Text("An Gemini gehen deine Nachrichten, DONNAs Vorschläge und eine anonyme Übersicht der nächsten 12 Stunden. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
                 .foregroundStyle(DS.Colors.textTertiary)
@@ -246,29 +197,46 @@ struct SettingsView: View {
         _ = CommandHandler(modelContext: modelContext).execute(.clearChatHistory)
     }
 
-    // MARK: - Morgenbriefing
+    // MARK: - Mitteilungen
 
-    private var morgenbriefingSection: some View {
+    private var mitteilungenSection: some View {
         Section {
-            Toggle("Morgenbriefing aktivieren", isOn: $briefingEnabled)
-                .foregroundStyle(DS.Colors.textPrimary)
-                .tint(DS.Colors.warmAccent)
+            NotificationStatusRow()
+            Toggle(isOn: $briefingEnabled) { Label("Morgenbriefing", systemImage: "sun.max") }
                 .onChange(of: briefingEnabled) { _, enabled in handleBriefingEnabledChange(enabled) }
                 .onChange(of: briefingTimeInterval) { _, _ in handleBriefingTimeChange() }
-            if briefingEnabled {
-                DatePicker("Uhrzeit", selection: briefingTime, displayedComponents: .hourAndMinute)
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
+            if briefingEnabled { timeRow("Morgens um", briefingTime) }
+            Toggle(isOn: $eveningEnabled) { Label("Abendausblick", systemImage: "moon.stars") }
+                .onChange(of: eveningEnabled) { _, enabled in
+                    handleNotificationToggle(enabled) { eveningEnabled = false }
+                }
+                .onChange(of: eveningTimeInterval) { _, _ in
+                    if eveningEnabled { rescheduleNotifications() }
+                }
+            if eveningEnabled { timeRow("Abends um", eveningTime) }
+            Toggle(isOn: $weeklySummaryEnabled) { Label("Wochenrückblick", systemImage: "calendar") }
+                .onChange(of: weeklySummaryEnabled) { _, enabled in handleWeeklySummaryEnabledChange(enabled) }
+                .onChange(of: weeklySummaryTimeInterval) { _, _ in
+                    guard weeklySummaryEnabled else { return }
+                    NotificationScheduler.shared.scheduleWeeklySummary(at: weeklySummaryTime.wrappedValue)
+                }
+            if weeklySummaryEnabled { timeRow("Sonntags um", weeklySummaryTime) }
+            Toggle(isOn: $followUpEnabled) { Label("Nach Routinen fragen", systemImage: "arrow.clockwise") }
+                .onChange(of: followUpEnabled) { _, enabled in
+                    handleNotificationToggle(enabled) { followUpEnabled = false }
+                }
         } header: {
-            Text("Morgenbriefing")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Mitteilungen")
         } footer: {
-            Text("Täglich eine kurze Zusammenfassung deines Tages – als Benachrichtigung und als Karte im DONNA-Tab.")
+            Text("Vor Terminen, Routinen mit Uhrzeit und fälligen Aufgaben erinnert DONNA immer. Nachgefragt wird höchstens zweimal am Tag und nie zwischen 22 und 7 Uhr.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
+    }
+
+    private func timeRow(_ label: String, _ time: Binding<Date>) -> some View {
+        DatePicker(label, selection: time, displayedComponents: .hourAndMinute)
+            .foregroundStyle(DS.Colors.textSecondary)
     }
 
     private func handleBriefingEnabledChange(_ enabled: Bool) {
@@ -292,41 +260,6 @@ struct SettingsView: View {
 
     private func rescheduleNotifications() {
         NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
-    }
-
-    // MARK: - Abendausblick & Nachfragen (B6)
-
-    private var abendUndRoutinenSection: some View {
-        Section {
-            Toggle("Abendausblick aktivieren", isOn: $eveningEnabled)
-                .foregroundStyle(DS.Colors.textPrimary)
-                .tint(DS.Colors.warmAccent)
-                .onChange(of: eveningEnabled) { _, enabled in
-                    handleNotificationToggle(enabled) { eveningEnabled = false }
-                }
-                .onChange(of: eveningTimeInterval) { _, _ in
-                    if eveningEnabled { rescheduleNotifications() }
-                }
-            if eveningEnabled {
-                DatePicker("Uhrzeit", selection: eveningTime, displayedComponents: .hourAndMinute)
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            Toggle("Nach Routinen fragen, wie es lief", isOn: $followUpEnabled)
-                .foregroundStyle(DS.Colors.textPrimary)
-                .tint(DS.Colors.warmAccent)
-                .onChange(of: followUpEnabled) { _, enabled in
-                    handleNotificationToggle(enabled) { followUpEnabled = false }
-                }
-        } header: {
-            Text("Abend & Routinen")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
-        } footer: {
-            Text("Abends ein kurzer Ausblick auf morgen. Nach Routinen höchstens zwei Nachfragen am Tag, nie zwischen 22 und 7 Uhr.")
-                .foregroundStyle(DS.Colors.textTertiary)
-        }
-        .listRowBackground(DS.Colors.backgroundSecondary)
     }
 
     /// These settings are notifications only, so without permission the toggle goes back off.
@@ -380,40 +313,9 @@ struct SettingsView: View {
             }
             .padding(.vertical, 6)
         } header: {
-            Text("Erscheinungsbild")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Erscheinungsbild")
         } footer: {
             Text("Färbt Akzente und Flächen in ganz DONNA.")
-                .foregroundStyle(DS.Colors.textTertiary)
-        }
-        .listRowBackground(DS.Colors.backgroundSecondary)
-    }
-
-    // MARK: - Wochenrückblick
-
-    private var wochenrueckblickSection: some View {
-        Section {
-            Toggle("Wochenrückblick aktivieren", isOn: $weeklySummaryEnabled)
-                .foregroundStyle(DS.Colors.textPrimary)
-                .tint(DS.Colors.warmAccent)
-                .onChange(of: weeklySummaryEnabled) { _, enabled in handleWeeklySummaryEnabledChange(enabled) }
-                .onChange(of: weeklySummaryTimeInterval) { _, _ in
-                    guard weeklySummaryEnabled else { return }
-                    NotificationScheduler.shared.scheduleWeeklySummary(at: weeklySummaryTime.wrappedValue)
-                }
-            if weeklySummaryEnabled {
-                DatePicker("Sonntags um", selection: weeklySummaryTime, displayedComponents: .hourAndMinute)
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-        } header: {
-            Text("Wochenrückblick")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
-        } footer: {
-            Text("Sonntagabends ein kurzer Blick auf die Woche und auf die nächste – ohne Bewertung.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
@@ -460,10 +362,7 @@ struct SettingsView: View {
                     .foregroundStyle(DS.Colors.warmAccent)
             }
         } header: {
-            Text("Debug")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("Debug")
         } footer: {
             Text("Löscht die Tagessperre, damit das Morgenbriefing beim nächsten App-Start neu erzeugt wird. Nur in DEBUG-Builds sichtbar.")
                 .foregroundStyle(DS.Colors.textTertiary)
@@ -497,12 +396,8 @@ struct SettingsView: View {
                         .font(.system(.body, design: .monospaced))
                         .foregroundStyle(DS.Colors.textSecondary)
                     Spacer()
-                    Button("Löschen", role: .destructive) {
-                        showDeleteKeyConfirmation = true
-                    }
-                    .font(.callout)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(DS.Colors.destructive)
+                    Button("Löschen") { showDeleteKeyConfirmation = true }
+                        .buttonStyle(.donna(.destructive))
                 }
                 .confirmationDialog(
                     "API-Schlüssel löschen?",
@@ -515,24 +410,22 @@ struct SettingsView: View {
                 }
             }
 
-            TextField("Neuen API-Schlüssel eingeben", text: $apiKeyDraft)
-                .foregroundStyle(DS.Colors.textPrimary)
+            TextField(maskedKey == nil ? "API-Schlüssel einfügen" : "Neuen API-Schlüssel einfügen", text: $apiKeyDraft)
+                .labelsHidden()
+                .textFieldStyle(.plain)
                 #if os(iOS)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 #endif
 
-            Button("Speichern") { saveKey() }
-                .foregroundStyle(DS.Colors.warmAccent)
-                .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Schlüssel speichern") { saveKey() }.buttonStyle(.donna)
+            }
 
         } header: {
-            Text("KI-Verbindung (Gemini)")
-                .foregroundStyle(DS.Colors.warmAccent)
-                .font(.caption.weight(.semibold))
-                .textCase(nil)
+            DonnaSectionHeader("KI-Verbindung (Gemini)")
         } footer: {
-            Text("Den kostenlosen API-Schlüssel erhältst du unter aistudio.google.com. Er wird ausschließlich sicher im Keychain des Geräts gespeichert.")
+            Text("Den kostenlosen API-Schlüssel erhältst du unter aistudio.google.com. Er liegt nur im Schlüsselbund dieses Geräts.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

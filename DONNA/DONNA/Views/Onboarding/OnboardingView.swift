@@ -52,7 +52,7 @@ private enum RoutineChoice: String, CaseIterable, Identifiable {
         switch self {
         case .sport:     return "Sport"
         case .learning:  return "Lernen"
-        case .skincare:  return "Skincare"
+        case .skincare:  return "Pflege"
         case .nutrition: return "Ernährung"
         }
     }
@@ -115,7 +115,7 @@ private enum ContextChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .normal: return "Normaler Alltag"
+        case .normal: return "Alltag"
         case .study:  return "Studium"
         case .work:   return "Beruf"
         }
@@ -123,9 +123,9 @@ private enum ContextChoice: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .normal: return "Ausgewogener Alltag ohne besondere Phasen"
-        case .study:  return "Prüfungen, Deadlines & Lernphasen"
-        case .work:   return "Projekte, Meetings & Berufsalltag"
+        case .normal: return "Keine besondere Phase"
+        case .study:  return "Prüfungen, Abgaben und Lernphasen"
+        case .work:   return "Projekte und Termine im Beruf"
         }
     }
 
@@ -217,48 +217,17 @@ struct OnboardingView: View {
     private var navigationRow: some View {
         HStack {
             if step > 0 {
-                Button {
-                    withAnimation(DS.animation) { step -= 1 }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Zurück")
-                    }
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(DS.Colors.textSecondary)
-                }
-                .buttonStyle(.plain)
+                Button("Zurück") { withAnimation(DS.animation) { step -= 1 } }
+                    .buttonStyle(.donna(.secondary))
             }
 
             Spacer()
 
             if step < totalSteps - 1 {
-                Button {
-                    withAnimation(DS.animation) { step += 1 }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Weiter")
-                        Image(systemName: "chevron.right")
-                    }
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(DS.Colors.onAccent)
-                    .padding(.horizontal, DS.Spacing.horizontal)
-                    .padding(.vertical, 12)
-                    .background(DS.Colors.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.Radius.button))
-                }
-                .buttonStyle(.plain)
+                Button("Weiter") { withAnimation(DS.animation) { step += 1 } }
+                    .buttonStyle(.donna)
             } else {
-                Button(action: finish) {
-                    Text("Loslegen")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(DS.Colors.onAccent)
-                        .padding(.horizontal, DS.Spacing.horizontal)
-                        .padding(.vertical, 12)
-                        .background(DS.Colors.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.button))
-                }
-                .buttonStyle(.plain)
+                Button("Loslegen", action: finish).buttonStyle(.donna)
             }
         }
     }
@@ -312,17 +281,17 @@ private struct SleepStep: View {
         VStack(spacing: DS.Spacing.section) {
             StepHeader(
                 icon: "moon.stars.fill",
-                title: "Schlafzeiten",
-                subtitle: "DONNA schützt deine Schlafzeit automatisch vor Planungen"
+                title: "Schlafzeit",
+                subtitle: "In dieser Zeit legt DONNA keine Termine an"
             )
 
             VStack(spacing: 0) {
-                timeRow(label: "Bettzeit", icon: "bed.double.fill", selection: $bedtime)
+                timeRow(label: "Schlafen ab", icon: "bed.double.fill", selection: $bedtime)
                 Rectangle()
                     .fill(DS.Colors.separator)
                     .frame(height: 1)
                     .padding(.leading, 60)
-                timeRow(label: "Aufstehen", icon: "alarm.fill", selection: $wakeTime)
+                timeRow(label: "Aufstehen um", icon: "alarm.fill", selection: $wakeTime)
             }
             .dsCard()
         }
@@ -336,7 +305,7 @@ private struct SleepStep: View {
                 .frame(width: 28)
             Text(label)
                 .font(DS.Typography.body)
-                .foregroundStyle(DS.Colors.textSecondary)
+                .foregroundStyle(DS.Colors.textPrimary)
             Spacer()
             DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
                 .labelsHidden()
@@ -359,7 +328,7 @@ private struct ProductiveTimeStep: View {
             StepHeader(
                 icon: "sun.max.fill",
                 title: "Produktive Zeit",
-                subtitle: "Wann bist du am leistungsfähigsten?"
+                subtitle: "Wann fällt dir Konzentriertes am leichtesten?"
             )
 
             LazyVGrid(columns: columns, spacing: DS.Spacing.vertical) {
@@ -407,7 +376,7 @@ private struct RoutinesStep: View {
             StepHeader(
                 icon: "arrow.clockwise",
                 title: "Erste Routinen",
-                subtitle: "Wähle Routinen, die du etablieren möchtest.\nDu kannst sie jederzeit anpassen."
+                subtitle: "Wähle aus, was regelmäßig vorkommen soll.\nAlles lässt sich später ändern."
             )
 
             VStack(spacing: DS.Spacing.vertical) {
@@ -427,10 +396,6 @@ private struct RoutinesStep: View {
             }
         } label: {
             HStack(spacing: DS.Spacing.vertical) {
-                Circle()
-                    .fill(DS.Colors.category(choice.category))
-                    .frame(width: 8, height: 8)
-
                 Image(systemName: choice.icon)
                     .font(.title3)
                     .foregroundStyle(DS.Colors.category(choice.category))
@@ -470,8 +435,8 @@ private struct ContextStep: View {
         VStack(spacing: DS.Spacing.section) {
             StepHeader(
                 icon: "person.fill",
-                title: "Kontextmodus",
-                subtitle: "Passt DONNAs Vorschläge an deinen Alltag an"
+                title: "Gerade wichtig",
+                subtitle: "DONNA richtet ihre Vorschläge danach aus"
             )
 
             VStack(spacing: DS.Spacing.vertical) {
@@ -534,7 +499,7 @@ private struct PrivacyStep: View {
                 privacyRow(
                     icon: "iphone",
                     title: "Bleibt auf deinem Gerät",
-                    detail: "Kalender, Aufgaben, Routinen, Schlafprofil – alles lokal, nie auf fremden Servern."
+                    detail: "Kalender, Aufgaben, Routinen, Schlafzeit, Briefings und Notizen."
                 )
                 Rectangle()
                     .fill(DS.Colors.separator)
@@ -543,7 +508,7 @@ private struct PrivacyStep: View {
                 privacyRow(
                     icon: "arrow.triangle.2.circlepath",
                     title: "Geht an Gemini",
-                    detail: "Nur anonymisierter Gesprächstext. Keine Namen, keine Orte, keine IDs."
+                    detail: "Was du im Chat schreibst, DONNAs Vorschläge und eine anonyme Übersicht der nächsten 12 Stunden."
                 )
                 Rectangle()
                     .fill(DS.Colors.separator)
@@ -552,7 +517,7 @@ private struct PrivacyStep: View {
                 privacyRow(
                     icon: "key.fill",
                     title: "API-Schlüssel",
-                    detail: "Ausschließlich im iOS Keychain gespeichert – sicher, lokal, niemals in der Cloud."
+                    detail: "Liegt nur im Schlüsselbund dieses Geräts. Du trägst ihn in den Einstellungen ein."
                 )
             }
             .dsCard()

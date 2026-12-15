@@ -127,7 +127,7 @@ struct DayView: View {
             }
         }
         .background(DS.Colors.backgroundPrimary)
-        .sheet(item: $selectedEvent) { event in EventDetailView(event: event) }
+        .sheet(item: $selectedEvent) { event in EventEditorSheet(event: event) }
         .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
         .sheet(item: $editedRoutine) { routine in RoutineEditorSheet(routine: routine) }
         .confirmationDialog(selectedOccurrence?.routine?.title ?? "Routine",
@@ -271,6 +271,33 @@ struct DayView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// One look for everything on the grid: quiet surface, coloured edge. Events carry
+    /// the accent, routines the colour of their area.
+    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, height: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            DS.Colors.backgroundTertiary
+            Rectangle().fill(color).frame(width: 3).frame(maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    if let icon { Image(systemName: icon).font(.caption2).foregroundStyle(color) }
+                    Text(title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(isQuiet ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                        .lineLimit(height > 60 ? 2 : 1)
+                }
+                if height > 40 {
+                    Text(start, format: .dateTime.hour().minute())
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(DS.Colors.textSecondary)
+                }
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.chip))
+    }
+
     @ViewBuilder
     private func eventOverlays(width: CGFloat, slots: [TimelineID: DayTimelineLayout.Slot]) -> some View {
         ForEach(timedEvents) { event in
@@ -297,36 +324,8 @@ struct DayView: View {
                     .offset(x: lane.x, y: yOffset(for: prepStart))
                     .allowsHitTesting(false)
             }
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: DS.Radius.chip)
-                    .fill(DS.Colors.backgroundSecondary)
-                Rectangle()
-                    .fill(DS.Colors.warmAccent)
-                    .frame(width: 3)
-                    .frame(maxHeight: .infinity)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if event.recurrence != nil {
-                            Image(systemName: "repeat")
-                                .font(.caption2)
-                                .foregroundStyle(DS.Colors.warmAccent)
-                        }
-                        Text(event.title)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(DS.Colors.textPrimary)
-                            .lineLimit(h > 36 ? 2 : 1)
-                    }
-                    if h > 48 {
-                        Text(event.startTime, format: .dateTime.hour().minute())
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(DS.Colors.textSecondary)
-                    }
-                }
-                .padding(.leading, 10)
-                .padding(.trailing, 6)
-                .padding(.vertical, 4)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.chip))
+            block(color: DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
+                  title: event.title, start: event.startTime, height: h)
             .frame(width: lane.width, height: h)
             .contentShape(Rectangle())
             .offset(x: lane.x, y: yOff)
@@ -340,23 +339,10 @@ struct DayView: View {
             let yOff = yOffset(for: occ.scheduledDate)
             let h = max(24, occurrenceHeight(occ))
             let lane = laneFrame(slots[.occurrence(occ.id)], width: width)
-            RoundedRectangle(cornerRadius: DS.Radius.chip)
-                .fill(chipColor(occ))
-                .overlay(alignment: .topLeading) {
-                    HStack(spacing: 4) {
-                        if occ.status == .completed {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(DS.Colors.textPrimary.opacity(0.9))
-                        }
-                        Text(occ.routine?.title ?? "Routine")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(DS.Colors.textPrimary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                }
+            let settled = occ.status != .scheduled
+            block(color: occ.status == .completed ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom).opacity(settled ? 0.4 : 1),
+                  icon: occ.status == .completed ? "checkmark.circle.fill" : occ.routine?.category.icon,
+                  title: occ.routine?.title ?? "Routine", isQuiet: settled, start: occ.scheduledDate, height: h)
                 .frame(width: lane.width, height: h)
                 .contentShape(Rectangle())
                 .offset(x: lane.x, y: yOff)
@@ -386,18 +372,6 @@ struct DayView: View {
 
     private func occurrenceHeight(_ occ: RoutineOccurrence) -> CGFloat {
         CGFloat(occurrenceMinutes(occ)) / 60.0 * hourHeight
-    }
-
-    private func chipColor(_ occ: RoutineOccurrence) -> Color {
-        switch occ.status {
-        case .completed:
-            return DS.Colors.success.opacity(0.75)
-        case .skipped:
-            return DS.Colors.textTertiary.opacity(0.5)
-        default:
-            guard let cat = occ.routine?.category else { return DS.Colors.warmAccent.opacity(0.7) }
-            return DS.Colors.category(cat).opacity(0.85)
-        }
     }
 }
 

@@ -50,7 +50,7 @@ struct RoutineDetailView: View {
 
                 if !history.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Zuletzt").font(.caption).foregroundStyle(DS.Colors.textTertiary)
+                        DonnaSectionHeader("Zuletzt")
                         VStack(spacing: 0) {
                             ForEach(history) { occ in
                                 historyRow(occ)
@@ -62,12 +62,13 @@ struct RoutineDetailView: View {
                 }
 
                 Button("Routine löschen") { confirmsDelete = true }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(DS.Colors.destructive)
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.donna(.destructive, fillsWidth: true))
             }
             .foregroundStyle(DS.Colors.textPrimary)
+            .donnaRows()
             .padding(DS.Spacing.horizontal)
+            .frame(maxWidth: DS.readableWidth)
+            .frame(maxWidth: .infinity)
         }
         .background(DS.Colors.appBackground)
         .donnaTitle(routine.title)
