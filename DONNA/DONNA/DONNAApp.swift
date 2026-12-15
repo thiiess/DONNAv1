@@ -29,10 +29,9 @@ struct DONNAApp: App {
             ChatMessage.self,
             ContextMode.self,
         ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: TestEnvironment.isRunningTests)
 
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            return try ModelContainer(for: schema, configurations: [DONNAStore.configuration(schema: schema)])
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
