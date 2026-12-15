@@ -42,6 +42,9 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Gedächtnis (B5): nichts ohne Zustimmung, nächster Check-in nutzt es, abgelehnte Ideen kommen nicht wieder, löschbar
 - Testläufe nutzen eine leere In-Memory-Datenbank (`TestEnvironment`), die echte bleibt unberührt
 
+## `SkyTests.swift` (15.12.2026)
+- Ein Stern je Erledigung, Sterne gehen nie verloren, Undo nimmt den Stern zurück, Positionen bleiben gleich, keine Titel in der Datei
+
 Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).
 
 `ScienceEngineTests.swift` stammt aus V1 und wurde nie gebaut — falls es nach dem Einrichten nicht kompiliert, ist das der erste Fix.

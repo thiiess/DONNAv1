@@ -205,6 +205,7 @@ final class CommandHandler {
         if case .success = result, label != nil {
             // Reminders always mirror the data (V2 Spec-Analyse: none were ever scheduled).
             NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
+            WidgetBridge.refresh(modelContext: modelContext)
         }
 
         if case .success = result, let label {
@@ -974,6 +975,7 @@ final class CommandHandler {
             try undoManager.undo(context: modelContext)
             let result = persist()
             NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
+            WidgetBridge.refresh(modelContext: modelContext)
             return result
         } catch {
             return .failure(.validationFailed(reason: error.localizedDescription))

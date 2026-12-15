@@ -42,6 +42,8 @@ enum DONNATheme: String, CaseIterable, Identifiable {
         }
     }
 
+    var accentHex: String     { palette.0 }
+    var backgroundHex: String { palette.1 }
     var accent: Color     { Color(hex: palette.0) }
     var background: Color { Color(hex: palette.1) }
     var surface: Color    { Color(hex: palette.2) }

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		D0B30000000000000000000A /* DONNAWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D0B300000000000000000002 /* DONNAWidget.appex */; platformFilters = (ios, macos, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		F011EF0C30B739AC00564183 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -14,11 +18,33 @@
 			remoteGlobalIDString = F092E3402FBCA94B0048D4B3;
 			remoteInfo = DONNA;
 		};
+		D0B30000000000000000000C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F092E3392FBCA94B0048D4B3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0B300000000000000000001;
+			remoteInfo = DONNAWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D0B300000000000000000009 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D0B30000000000000000000A /* DONNAWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		F011EF0830B739AC00564183 /* DONNATests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DONNATests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F092E3412FBCA94B0048D4B3 /* DONNA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DONNA.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0B300000000000000000002 /* DONNAWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DONNAWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -28,6 +54,13 @@
 				Info.plist,
 			);
 			target = F092E3402FBCA94B0048D4B3 /* DONNA */;
+		};
+		D0B300000000000000000005 /* Exceptions for "DONNAWidget" folder in "DONNAWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = D0B300000000000000000001 /* DONNAWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -43,6 +76,19 @@
 				F092E34E2FBCA94D0048D4B3 /* Exceptions for "DONNA" folder in "DONNA" target */,
 			);
 			path = DONNA;
+			sourceTree = "<group>";
+		};
+		D0B300000000000000000003 /* DONNAWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D0B300000000000000000005 /* Exceptions for "DONNAWidget" folder in "DONNAWidget" target */,
+			);
+			path = DONNAWidget;
+			sourceTree = "<group>";
+		};
+		D0B300000000000000000004 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -62,6 +108,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D0B300000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -69,6 +122,8 @@
 			isa = PBXGroup;
 			children = (
 				F092E3432FBCA94B0048D4B3 /* DONNA */,
+				D0B300000000000000000004 /* Shared */,
+				D0B300000000000000000003 /* DONNAWidget */,
 				F011EF0930B739AC00564183 /* DONNATests */,
 				F092E3422FBCA94B0048D4B3 /* Products */,
 			);
@@ -79,6 +134,7 @@
 			children = (
 				F092E3412FBCA94B0048D4B3 /* DONNA.app */,
 				F011EF0830B739AC00564183 /* DONNATests.xctest */,
+				D0B300000000000000000002 /* DONNAWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -116,13 +172,16 @@
 				F092E33D2FBCA94B0048D4B3 /* Sources */,
 				F092E33E2FBCA94B0048D4B3 /* Frameworks */,
 				F092E33F2FBCA94B0048D4B3 /* Resources */,
+				D0B300000000000000000009 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D0B30000000000000000000B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				F092E3432FBCA94B0048D4B3 /* DONNA */,
+				D0B300000000000000000004 /* Shared */,
 			);
 			name = DONNA;
 			packageProductDependencies = (
@@ -130,6 +189,29 @@
 			productName = DONNA;
 			productReference = F092E3412FBCA94B0048D4B3 /* DONNA.app */;
 			productType = "com.apple.product-type.application";
+		};
+		D0B300000000000000000001 /* DONNAWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0B30000000000000000000D /* Build configuration list for PBXNativeTarget "DONNAWidget" */;
+			buildPhases = (
+				D0B300000000000000000006 /* Sources */,
+				D0B300000000000000000007 /* Frameworks */,
+				D0B300000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D0B300000000000000000003 /* DONNAWidget */,
+				D0B300000000000000000004 /* Shared */,
+			);
+			name = DONNAWidget;
+			packageProductDependencies = (
+			);
+			productName = DONNAWidget;
+			productReference = D0B300000000000000000002 /* DONNAWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -147,6 +229,9 @@
 					};
 					F092E3402FBCA94B0048D4B3 = {
 						CreatedOnToolsVersion = 26.5;
+					};
+					D0B300000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
 					};
 				};
 			};
@@ -166,6 +251,7 @@
 			targets = (
 				F092E3402FBCA94B0048D4B3 /* DONNA */,
 				F011EF0730B739AC00564183 /* DONNATests */,
+				D0B300000000000000000001 /* DONNAWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -179,6 +265,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F092E33F2FBCA94B0048D4B3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0B300000000000000000008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -202,6 +295,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D0B300000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -209,6 +309,15 @@
 			isa = PBXTargetDependency;
 			target = F092E3402FBCA94B0048D4B3 /* DONNA */;
 			targetProxy = F011EF0C30B739AC00564183 /* PBXContainerItemProxy */;
+		};
+		D0B30000000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (
+				ios,
+				macos,
+			);
+			target = D0B300000000000000000001 /* DONNAWidget */;
+			targetProxy = D0B30000000000000000000C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -221,11 +330,11 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TP4RP5VG9T;
 				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.thieskleber.donna.DONNATests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
-				MACOSX_DEPLOYMENT_TARGET = 26.4;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -245,11 +354,11 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TP4RP5VG9T;
 				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.thieskleber.donna.DONNATests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = auto;
-				MACOSX_DEPLOYMENT_TARGET = 26.4;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -268,6 +377,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DONNA/DONNA.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "DONNA-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TP4RP5VG9T;
@@ -309,6 +419,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = DONNA/DONNA.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "DONNA-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = TP4RP5VG9T;
@@ -460,6 +571,64 @@
 			};
 			name = Release;
 		};
+		D0B30000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "DONNAWidget-macOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "DONNAWidget-iOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TP4RP5VG9T;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DONNAWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = DONNA;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.thieskleber.donna.DONNA.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D0B30000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "DONNAWidget-macOS.entitlements";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "DONNAWidget-iOS.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = TP4RP5VG9T;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DONNAWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = DONNA;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.thieskleber.donna.DONNA.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -486,6 +655,15 @@
 			buildConfigurations = (
 				F092E3502FBCA94D0048D4B3 /* Debug */,
 				F092E3512FBCA94D0048D4B3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0B30000000000000000000D /* Build configuration list for PBXNativeTarget "DONNAWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0B30000000000000000000E /* Debug */,
+				D0B30000000000000000000F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

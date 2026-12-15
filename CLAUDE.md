@@ -106,6 +106,13 @@ Check every file you touch — missing guards cause build failures on macOS.
 - API key lives in Keychain via `KeychainHelper` — never hardcode, never print
 - Free tier: 503 errors are common under load — retry logic already handles this
 
+### Sky widget (B3)
+- Target `DONNAWidget` (iOS + macOS). Code for both targets lives in `Shared/`; the widget never opens the database, it reads `sky.json` from the app group, written by `WidgetBridge`.
+- The file holds completion times and theme colours only — never titles, the widget can sit on the lock screen.
+- Rule of the picture: nothing done is ever taken away (distant stars only grow), missed routines are not drawn, no numbers.
+- App group IDs differ: Mac `TP4RP5VG9T.com.thieskleber.donna` (no profile needed), iOS `group.com.thieskleber.donna` (must be provisioned). Four entitlements files plus `SkySnapshot.appGroup` must stay in sync.
+- macOS protects the group container: Terminal gets „Operation not permitted". Check the DEBUG line `WidgetBridge: stored …` instead.
+
 ### Database location
 - Never use SwiftData's default location on the Mac: `default.store` is shared with every non-sandboxed SwiftData app, and the others drop DONNA's tables. `DONNAStore` gives DONNA its own file; iOS keeps the default.
 
@@ -215,6 +222,9 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `ToneFilter.swift` | On-device check for guilt/pressure in replies (Mac only, fail-open) |
 | `WeeklyCheckIn.swift` | Weekly review as a guided conversation: steps, wording, adjustments |
 | `MemoryNote.swift` | What DONNA remembers from check-ins |
+| `WidgetBridge.swift` | Writes the widget's data file after every change |
+| `Shared/SkySnapshot.swift`, `Shared/SkyView.swift` | Widget data, star positions, drawing |
+| `DONNAWidget/DONNAWidget.swift` | Widget timeline and sizes |
 | `QuickReplyBar.swift` | Tappable answers above the composer |
 | `TestEnvironment.swift` | Keeps test runs away from the real database and notifications |
 | `ScienceEngine.swift` | Science rules (sport, sleep, learning, general) |

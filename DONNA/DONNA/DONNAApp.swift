@@ -63,6 +63,9 @@ struct DONNAApp: App {
                     OnboardingView()
                         .modelContainer(sharedModelContainer)
                 }
+                .onChange(of: themeRaw) { _, _ in
+                    WidgetBridge.refresh(modelContext: sharedModelContainer.mainContext)
+                }
                 .onAppear {
                     guard !TestEnvironment.isRunningTests else { return }
                     deleteTestMessagesOnce()
@@ -93,6 +96,7 @@ struct DONNAApp: App {
                 monitor.generateMorningBriefingIfDue(modelContext: context)
                 monitor.generateWeeklySummaryIfDue(modelContext: context)
                 NotificationScheduler.shared.rescheduleAll(modelContext: context)
+                WidgetBridge.refresh(modelContext: context)
                 ProactiveMonitor.scheduleNextBackgroundRefresh()
                 NotificationScheduler.shared.updateBadgeCount(modelContext: context)
             }
@@ -107,6 +111,7 @@ struct DONNAApp: App {
         _ = CommandHandler(modelContext: context).execute(.extendEventSeries)
         _ = CommandHandler(modelContext: context).execute(.extendRoutineOccurrences)
         NotificationScheduler.shared.rescheduleAll(modelContext: context)
+        WidgetBridge.refresh(modelContext: context)
         let monitor = ProactiveMonitor()
         monitor.run(modelContext: context)
         monitor.generateMorningBriefingIfDue(modelContext: context)
