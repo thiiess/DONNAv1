@@ -1,0 +1,241 @@
+import Foundation
+import SwiftData
+
+// MARK: - Planned notification
+
+struct PlannedNotification: Equatable {
+    let id: String
+    let date: Date
+    let title: String
+    let body: String
+    /// Set only on routine follow-ups: enables the „Erledigt" / „Heute nicht" buttons.
+    var occurrenceID: UUID? = nil
+}
+
+// MARK: - Settings
+
+struct NotificationSettings {
+    // Mirror the @AppStorage keys in SettingsView — keep in sync.
+    static let briefingEnabledKey = "donna_briefing_enabled"
+    static let briefingTimeKey    = "donna_briefing_time"
+    static let eveningEnabledKey  = "donna_evening_enabled"
+    static let eveningTimeKey     = "donna_evening_time"
+    static let followUpEnabledKey = "donna_routine_followup_enabled"
+
+    var morning: DateComponents?
+    var evening: DateComponents?
+    var followUps = false
+
+    static var defaultEveningTime: Double {
+        Calendar.current.date(from: DateComponents(hour: 20, minute: 30))?.timeIntervalSinceReferenceDate ?? 0
+    }
+
+    init(morning: DateComponents? = nil, evening: DateComponents? = nil, followUps: Bool = false) {
+        self.morning = morning
+        self.evening = evening
+        self.followUps = followUps
+    }
+
+    init(defaults: UserDefaults) {
+        func time(_ key: String, fallback: DateComponents) -> DateComponents {
+            guard defaults.object(forKey: key) != nil else { return fallback }
+            return Calendar.current.dateComponents(
+                [.hour, .minute], from: Date(timeIntervalSinceReferenceDate: defaults.double(forKey: key)))
+        }
+        if defaults.bool(forKey: Self.briefingEnabledKey) {
+            morning = time(Self.briefingTimeKey, fallback: DateComponents(hour: 7, minute: 30))
+        }
+        if defaults.bool(forKey: Self.eveningEnabledKey) {
+            evening = time(Self.eveningTimeKey, fallback: DateComponents(hour: 20, minute: 30))
+        }
+        followUps = defaults.bool(forKey: Self.followUpEnabledKey)
+    }
+}
+
+// MARK: - Planner (B6)
+
+/// Decides which notifications DONNA sends in the next 7 days and what they say.
+/// Read-only, so it can be tested without the notification center.
+///
+/// Wording: hand-written lines that rotate by day, combined with facts from the calendar.
+/// Apple's on-device model was tested for this on 15.12.2026 and rejected: it repeated
+/// itself even with the earlier lines in context. The rotation is deterministic because
+/// the plan is rebuilt after every data change and must not reword itself each time.
+@MainActor
+enum NotificationPlanner {
+
+    /// iOS keeps at most 64 pending notifications per app: 45 + 2 × 7 daily + weekly nudge.
+    static let maxReminders = 45
+    static let maxFollowUpsPerDay = 2
+    static let horizonDays = 7
+
+    static func plan(modelContext: ModelContext, settings: NotificationSettings, now: Date = Date()) -> [PlannedNotification] {
+        let cal = Calendar.current
+        guard let horizon = cal.date(byAdding: .day, value: horizonDays, to: now) else { return [] }
+
+        let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
+        let events = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? []
+        let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
+            .filter { $0.status == .scheduled && $0.routine?.isActive == true && hasTime($0) }
+
+        var reminders: [PlannedNotification] = []
+
+        for task in tasks where task.dueTimeIncluded {
+            guard let due = task.dueDate else { continue }
+            reminders.append(.init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),
+                                   title: "In 30 Minuten fällig", body: task.title))
+        }
+        for occ in occurrences {
+            guard let routine = occ.routine else { continue }
+            reminders.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
+                                   title: routine.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt."))
+        }
+        for event in events where !event.isAnnual && !event.spansWholeDay {
+            let prep = event.prepTimeMinutes ?? 0
+            reminders.append(.init(id: "event_reminder_\(event.id.uuidString)",
+                                   date: event.startTime.addingTimeInterval(TimeInterval(-(prep > 0 ? prep : 15) * 60)),
+                                   title: event.title,
+                                   body: prep > 0
+                                       ? "Zeit zur Vorbereitung – los geht's um \(clock(event.startTime))."
+                                       : "Beginnt um \(clock(event.startTime))."))
+        }
+        if settings.followUps {
+            reminders += followUps(for: occurrences, after: now)
+        }
+
+        var daily: [PlannedNotification] = []
+        for offset in 0...horizonDays {
+            guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
+            if let time = settings.morning, let fire = at(time, on: day) {
+                daily.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
+                                   body: overview(of: day, label: "Heute", events: events, tasks: tasks)
+                                       + " " + pick(morningLines, day: day)))
+            }
+            if let time = settings.evening, let fire = at(time, on: day),
+               let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
+                daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Ausblick auf morgen",
+                                   body: pick(eveningLines, day: day) + " "
+                                       + overview(of: tomorrow, label: "Morgen", events: events, tasks: tasks)))
+            }
+        }
+
+        let due: (PlannedNotification) -> Bool = { $0.date > now && $0.date < horizon }
+        return (reminders.filter(due).sorted { $0.date < $1.date }.prefix(maxReminders) + daily.filter(due))
+            .sorted { $0.date < $1.date }
+    }
+
+    // MARK: Routine follow-ups
+
+    /// Asks how it went (never whether it was done), 10 minutes after the planned end.
+    /// At most two a day and none between 22:00 and 7:00.
+    private static func followUps(for occurrences: [RoutineOccurrence], after now: Date) -> [PlannedNotification] {
+        let cal = Calendar.current
+        var perDay: [Date: Int] = [:]
+        var result: [PlannedNotification] = []
+        for occ in occurrences.sorted(by: { $0.scheduledDate < $1.scheduledDate }) {
+            guard let routine = occ.routine else { continue }
+            let fire = occ.scheduledDate.addingTimeInterval(TimeInterval((routine.durationMinutes + 10) * 60))
+            let day = cal.startOfDay(for: fire)
+            guard (7..<22).contains(cal.component(.hour, from: fire)),
+                  perDay[day, default: 0] < maxFollowUpsPerDay else { continue }
+            // Past ones count too, so a replan in the evening does not grant two more.
+            perDay[day, default: 0] += 1
+            guard fire > now else { continue }
+            let offset = routine.title.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
+            result.append(.init(id: followUpID(occ.id), date: fire, title: routine.title,
+                                body: pick(followUpLines, day: day, offset: offset), occurrenceID: occ.id))
+        }
+        return result
+    }
+
+    static func followUpID(_ id: UUID) -> String { "routine_followup_\(id.uuidString)" }
+
+    /// Routines without a preferred time are stored at midnight; that is not a real time.
+    static func hasTime(_ occ: RoutineOccurrence) -> Bool {
+        occ.routine?.preferredTimeOfDay != nil
+            || occ.scheduledDate != Calendar.current.startOfDay(for: occ.scheduledDate)
+    }
+
+    // MARK: Facts
+
+    static func overview(of day: Date, label: String, events: [CalendarEvent], tasks: [DONNATask]) -> String {
+        let cal = Calendar.current
+        let today = events.filter { cal.isDate($0.startTime, inSameDayAs: day) }
+        let timed = today.filter { !$0.isAnnual && !$0.spansWholeDay }
+        let dueCount = tasks.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } ?? false }.count
+
+        var text: String
+        if let first = timed.first {
+            text = timed.count == 1
+                ? "\(label): \(first.title) um \(clock(first.startTime))."
+                : "\(label): \(timed.count) Termine, zuerst \(first.title) um \(clock(first.startTime))."
+        } else if let allDay = today.first {
+            text = "\(label): \(allDay.title)."
+        } else {
+            text = "\(label) stehen keine Termine an."
+        }
+        if dueCount > 0 {
+            text += dueCount == 1 ? " Eine Aufgabe ist fällig." : " \(dueCount) Aufgaben sind fällig."
+        }
+        return text
+    }
+
+    // MARK: Wording (V2-S11 tone: no praise, no pressure, no exclamation marks)
+
+    static let morningLines = [
+        "Den Überblick findest du in DONNA.",
+        "Schau rein, wenn du so weit bist.",
+        "Dein Überblick liegt bereit.",
+        "Wenn du magst, gehen wir den Tag kurz durch.",
+        "Alles Weitere steht in DONNA.",
+        "Der Überblick ist da, wann es dir passt.",
+        "Mehr dazu in DONNA, ganz in Ruhe.",
+        "Magst du kurz draufschauen?",
+    ]
+
+    static let eveningLines = [
+        "Ein ruhiger Blick nach vorn.",
+        "Der Tag darf langsam ausklingen.",
+        "Damit du es nicht im Kopf behalten musst.",
+        "Ein kurzer Ausblick zum Abend.",
+        "Nur damit du Bescheid weißt.",
+        "Zum Abend das Wichtigste für morgen.",
+        "Ein Satz zu morgen, mehr nicht.",
+        "Kurz notiert für dich.",
+    ]
+
+    static let followUpLines = [
+        "Wie lief es heute?",
+        "Wie war es für dich?",
+        "Wie ist es gelaufen?",
+        "Hat es heute in den Tag gepasst?",
+        "Wie ging es dir damit?",
+        "Kurzer Blick zurück: Wie war es?",
+        "Wie war es heute?",
+        "Magst du kurz festhalten, wie es war?",
+    ]
+
+    private static func pick(_ lines: [String], day: Date, offset: Int = 0) -> String {
+        lines[(dayNumber(day) + offset) % lines.count]
+    }
+
+    // MARK: Helpers
+
+    /// Days since the calendar's era start: consecutive, independent of daylight saving.
+    private static func dayNumber(_ day: Date) -> Int {
+        Calendar.current.ordinality(of: .day, in: .era, for: day) ?? 0
+    }
+
+    private static func at(_ time: DateComponents, on day: Date) -> Date? {
+        Calendar.current.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day)
+    }
+
+    private static func clock(_ date: Date) -> String { clockFormatter.string(from: date) }
+
+    private static let clockFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+}

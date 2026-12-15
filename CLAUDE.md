@@ -16,7 +16,7 @@ Personal AI secretary app for iOS and macOS. Combines calendar, tasks, routines,
 Project path: `~/Developer/DONNAv1/`
 Xcode scheme: `DONNA` (not DONNAv1)
 Language: SwiftUI + SwiftData
-AI backend: Google Gemini API (`gemini-2.5-flash` — verify if session is >2 weeks old)
+AI backend: Google Gemini API (`gemini-3.6-flash`, fallback `gemini-3.5-flash-lite`)
 Sync: iCloud/CloudKit (temporarily disabled — no paid Apple Developer account yet)
 GitHub: https://github.com/thiiess/DONNAv1 (public — never commit secrets)
 
@@ -46,8 +46,8 @@ User input → InteractionOrchestrator → CommandHandler → SwiftData models
 ### Gemini multi-turn — how it works
 - `tagPrefix(for:)` reconstructs type tags in conversation history before sending to Gemini
 - When answering a clarification, the message is dynamically restructured as explicit question+answer pair
-- A `[PROPOSAL]` prefill is appended as a trailing model turn to force correct format
-- Debug print: `[DEBUG] InternalAssistantClient: clarification answer detected — adding [PROPOSAL] prefill (turn N)`
+- Replies are structured JSON (`responseJsonSchema`), mapped back to the tag format for `ResponseParser`. All proposal fields are required-but-nullable, otherwise Gemini drops them
+- **Never** append a trailing model turn (prefill): Gemini rejects it with error 400
 
 ---
 
@@ -102,10 +102,9 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Do NOT add `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` to project.pbxproj — removed intentionally (pinned URLSession to main thread causing 120s freezes)
 
 ### Gemini API
-- Current model string: `gemini-2.5-flash` (verify if session is >2 weeks old)
+- Model strings: `gemini-3.6-flash`, fallback `gemini-3.5-flash-lite` on overload/timeout (since 12.12.2026). The API key goes in the header, never in the URL
 - API key lives in Keychain via `KeychainHelper` — never hardcode, never print
 - Free tier: 503 errors are common under load — retry logic already handles this
-- Prefill pattern: trailing `{ role: "model", parts: [{ text: "[PROPOSAL] " }] }` forces correct output format
 
 ### Persistence & undo
 - Every CommandHandler mutation ends with `return persist()` — never `try? modelContext.save()` + `.success()`. `persist()` reports `.failure` and rolls back on a failed save.
@@ -114,7 +113,9 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Recurring events are materialised (one `CalendarEvent` per instance, shared `seriesID`, 12 weeks ahead) — views need no recurrence logic. `recurrenceRaw == nil` on an instance with a `seriesID` means the series has ended.
 
 ### Reminders
-- `NotificationScheduler.rescheduleAll(modelContext:)` is the only place that schedules task/routine/event reminders. It runs after every successful data command (inside `CommandHandler.execute`), after undo and on app start — never schedule a reminder from a view.
+- `NotificationScheduler.rescheduleAll(modelContext:)` is the only place that schedules notifications (exception: the weekly nudge). It runs after every successful data command (inside `CommandHandler.execute`), after undo, on app start and when a notification setting changes — never schedule one from a view.
+- What is sent and how it is worded lives in `NotificationPlanner` (pure, tested): reminders, morning/evening overview, routine follow-ups. Wording is hand-written and rotates by day; Apple's on-device model was tested for it on 15.12.2026 and rejected (repetitive). Max. 64 pending notifications per app — keep the planner's limits.
+- `NotificationActionHandler` runs the „Erledigt" / „Heute nicht" buttons through CommandHandler.
 
 ### Navigation (macOS)
 - `NavigationSplitView` keeps the detail column's NavigationStack state across content swaps. Per-case `.id()` does not reset it, and driving the inner stack with an explicit `path` crashes (`AnyNavigationPath.Error.comparisonTypeMismatch`) when the column switches to a view without a matching `navigationDestination`. The split view is therefore re-created per tab via `.id(selectedTab)` in `ContentView` — keep it, and keep each tab's NavigationStack nested inside its own tab view.
@@ -196,6 +197,9 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `SettingsView.swift` | Settings — toggles with warmAccent, switch style for science rules |
 | `ProactiveMonitor.swift` | Monitors for conflicts, missed routines, sleep patterns |
 | `ConflictDetector.swift` | Checks overlaps and sleep window violations |
+| `NotificationPlanner.swift` | Decides which notifications are sent in the next 7 days and their wording |
+| `NotificationActionHandler.swift` | Notification buttons + foreground display |
+| `ToneFilter.swift` | On-device check for guilt/pressure in replies (Mac only, fail-open) |
 | `ScienceEngine.swift` | Science rules (sport, sleep, learning, general) |
 | `RoutineScheduler.swift` | Generates RoutineOccurrences |
 | `UndoManager.swift` | One-level undo: snapshots, restore incl. re-insert of deleted objects; `@Observable` for the toast |

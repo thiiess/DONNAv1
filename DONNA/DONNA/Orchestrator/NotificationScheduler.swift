@@ -29,38 +29,6 @@ final class NotificationScheduler: @unchecked Sendable {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    // MARK: - Morning briefing (repeating daily nudge)
-
-    private static let morningBriefingID = "morning_briefing"
-
-    /// Schedules (or replaces) a repeating daily notification at the given time.
-    /// The notification is only a generic nudge — the actual briefing is generated
-    /// in-app as a ChatMessage when the app is opened.
-    func scheduleMorningBriefing(at time: Date) {
-        let content = UNMutableNotificationContent()
-        content.title = String(localized: "Guten Morgen")
-        content.body = String(localized: "Dein Tagesüberblick wartet in DONNA.")
-        content.sound = .default
-
-        let cal = Calendar.current
-        var components = DateComponents()
-        components.hour = cal.component(.hour, from: time)
-        components.minute = cal.component(.minute, from: time)
-
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
-        let request = UNNotificationRequest(
-            identifier: Self.morningBriefingID,
-            content: content,
-            trigger: trigger
-        )
-        center.removePendingNotificationRequests(withIdentifiers: [Self.morningBriefingID])
-        center.add(request, withCompletionHandler: nil)
-    }
-
-    func cancelMorningBriefing() {
-        center.removePendingNotificationRequests(withIdentifiers: [Self.morningBriefingID])
-    }
-
     // MARK: - Weekly summary (repeating Sunday nudge)
 
     private static let weeklySummaryID = "weekly_summary"
@@ -92,67 +60,46 @@ final class NotificationScheduler: @unchecked Sendable {
     // MARK: - Central reminder sync
 
     private static let reminderIDsKey = "donna_reminder_ids"
-    /// iOS keeps at most 64 pending local notifications per app; leave room for the
-    /// briefing/summary nudges.
-    private static let maxReminders = 50
+    /// Repeating generic nudge from before B6; removed so it does not fire twice.
+    private static let legacyMorningID = "morning_briefing"
 
-    /// Replaces every DONNA reminder with a fresh set built from the current data:
-    /// open tasks with a due time, scheduled routine occurrences, and timed events
-    /// (at the start of their preparation time if they have one) in the next 7 days.
-    /// Called on app start and after every data command, so reminders can never drift
-    /// from what is in the calendar. Wording invites, never alarms (Fundament).
+    /// Replaces every DONNA reminder with a fresh set from `NotificationPlanner` (tasks,
+    /// routines, events, morning/evening overview, routine follow-ups; next 7 days).
+    /// Called on app start, after every data command and when a notification setting
+    /// changes, so notifications can never drift from what is in the calendar.
     @MainActor
     func rescheduleAll(modelContext: ModelContext, now: Date = Date()) {
+        // Unit tests run inside the real app: never replace the user's actual reminders.
+        guard NSClassFromString("XCTestCase") == nil else { return }
+
         let defaults = UserDefaults.standard
         let old = defaults.stringArray(forKey: Self.reminderIDsKey) ?? []
-        center.removePendingNotificationRequests(withIdentifiers: old)
+        center.removePendingNotificationRequests(withIdentifiers: old + [Self.legacyMorningID])
+        removeSettledFollowUps(modelContext: modelContext, now: now)
 
-        guard let horizon = Calendar.current.date(byAdding: .day, value: 7, to: now) else { return }
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "de_DE")
-        clock.dateFormat = "HH:mm"
-
-        var planned: [(id: String, date: Date, title: String, body: String)] = []
-
-        for task in (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []
-        where task.status == .open && task.dueTimeIncluded {
-            guard let due = task.dueDate else { continue }
-            let fire = due.addingTimeInterval(-30 * 60)
-            if fire > now && fire < horizon {
-                planned.append(("task_reminder_\(task.id.uuidString)", fire, "In 30 Minuten fällig", task.title))
-            }
-        }
-
-        for occ in (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
-        where occ.status == .scheduled {
-            guard let routine = occ.routine, routine.isActive else { continue }
-            let fire = occ.scheduledDate.addingTimeInterval(-15 * 60)
-            if fire > now && fire < horizon {
-                planned.append(("routine_reminder_\(occ.id.uuidString)", fire, routine.title,
-                                "Um \(clock.string(from: occ.scheduledDate)) – wenn es heute passt."))
-            }
-        }
-
-        for event in (try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []
-        where !event.isAnnual && !event.spansWholeDay {
-            let prep = event.prepTimeMinutes ?? 0
-            let fire = event.startTime.addingTimeInterval(TimeInterval(-(prep > 0 ? prep : 15) * 60))
-            guard fire > now && fire < horizon else { continue }
-            let body = prep > 0
-                ? "Zeit zur Vorbereitung – los geht's um \(clock.string(from: event.startTime))."
-                : "Beginnt um \(clock.string(from: event.startTime))."
-            planned.append(("event_reminder_\(event.id.uuidString)", fire, event.title, body))
-        }
-
-        let chosen = planned.sorted { $0.date < $1.date }.prefix(Self.maxReminders)
-        for item in chosen {
+        let planned = NotificationPlanner.plan(
+            modelContext: modelContext, settings: NotificationSettings(defaults: defaults), now: now)
+        for item in planned {
             let content = UNMutableNotificationContent()
             content.title = item.title
             content.body = item.body
             content.sound = .default
+            if let id = item.occurrenceID {
+                content.categoryIdentifier = NotificationActionHandler.category
+                content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
+            }
             schedule(identifier: item.id, content: content, at: item.date)
         }
-        defaults.set(chosen.map(\.id), forKey: Self.reminderIDsKey)
+        defaults.set(planned.map(\.id), forKey: Self.reminderIDsKey)
+    }
+
+    /// Clears „Wie lief es?" from the notification centre once the routine was settled in the app.
+    @MainActor
+    private func removeSettledFollowUps(modelContext: ModelContext, now: Date) {
+        let settled = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
+            .filter { $0.status != .scheduled && abs($0.scheduledDate.timeIntervalSince(now)) < 2 * 24 * 3600 }
+            .map { NotificationPlanner.followUpID($0.id) }
+        center.removeDeliveredNotifications(withIdentifiers: settled)
     }
 
     // MARK: - Task reminders (30 min before dueDate when dueTimeIncluded)

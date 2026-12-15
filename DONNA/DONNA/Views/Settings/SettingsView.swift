@@ -29,6 +29,17 @@ struct SettingsView: View {
     @AppStorage(ProactiveMonitor.weeklySummaryEnabledKey) private var weeklySummaryEnabled = false
     @AppStorage(ProactiveMonitor.weeklySummaryTimeKey) private var weeklySummaryTimeInterval: Double = ProactiveMonitor.defaultWeeklySummaryTime
 
+    @AppStorage(NotificationSettings.eveningEnabledKey) private var eveningEnabled = false
+    @AppStorage(NotificationSettings.eveningTimeKey) private var eveningTimeInterval: Double = NotificationSettings.defaultEveningTime
+    @AppStorage(NotificationSettings.followUpEnabledKey) private var followUpEnabled = false
+
+    private var eveningTime: Binding<Date> {
+        Binding(
+            get: { Date(timeIntervalSinceReferenceDate: eveningTimeInterval) },
+            set: { eveningTimeInterval = $0.timeIntervalSinceReferenceDate }
+        )
+    }
+
     private var weeklySummaryTime: Binding<Date> {
         Binding(
             get: { Date(timeIntervalSinceReferenceDate: weeklySummaryTimeInterval) },
@@ -54,6 +65,7 @@ struct SettingsView: View {
                 kontextmodusSection
                 datenschutzSection
                 morgenbriefingSection
+                abendUndRoutinenSection
                 wochenrueckblickSection
                 #if DEBUG
                 debugSection
@@ -262,7 +274,7 @@ struct SettingsView: View {
 
     private func handleBriefingEnabledChange(_ enabled: Bool) {
         guard enabled else {
-            NotificationScheduler.shared.cancelMorningBriefing()
+            rescheduleNotifications()
             return
         }
         // Persist the (possibly still-default) time so the app-launch / background path reads a real value.
@@ -271,10 +283,64 @@ struct SettingsView: View {
             let granted = await NotificationScheduler.shared.requestPermission()
             await MainActor.run {
                 if granted {
-                    NotificationScheduler.shared.scheduleMorningBriefing(at: briefingTime.wrappedValue)
+                    rescheduleNotifications()
                 } else {
                     briefingEnabled = false
                 }
+            }
+        }
+    }
+
+    private func rescheduleNotifications() {
+        NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
+    }
+
+    // MARK: - Abendausblick & Nachfragen (B6)
+
+    private var abendUndRoutinenSection: some View {
+        Section {
+            Toggle("Abendausblick aktivieren", isOn: $eveningEnabled)
+                .foregroundStyle(DS.Colors.textPrimary)
+                .tint(DS.Colors.warmAccent)
+                .onChange(of: eveningEnabled) { _, enabled in
+                    handleNotificationToggle(enabled) { eveningEnabled = false }
+                }
+                .onChange(of: eveningTimeInterval) { _, _ in
+                    if eveningEnabled { rescheduleNotifications() }
+                }
+            if eveningEnabled {
+                DatePicker("Uhrzeit", selection: eveningTime, displayedComponents: .hourAndMinute)
+                    .foregroundStyle(DS.Colors.textPrimary)
+            }
+            Toggle("Nach Routinen fragen, wie es lief", isOn: $followUpEnabled)
+                .foregroundStyle(DS.Colors.textPrimary)
+                .tint(DS.Colors.warmAccent)
+                .onChange(of: followUpEnabled) { _, enabled in
+                    handleNotificationToggle(enabled) { followUpEnabled = false }
+                }
+        } header: {
+            Text("Abend & Routinen")
+                .foregroundStyle(DS.Colors.warmAccent)
+                .font(.caption.weight(.semibold))
+                .textCase(nil)
+        } footer: {
+            Text("Abends ein kurzer Ausblick auf morgen. Nach Routinen höchstens zwei Nachfragen am Tag, nie zwischen 22 und 7 Uhr.")
+                .foregroundStyle(DS.Colors.textTertiary)
+        }
+        .listRowBackground(DS.Colors.backgroundSecondary)
+    }
+
+    /// These settings are notifications only, so without permission the toggle goes back off.
+    private func handleNotificationToggle(_ enabled: Bool, revert: @escaping @MainActor () -> Void) {
+        guard enabled else {
+            rescheduleNotifications()
+            return
+        }
+        Swift.Task { @MainActor in
+            if await NotificationScheduler.shared.requestPermission() {
+                rescheduleNotifications()
+            } else {
+                revert()
             }
         }
     }
@@ -372,7 +438,7 @@ struct SettingsView: View {
 
     private func handleBriefingTimeChange() {
         guard briefingEnabled else { return }
-        NotificationScheduler.shared.scheduleMorningBriefing(at: briefingTime.wrappedValue)
+        rescheduleNotifications()
     }
 
     // MARK: - Debug (DEBUG builds only)

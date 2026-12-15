@@ -32,6 +32,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Gemini antwortet als JSON (`responseMimeType` + `responseJsonSchema`), `InternalAssistantClient.taggedText(fromStructuredJSON:)` übersetzt es ins Tag-Format für `ResponseParser`
 - Klärung, Vorschlag mit/ohne Daten, Erholungstag, Null-Felder fallen weg, Nicht-JSON bleibt unverändert
 
+## `NotificationPlannerTests.swift` (15.12.2026)
+- Nachfragen nach Routinen (Zeitpunkt, höchstens 2 am Tag, nachts keine), Morgen-/Abendtexte mit echten Fakten, keine Wiederholung innerhalb einer Woche, Limit, Knöpfe
+- `rescheduleAll` ist in Testläufen abgeschaltet, damit echte Erinnerungen erhalten bleiben
+
 Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).
 
 `ScienceEngineTests.swift` stammt aus V1 und wurde nie gebaut — falls es nach dem Einrichten nicht kompiliert, ist das der erste Fix.

@@ -38,6 +38,10 @@ struct DONNAApp: App {
         }
     }()
 
+    init() {
+        NotificationActionHandler.shared.install(container: sharedModelContainer)
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -88,6 +92,7 @@ struct DONNAApp: App {
                 monitor.run(modelContext: context)
                 monitor.generateMorningBriefingIfDue(modelContext: context)
                 monitor.generateWeeklySummaryIfDue(modelContext: context)
+                NotificationScheduler.shared.rescheduleAll(modelContext: context)
                 ProactiveMonitor.scheduleNextBackgroundRefresh()
                 NotificationScheduler.shared.updateBadgeCount(modelContext: context)
             }
