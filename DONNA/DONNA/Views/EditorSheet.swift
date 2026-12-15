@@ -11,6 +11,8 @@ struct EditorSheet<Content: View>: View {
     let onSave: () -> Void
     var deleteLabel: String? = nil
     var onDelete: () -> Void = {}
+    /// Shows „DONNA fragen": closes the editor and opens the chat about this entry.
+    var subject: ChatSubject? = nil
     @ViewBuilder let content: Content
 
     @State private var confirmsDelete = false
@@ -26,6 +28,7 @@ struct EditorSheet<Content: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Spacing.section) {
                     content
+                    if let subject { AskDonnaButton(subject: subject) { dismiss() } }
                     if let deleteLabel {
                         Button(deleteLabel) { confirmsDelete = true }
                             .buttonStyle(.plain)
@@ -71,6 +74,27 @@ struct EditorSheet<Content: View>: View {
                 dismiss()
             }
         }
+    }
+}
+
+struct AskDonnaButton: View {
+    let subject: ChatSubject
+    var before: () -> Void = {}
+
+    var body: some View {
+        Button {
+            before()
+            AppRouter.shared.ask(about: subject)
+        } label: {
+            Label("DONNA fragen", systemImage: "bubble.left.and.bubble.right")
+                .font(.callout.weight(.medium))
+                .foregroundStyle(DS.Colors.warmAccent)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(DS.Colors.warmAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: DS.Radius.card))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

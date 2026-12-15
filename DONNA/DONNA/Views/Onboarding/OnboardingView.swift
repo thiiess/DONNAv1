@@ -145,16 +145,13 @@ struct OnboardingView: View {
     @AppStorage("donna_onboarding_completed") private var completed = false
 
     @State private var step = 0
-    @State private var selectedLanguage: String = {
-        Locale.current.language.languageCode?.identifier == "de" ? "de" : "en"
-    }()
     @State private var bedtime = Calendar.current.date(bySettingHour: 23, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var wakeTime = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var productiveTime: ProductiveTime = .morning
     @State private var selectedRoutines: Set<RoutineChoice> = []
     @State private var contextMode: ContextChoice = .normal
 
-    private let totalSteps = 6
+    private let totalSteps = 5
 
     var body: some View {
         NavigationStack {
@@ -201,11 +198,10 @@ struct OnboardingView: View {
     private var stepContent: some View {
         Group {
             switch step {
-            case 0: LanguageStep(selected: $selectedLanguage)
-            case 1: SleepStep(bedtime: $bedtime, wakeTime: $wakeTime)
-            case 2: ProductiveTimeStep(selected: $productiveTime)
-            case 3: RoutinesStep(selected: $selectedRoutines)
-            case 4: ContextStep(selected: $contextMode)
+            case 0: SleepStep(bedtime: $bedtime, wakeTime: $wakeTime)
+            case 1: ProductiveTimeStep(selected: $productiveTime)
+            case 2: RoutinesStep(selected: $selectedRoutines)
+            case 3: ContextStep(selected: $contextMode)
             default: PrivacyStep()
             }
         }
@@ -277,7 +273,6 @@ struct OnboardingView: View {
 
         // Explicit preferences from onboarding choices
         let preferences: [(key: String, value: String)] = [
-            ("app_language",           selectedLanguage),
             ("productive_time_of_day", productiveTime.rawValue),
             ("productive_hours_start", "\(productiveTime.preferredStart)"),
             ("productive_hours_end",   "\(productiveTime.preferredEnd)"),
@@ -285,7 +280,6 @@ struct OnboardingView: View {
         for pref in preferences {
             _ = handler.execute(.setExplicitPreference(key: pref.key, value: pref.value))
         }
-        UserDefaults.standard.set(selectedLanguage, forKey: "donna_app_language")
 
         // Selected starter routines (createRoutine also generates 30 days of occurrences)
         for choice in selectedRoutines {
@@ -308,52 +302,7 @@ struct OnboardingView: View {
     }
 }
 
-// MARK: - Step 1: Language
-
-private struct LanguageStep: View {
-    @Binding var selected: String
-
-    var body: some View {
-        VStack(spacing: DS.Spacing.section) {
-            StepHeader(
-                icon: "globe",
-                title: "Sprache / Language",
-                subtitle: "Wähle die Sprache für DONNA\nChoose your language for DONNA"
-            )
-
-            HStack(spacing: DS.Spacing.vertical) {
-                languageCard(code: "de", flag: "🇩🇪", label: "Deutsch")
-                languageCard(code: "en", flag: "🇬🇧", label: "English")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func languageCard(code: String, flag: String, label: String) -> some View {
-        let isOn = selected == code
-        Button { selected = code } label: {
-            VStack(spacing: DS.Spacing.vertical) {
-                Text(flag).font(.system(size: 48))
-                Text(label)
-                    .font(DS.Typography.subheading)
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 140)
-            .background(
-                RoundedRectangle(cornerRadius: DS.Radius.card)
-                    .fill(isOn ? DS.Colors.accent.opacity(0.15) : DS.Colors.backgroundSecondary)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DS.Radius.card)
-                            .stroke(isOn ? DS.Colors.accent : Color.clear, lineWidth: 1.5)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .animation(DS.animation, value: isOn)
-    }
-}
-
-// MARK: - Step 2: Sleep
+// MARK: - Step 1: Sleep
 
 private struct SleepStep: View {
     @Binding var bedtime: Date
@@ -398,7 +347,7 @@ private struct SleepStep: View {
     }
 }
 
-// MARK: - Step 3: Productive time
+// MARK: - Step 2: Productive time
 
 private struct ProductiveTimeStep: View {
     @Binding var selected: ProductiveTime
@@ -448,7 +397,7 @@ private struct ProductiveTimeStep: View {
     }
 }
 
-// MARK: - Step 4: Routines
+// MARK: - Step 3: Routines
 
 private struct RoutinesStep: View {
     @Binding var selected: Set<RoutineChoice>
@@ -512,7 +461,7 @@ private struct RoutinesStep: View {
     }
 }
 
-// MARK: - Step 5: Context mode
+// MARK: - Step 4: Context mode
 
 private struct ContextStep: View {
     @Binding var selected: ContextChoice
@@ -570,7 +519,7 @@ private struct ContextStep: View {
     }
 }
 
-// MARK: - Step 6: Privacy
+// MARK: - Step 5: Privacy
 
 private struct PrivacyStep: View {
     var body: some View {

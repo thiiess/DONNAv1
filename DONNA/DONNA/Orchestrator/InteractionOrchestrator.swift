@@ -112,6 +112,9 @@ final class InteractionOrchestrator {
             checkIn = nil
         }
 
+        // Changing an existing entry: the one chosen with „DONNA fragen", or one named in the text.
+        if await handleEntryTalk(userInput) { return }
+
         // What DONNA remembers is answered from the device, like the overviews.
         if MemoryNote.isQuestion(userInput) {
             lastAssistantMessage = MemoryNote.answer(in: modelContext)
@@ -220,6 +223,7 @@ final class InteractionOrchestrator {
     func confirm() {
         guard phase == .awaitingConsent else { return }
         isEditingProposal = false
+        AppRouter.shared.subject = nil
         phase = .executing
 
         guard let jsonStr = pendingProposalJSON else {
@@ -260,11 +264,54 @@ final class InteractionOrchestrator {
         continueCheckIn(accepted: succeeded)
     }
 
+    // MARK: - Existing entries
+
+    /// True if the message was about an existing entry and has been answered.
+    private func handleEntryTalk(_ text: String) async -> Bool {
+        let chosen = AppRouter.shared.subject
+        let entry: EntryTalk.Entry
+        if let chosen {
+            guard let found = EntryTalk.entry(for: chosen, modelContext: modelContext) else {
+                AppRouter.shared.subject = nil
+                return false
+            }
+            entry = found
+        } else if let found = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) {
+            entry = found
+        } else {
+            return false
+        }
+
+        var change = EntryTalk.change(in: text, for: entry)
+        if change == nil { change = try? await EntryTalk.askModel(text, for: entry) }
+        if Swift.Task.isCancelled {
+            lastAssistantMessage = "Abgebrochen."
+            phase = .idle
+            return true
+        }
+        if let change, let proposal = EntryTalk.proposal(change, for: entry.subject, modelContext: modelContext) {
+            currentProposal = proposal.text
+            pendingProposalJSON = proposal.json
+            lastReplyIsLocalOnly = true
+            phase = .awaitingConsent
+            return true
+        }
+        // Only named in passing: let the normal chat have a go.
+        guard chosen != nil else { return false }
+        currentClarification = EntryTalk.help(for: entry.subject.title)
+        lastReplyIsLocalOnly = true
+        phase = .clarifying
+        return true
+    }
+
     // MARK: - Weekly check-in
 
     /// Check-in answers and crisis messages are never part of Gemini's history.
     func staysLocal(_ text: String) -> Bool {
-        CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text))
+        if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
+        if AppRouter.shared.subject != nil { return true }
+        guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
+        return EntryTalk.change(in: text, for: entry) != nil
     }
 
     private func apply(_ incoming: WeeklyCheckIn.Reply) {
@@ -313,6 +360,7 @@ final class InteractionOrchestrator {
     }
 
     func reject() {
+        AppRouter.shared.subject = nil
         clearTransientState()
         phase = .idle
         continueCheckIn(accepted: false)
@@ -353,6 +401,7 @@ final class InteractionOrchestrator {
         guard let data = try? JSONSerialization.jsonObject(with: Data(jsonStr.utf8)) as? [String: Any],
               let type = data["type"] as? String else { return nil }
         let cal = Calendar.current
+        func id(_ key: String) -> UUID? { (data[key] as? String).flatMap { UUID(uuidString: $0) } }
 
         switch type {
         case "createEvent":
@@ -391,7 +440,8 @@ final class InteractionOrchestrator {
             let dueDateStr = data["dueDate"]  as? String
             let dueDate    = dueDateStr.flatMap { DateFormatter.isoDate.date(from: $0) }
             let priority   = Priority(rawValue: data["priority"] as? String ?? "none") ?? .none
-            return .createTask(title: title, dueDate: dueDate, priority: priority)
+            let due = dueTime(data, on: dueDate)
+            return .createTask(title: title, dueDate: due.date, priority: priority, notes: data["notes"] as? String, dueTimeIncluded: due.timed)
 
         case "createRoutine":
             let title     = data["title"]             as? String ?? "Routine"
@@ -405,7 +455,9 @@ final class InteractionOrchestrator {
                 : nil
             return .createRoutine(definition: RoutineDefinition(
                 title: title, frequency: freq,
-                preferredTimeOfDay: preferred, durationMinutes: duration, category: category
+                preferredTimeOfDay: preferred, durationMinutes: duration, category: category,
+                // The model counts 1 = Monday, Calendar 1 = Sunday.
+                weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 }
             ))
 
         case "skipRoutine":
@@ -432,11 +484,44 @@ final class InteractionOrchestrator {
             }
             return .updateRoutine(
                 id: routine.id,
-                title: routine.title,
+                title: data["newTitle"] as? String ?? routine.title,
                 frequency: byID == nil ? routine.frequency : (data["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) ?? routine.frequency,
                 preferredTimeOfDay: preferred,
                 durationMinutes: data["durationMinutes"] as? Int
             )
+
+        // Existing entries (EntryTalk). The id comes from the device, never from a model.
+        case "updateEvent":
+            guard let id = id("eventID"),
+                  let base = (data["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }) else { return nil }
+            var changes = EventChanges(title: (data["title"] as? String).map { .set($0) } ?? .unchanged)
+            if data["isAllDay"] as? Bool == true {
+                changes.startTime = .set(cal.startOfDay(for: base))
+                changes.endTime = .set(cal.date(bySettingHour: 23, minute: 59, second: 0, of: base) ?? base)
+            } else {
+                guard let s = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base),
+                      let e = cal.date(bySettingHour: data["endHour"] as? Int ?? 10, minute: data["endMinute"] as? Int ?? 0, second: 0, of: base) else { return nil }
+                changes.startTime = .set(s)
+                changes.endTime = .set(e)
+                if let prep = data["prepMinutes"] as? Int { changes.prepTimeMinutes = prep > 0 ? .set(prep) : .clear }
+            }
+            return .updateEvent(id: id, changes: changes)
+        case "deleteEvent":        return id("eventID").map { .deleteEvent(id: $0) }
+        case "completeTask":       return id("taskID").map { .completeTask(id: $0) }
+        case "deleteTask":         return id("taskID").map { .deleteTask(id: $0) }
+        case "deleteRoutine":      return id("routineID").map { .deleteRoutine(id: $0) }
+        case "completeOccurrence": return id("occurrenceID").map { .completeOccurrence(id: $0) }
+        case "skipOccurrence":     return id("occurrenceID").map { .skipOccurrence(id: $0, reason: nil) }
+        case "moveOccurrence":
+            guard let id = id("occurrenceID"), let base = (data["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),
+                  let start = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base) else { return nil }
+            return .rescheduleOccurrence(id: id, newDate: start)
+        case "updateTask":
+            guard let id = id("taskID") else { return nil }
+            let due = dueTime(data, on: (data["dueDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) })
+            return .updateTask(id: id, changes: TaskChanges(
+                title: (data["title"] as? String).map { .set($0) } ?? .unchanged,
+                dueDate: due.date.map { .set($0) } ?? .clear, dueTimeIncluded: .set(due.timed)))
 
         case "startRecoveryDay":
             return .startRecoveryDay(date: Date())
@@ -454,6 +539,15 @@ final class InteractionOrchestrator {
         default:
             return nil
         }
+    }
+
+    /// „15 Uhr" without a day means today, or tomorrow if that has passed.
+    private func dueTime(_ data: [String: Any], on date: Date?) -> (date: Date?, timed: Bool) {
+        guard let hour = data["dueHour"] as? Int, (0...23).contains(hour) else { return (date, false) }
+        let cal = Calendar.current
+        let due = cal.date(bySettingHour: hour, minute: data["dueMinute"] as? Int ?? 0, second: 0, of: date ?? Date())
+        if date == nil, let due, due < Date() { return (cal.date(byAdding: .day, value: 1, to: due), true) }
+        return (due ?? date, due != nil)
     }
 
     /// Resolves the routine the user referred to. The AI context is anonymised

@@ -1,0 +1,92 @@
+import XCTest
+@testable import DONNA
+
+/// Measures the real models with invented sentences. Skipped unless asked for, because it
+/// uses the network and Gemini's free quota:
+///   TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -only-testing:DONNATests/ModelEvalTests …
+/// TEST_RUNNER_DONNA_EVAL=apple measures entry changes with the on-device model instead.
+@MainActor
+final class ModelEvalTests: XCTestCase {
+
+    private let mode = ProcessInfo.processInfo.environment["DONNA_EVAL"]
+    private let cal = Calendar.current
+
+    private func iso(_ days: Int) -> String {
+        DateFormatter.isoDate.string(from: cal.date(byAdding: .day, value: days, to: Date())!)
+    }
+
+    private struct ChatCase { let text: String; let type: String?; var expect: [String: AnyHashable] = [:] }
+
+    func testChatProposals() async throws {
+        try XCTSkipUnless(mode == "1", "set TEST_RUNNER_DONNA_EVAL=1")
+        let cases: [ChatCase] = [
+            .init(text: "Zahnarzt morgen um 10 Uhr für 45 Minuten", type: "createEvent", expect: ["date": iso(1), "startHour": 10, "endHour": 10, "endMinute": 45]),
+            .init(text: "Erinnere mich morgen um 15 Uhr daran, Oma anzurufen", type: "createTask", expect: ["dueDate": iso(1), "dueHour": 15]),
+            .init(text: "Ich muss noch Milch kaufen", type: "createTask"),
+            .init(text: "Aufgabe: Hausarbeit abgeben bis übermorgen", type: "createTask", expect: ["dueDate": iso(2)]),
+            .init(text: "Neue Routine: montags und donnerstags um 18 Uhr Gym, eine Stunde", type: "createRoutine", expect: ["frequency": "custom", "preferredTimeHour": 18, "durationMinutes": 60, "weekdays": [1, 4]]),
+            .init(text: "Ich will jeden Tag um 7 Uhr 10 Minuten meditieren, leg eine Routine an", type: "createRoutine", expect: ["frequency": "daily", "preferredTimeHour": 7, "durationMinutes": 10]),
+            .init(text: "Jeden Dienstag von 18 bis 20 Uhr Fußballtraining", type: "createEvent", expect: ["recurrence": "weekly", "startHour": 18, "endHour": 20]),
+            .init(text: "Lea hat am 3. März Geburtstag", type: "createEvent", expect: ["isAnnual": true]),
+            .init(text: "Wie wird das Wetter morgen?", type: nil),
+            .init(text: "Danke dir", type: nil),
+        ]
+        var passed = 0
+        for c in cases {
+            let start = Date()
+            var got = "Fehler"
+            var ok = false
+            do {
+                let raw = try await InternalAssistantClient().send(contextJSON: "{}", userMessage: c.text)
+                got = raw
+                var data: [String: Any]?
+                if let a = raw.range(of: "[PROPOSAL_DATA]"), let b = raw.range(of: "[/PROPOSAL_DATA]") {
+                    data = try? JSONSerialization.jsonObject(with: Data(raw[a.upperBound..<b.lowerBound].utf8)) as? [String: Any]
+                }
+                ok = data?["type"] as? String == c.type && c.expect.allSatisfy { (data?[$0.key] as? AnyHashable) == $0.value }
+            } catch { got = "\(error)" }
+            if ok { passed += 1 }
+            print("EVAL \(ok ? "OK  " : "FAIL") \(String(format: "%.1f", Date().timeIntervalSince(start)))s „\(c.text)“\(ok ? "" : " → \(got)")")
+            try await Swift.Task.sleep(for: .seconds(4))
+        }
+        print("EVAL chat: \(passed)/\(cases.count)")
+        XCTAssertGreaterThanOrEqual(passed, cases.count - 1)
+    }
+
+    func testEntryChanges() async throws {
+        try XCTSkipUnless(mode != nil, "set TEST_RUNNER_DONNA_EVAL=1")
+        // Sentences the rules in EntryChange do not need to cover.
+        let start = cal.date(bySettingHour: 10, minute: 0, second: 0, of: cal.date(byAdding: .day, value: 2, to: Date())!)!
+        func day(_ n: Int) -> Date { cal.startOfDay(for: cal.date(byAdding: .day, value: n, to: Date())!) }
+        let cases: [(String, (EntryChange?) -> Bool)] = [
+            ("kannst du das einen Tag vorziehen", { $0?.action == .move && $0?.day == day(1) }),
+            ("pack das mal auf den Nachmittag, so gegen vier", { $0?.action == .move && $0?.hour == 16 }),
+            ("das brauche ich nicht mehr", { $0?.action == .delete }),
+            ("hab ich schon hinter mir", { $0?.action == .complete }),
+            ("nenn es lieber Kontrolltermin", { $0?.action == .rename && $0?.title == "Kontrolltermin" }),
+            ("zieht sich bis halb zwölf", { $0?.durationMinutes == 90 }),
+            ("heute schaffe ich das nicht", { $0?.action == .skip || $0?.action == .other || $0?.action == .move }),
+            ("worum ging es da nochmal", { $0 == nil || $0?.action == .other }),
+        ]
+        var model: AssistantModel = ModelChoice.entryChange
+        #if canImport(FoundationModels)
+        if mode == "apple" { model = AppleModel() }
+        #endif
+        var passed = 0
+        for (text, check) in cases {
+            let begin = Date()
+            var result: EntryChange?
+            var note = ""
+            do {
+                let r = EntryChange.request(text: text, kind: .event, start: start, durationMinutes: 60)
+                result = EntryChange(answer: try await model.answerObject(r))
+            } catch { note = " \(error)" }
+            let ok = note.isEmpty && check(result)
+            if ok { passed += 1 }
+            print("EVAL \(ok ? "OK  " : "FAIL") \(String(format: "%.1f", Date().timeIntervalSince(begin)))s „\(text)“\(ok ? "" : " → \(String(describing: result))\(note)")")
+            if mode != "apple" { try await Swift.Task.sleep(for: .seconds(4)) }
+        }
+        print("EVAL entry changes (\(model.name)): \(passed)/\(cases.count)")
+        XCTAssertGreaterThanOrEqual(passed, cases.count - 1)
+    }
+}

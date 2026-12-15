@@ -45,6 +45,21 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 ## `SkyTests.swift` (15.12.2026)
 - Ein Stern je Erledigung, Sterne gehen nie verloren, Undo nimmt den Stern zurück, Positionen bleiben gleich, keine Titel in der Datei
 
+## `DailyUseTests.swift`, `BackupTests.swift` (15.12.2026)
+- Uhrzeit und Erinnerung von Aufgaben, Wiederöffnen, Wochentage und Pausieren von Routinen, Jahrestage, Schlafzeit
+- Export und Import ohne Verlust, Ersetzen oder Ergänzen, rückgängig machbar
+
+## `EntryTalkTests.swift` (15.12.2026)
+- Sätze wie „auf Freitag 14 Uhr", „eine halbe Stunde später", „sag das ab"; Verneinungen ändern nichts
+- Ablauf im Chat bis zur Bestätigung, Undo, Titel geht nie an das Modell
+
+## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)
+```bash
+TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -scheme DONNA -destination 'platform=macOS' -only-testing:DONNATests/ModelEvalTests
+xcrun xcresulttool export diagnostics --path <….xcresult> --output-path /tmp/diag && grep -rha '^EVAL' /tmp/diag
+```
+Verbraucht Gemini-Kontingent (etwa 18 Anfragen). `TEST_RUNNER_DONNA_EVAL=apple` misst das Modell auf dem Mac.
+
 Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).
 
 `ScienceEngineTests.swift` stammt aus V1 und wurde nie gebaut — falls es nach dem Einrichten nicht kompiliert, ist das der erste Fix.

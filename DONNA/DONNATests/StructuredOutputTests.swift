@@ -60,10 +60,10 @@ final class StructuredOutputTests: XCTestCase {
     }
 
     func testOnlyOverloadAndNetworkErrorsFallBack() {
-        XCTAssertTrue(InternalAssistantClient.isRetryable(.apiError(503, "")))
-        XCTAssertTrue(InternalAssistantClient.isRetryable(.apiError(429, "")))
-        XCTAssertTrue(InternalAssistantClient.isRetryable(.networkError("Zeitüberschreitung")))
-        XCTAssertFalse(InternalAssistantClient.isRetryable(.apiError(400, "")))
-        XCTAssertFalse(InternalAssistantClient.isRetryable(.missingAPIKey))
+        XCTAssertTrue(GeminiModel.isRetryable(.apiError(503, "")))
+        XCTAssertTrue(GeminiModel.isRetryable(.apiError(429, "")))
+        XCTAssertTrue(GeminiModel.isRetryable(.networkError("Zeitüberschreitung")))
+        XCTAssertFalse(GeminiModel.isRetryable(.apiError(400, "")))
+        XCTAssertFalse(GeminiModel.isRetryable(.missingAPIKey))
     }
 }

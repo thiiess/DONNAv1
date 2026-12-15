@@ -40,8 +40,8 @@ struct ProposalCard: View {
 
     private var actions: some View {
         HStack(spacing: 12) {
-            Button("Bestätigen") {
-                orchestrator.confirm()
+            Button { orchestrator.confirm() } label: {
+                Text("Bestätigen").foregroundStyle(DS.Colors.onAccent)
             }
             .buttonStyle(.borderedProminent)
             .tint(DS.Colors.warmAccent)
@@ -113,6 +113,11 @@ struct ProposalCard: View {
                 .tint(DS.Colors.warmAccent)
             if d.wrappedValue.hasDate {
                 DatePicker("Fällig am", selection: d.date, displayedComponents: .date)
+                Toggle("Uhrzeit", isOn: d.hasTime)
+                    .tint(DS.Colors.warmAccent)
+                if d.wrappedValue.hasTime {
+                    DatePicker("Fällig um", selection: d.start, displayedComponents: .hourAndMinute)
+                }
             }
         case .routine:
             titleField(d)

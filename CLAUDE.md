@@ -61,7 +61,8 @@ User input → InteractionOrchestrator → CommandHandler → SwiftData models
 5. **Raw API errors shown to user** — FIXED. 503/429/401 mapped to German strings. Retry logic (3 attempts, 2s delay). Debug labels in DEBUG builds only: `[Debug: 503 Gemini]`, `[Debug: parse error — missingTypeTag]`.
 
 ### ⚠️ Known remaining issues
-- **Calendar navigation**: no swipe gesture between days/weeks yet (tapping a day in the month view opens it).
+- **Multi-day events** and „change the whole series" do not exist yet (each instance is edited on its own).
+- **No sync** between Mac and iPhone (needs the paid developer account). Export/import in the settings is the manual way.
 - **Proposal edit by voice** ("lieber 30 Minuten später" as a chat reply) is not supported — the card's „Ändern" editor covers the manual case.
 
 ---
@@ -105,6 +106,24 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Model strings: `gemini-3.6-flash`, fallback `gemini-3.5-flash-lite` on overload/timeout (since 12.12.2026). The API key goes in the header, never in the URL
 - API key lives in Keychain via `KeychainHelper` — never hardcode, never print
 - Free tier: 503 errors are common under load — retry logic already handles this
+
+### Models (B1)
+- Every Gemini call of the chat goes through `AssistantModel` (`AI/AssistantModel.swift`): one `ModelRequest` = instructions + turns + JSON schema. `ModelChoice` decides which model does which job. Overload/timeout: next model, then one more try after 2 s.
+- Before switching a model, run `ModelEvalTests` (real network, skipped by default, see TESTING.md). 15.12.2026: every answer that arrived was right (8/8 entry changes, 8/8 chat, two 503s).
+- `ExternalResearchClient` stays separate and does not use `ModelChoice`.
+
+### Changing entries by talking (EntryTalk)
+- „Verschieb den Zahnarzt auf Freitag" or „DONNA fragen" in an editor. `EntryTalk` finds the entry on the device, `EntryChange.parse` reads the sentence by rules, and only if that fails a model is asked. The model gets kind, time and the sentence **without the title**.
+- The result is always a normal proposal card. Ids in `updateEvent`, `deleteTask` etc. come from the device, never from Gemini — do not add these types to the Gemini prompt or schema.
+- „nicht löschen" / „noch nicht erledigt" must never match (tested).
+
+### Daily use
+- Tasks: `dueTimeIncluded` says whether the due date has a time; without one it is stored as midnight. Reminder 30 min before, or 9:00 if there is no time and no morning briefing.
+- Annual events are stored once: ask `event.occurs(on:)`, never compare `startTime` with a day.
+- Weekdays of a routine: `weekdayMask`, values as in `Calendar` (1 = Sunday). Gemini counts 1 = Monday; `buildCommand` converts.
+- Navigation goes through `AppRouter.shared` (tab, chat subject, tapped notification).
+- `BackupStore` writes one backup per day (14 kept). A new model field must also go into the snapshot structs in `UndoManager.swift` as an optional, otherwise it gets lost on undo **and** import.
+- Looking at the app without touching real data: `-donna_demo YES` (in-memory example data), plus `-donna_tab tasks`, `-donna_sheet event`, `-donna_say "…"`.
 
 ### Sky widget (B3)
 - Target `DONNAWidget` (iOS + macOS). Code for both targets lives in `Shared/`; the widget never opens the database, it reads `sky.json` from the app group, written by `WidgetBridge`.
@@ -156,7 +175,7 @@ Every logic change gets a test in `DONNATests/` with an in-memory `ModelContaine
 ## Design System (`DesignSystem.swift` — `DS` namespace)
 
 ### Themes (since 25.11.)
-The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme` = Bernstein (default), Salbei, Ozean, Lavendel, Koralle, Graphit. Each theme defines accent + background + surface + elevated + bubble (dark mode only — the app forces `.dark`). `DONNAApp` rebuilds the view tree via `.id(themeRaw)` when the theme changes; the macOS sidebar tab survives through `@SceneStorage`.
+The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme` = Bernstein (default), Salbei, Ozean, Lavendel, Koralle, Graphit. Each theme defines accent + background + surface + elevated + bubble (dark mode only — the app forces `.dark`). `DONNAApp` rebuilds the view tree via `.id(themeRaw)` when the theme changes; the selected tab survives through `AppRouter.shared`.
 
 ### Colors
 | Token | Source | Usage |
@@ -174,7 +193,7 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 - Sidebar shows the „Donna." wordmark (serif + accent dot), German tab names
 - Chat bubbles: speech-bubble corners (tight corner on the speaker's side); DONNA's bubbles carry a thin accent rule; badges are small caps in accent
 - Composer is a themed capsule with the send button inside
-- iPhone tab order: DONNA, Kalender, Aufgaben, Routinen, Mehr
+- iPhone tab order: Kalender, Aufgaben, DONNA, Routinen, Mehr; on the Mac DONNA comes first
 
 ### Rules
 - All sheets: plain `VStack`, no `Form`/`Section`/`List` (Settings itself is a `.formStyle(.grouped)` Form)
@@ -191,7 +210,9 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 |------|---------|
 | `CommandHandler.swift` | Executes all state mutations — single source of truth |
 | `InteractionOrchestrator.swift` | Manages DONNA chat session, state machine, calls Gemini |
-| `InternalAssistantClient.swift` | Gemini client for DONNA assistant — prefill, tag reconstruction |
+| `InternalAssistantClient.swift` | DONNA's chat prompt, history filter, tag reconstruction |
+| `AssistantModel.swift` | `AssistantModel` protocol, Gemini and Apple implementation, `ModelChoice` |
+| `EntryTalk.swift` / `EntryChange.swift` | Changing existing entries by talking: find, read, propose |
 | `ExternalResearchClient.swift` | Gemini client for research (isolated, no personal context) |
 | `ResponseParser.swift` | Validates and parses Gemini output against contract |
 | `ContextBuilder.swift` | Builds anonymised context snapshot for Gemini |
@@ -211,8 +232,13 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `EventCreationSheet.swift` | New event sheet — chips, toggles, isAnnual, no Form |
 | `EventDetailView.swift` | Edit event sheet — same layout as creation |
 | `TaskListView.swift` | Task list — completion circle button, priority color bars |
-| `TaskCreationSheet.swift` | New task sheet — German priority labels, no Form |
-| `TaskDetailView.swift` | Edit task sheet — presented as `.sheet`, not navigation push |
+| `EditorSheet.swift` | Shared frame and parts of all editors, `AskDonnaButton` |
+| `TaskEditorSheet.swift` / `RoutineEditorSheet.swift` | Create and edit in one sheet |
+| `RoutineDetailView.swift` | One routine: today, history, pause, edit |
+| `AppRouter.swift` | Selected tab, chat subject, where a notification leads |
+| `DONNABackup.swift` | Export format, import, daily backup |
+| `DailySettingsSections.swift` | Settings: sleep, notifications (with test), backup |
+| `DemoData.swift` | Example data for `-donna_demo` |
 | `RoutineListView.swift` | Routine list — uses CommandHandler for complete/skip |
 | `SettingsView.swift` | Settings — toggles with warmAccent, switch style for science rules |
 | `ProactiveMonitor.swift` | Monitors for conflicts, missed routines, sleep patterns |

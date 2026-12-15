@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var isSending = false
     /// The in-flight request, so the Stopp button can cancel it.
     @State private var sendTask: Swift.Task<Void, Never>?
+    @State private var router = AppRouter.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,7 +56,11 @@ struct ChatView: View {
             }
 
             if let orchestrator, !isSending, orchestrator.phase != .awaitingConsent {
-                QuickReplyBar(replies: orchestrator.quickReplies, onPick: send)
+                QuickReplyBar(replies: quickReplies(orchestrator), onPick: send)
+            }
+
+            if let subject = router.subject {
+                subjectChip(subject)
             }
 
             // Composer: one soft capsule with the send button inside — DONNA's own, not a
@@ -91,11 +96,41 @@ struct ChatView: View {
         .task {
             if orchestrator == nil {
                 orchestrator = InteractionOrchestrator(modelContext: modelContext)
+                #if DEBUG
+                // `-donna_say "…"` in demo mode: sends a sentence right away (screenshots).
+                if TestEnvironment.isDemo, let text = UserDefaults.standard.string(forKey: "donna_say") { send(text) }
+                #endif
             }
         }
         .onAppear {
             markAllAssistantMessagesRead()
         }
+    }
+
+    private func quickReplies(_ orchestrator: InteractionOrchestrator) -> [String] {
+        if orchestrator.quickReplies.isEmpty, let subject = router.subject { return EntryTalk.quickReplies(for: subject.kind) }
+        return orchestrator.quickReplies
+    }
+
+    /// What the next message is about („DONNA fragen" in a detail view).
+    private func subjectChip(_ subject: ChatSubject) -> some View {
+        HStack(spacing: 8) {
+            Text("Es geht um „\(subject.title)“")
+                .font(.callout)
+                .foregroundStyle(DS.Colors.textPrimary)
+                .lineLimit(1)
+            Spacer()
+            Button { router.subject = nil } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary)
+                    .frame(width: 32, height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Thema entfernen")
+        }
+        .padding(.leading, 12)
+        .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.chip))
+        .padding(.horizontal, DS.Spacing.horizontal)
+        .padding(.top, 10)
     }
 
     private var canSend: Bool {

@@ -30,15 +30,6 @@ enum AssistantError: LocalizedError {
 
 final class InternalAssistantClient {
 
-    /// Primary model first, then a fallback when Google's free tier is overloaded or slow.
-    /// 12.12.2026: gemini-3.8-flash took 45–70 s per answer (queueing, not thinking);
-    /// gemini-3.6-flash answered DONNA's test cases in 3–6 s.
-    private static let models = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
-    private static func endpoint(for model: String) -> String {
-        "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
-    }
-    private static let apiKeyName = "donna_gemini_api_key"
-
     // System prompt enforces the AI Interface Contract (Section 6 of the spec).
     private static let systemPrompt = """
     Du bist DONNAs interner Assistent. Du erhältst anonymisierten Kalender-Kontext und eine Nutzernachricht.
@@ -78,8 +69,8 @@ final class InternalAssistantClient {
 
     UNTERSTÜTZTE TYPEN:
     createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null"}
-    createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD","priority":"none|low|medium|high"}
-    createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly","durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
+    createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
+    createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
     updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null}
     setSleepWindow:{"type":"setSleepWindow","bedtimeHour":int,"bedtimeMinute":int,"wakeHour":int,"wakeMinute":int}
@@ -99,6 +90,11 @@ final class InternalAssistantClient {
     updateRoutine: nur Felder setzen, die der Nutzer ändern will, alle anderen auf null.
     Beim Verschieben einer Routine NICHT nach der Dauer fragen – die vorhandene Dauer bleibt (durationMinutes: null).
     createRoutine nur, wenn der Nutzer ausdrücklich eine NEUE Routine anlegen will.
+    Routine an bestimmten Wochentagen ("montags und donnerstags Gym") → frequency: "custom" und weekdays als Liste, 1 = Montag bis 7 = Sonntag. Sonst weekdays: null.
+
+    AUFGABEN:
+    "Erinnere mich an ...", "ich muss noch ...", "nicht vergessen: ..." → createTask. Mit Uhrzeit ("erinnere mich morgen um 15 Uhr an ...") → dueHour und dueMinute setzen. Ohne Uhrzeit beide null und NICHT nachfragen. Ohne Datum dueDate null und NICHT nachfragen.
+    priority nur setzen, wenn der Nutzer sie nennt, sonst "none".
 
     EXTRAKTION — TERMINDETAILS:
     "ganztägig", "den ganzen Tag", "ganzer Tag" → isAllDay: true (startHour/endHour ignoriert)
@@ -162,7 +158,7 @@ final class InternalAssistantClient {
 
     Nutzer: "Erinnere mich an Hausaufgaben bis Freitag"
     → [PROPOSAL] Aufgabe "Hausaufgaben" mit Fälligkeit Freitag.
-    [PROPOSAL_DATA]{"type":"createTask","title":"Hausaufgaben","dueDate":"FREITAG-DATUM","priority":"medium"}[/PROPOSAL_DATA]
+    [PROPOSAL_DATA]{"type":"createTask","title":"Hausaufgaben","dueDate":"FREITAG-DATUM","dueHour":null,"dueMinute":null,"priority":"none"}[/PROPOSAL_DATA]
 
     GRENZEN — EHRLICH BLEIBEN:
     Du kannst nur die oben genannten Vorschläge machen. Alles andere (E-Mails, Nachrichten, Wetter, Recherche, Einkäufe, Fragen zur App selbst) → type=interpretation, kurz: "Das kann ich nicht." und in einem Satz, was du stattdessen tun kannst.
@@ -178,35 +174,16 @@ final class InternalAssistantClient {
     - Nenne keine Namen, Orte oder IDs aus dem Kontext.
     """
 
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        // Hard upper bound on how long "DONNA denkt …" can spin: a stalled request
-        // (e.g. proxy auto-discovery, trickling response) must fail into the error
-        // path instead of holding the UI. Normal responses arrive in ~1-3s.
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 60
-        return URLSession(configuration: config)
-    }()
-
     /// Sends the anonymised context JSON and the user message to Gemini and returns
     /// the raw text response. Throws `AssistantError` on any failure.
     func send(contextJSON: String, userMessage: String, conversationHistory: [ChatMessage] = []) async throws -> String {
-        guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
-            throw AssistantError.missingAPIKey
-        }
         // Briefings, overviews and the check-in name events and routines; they stay on the device.
         let sharedHistory = conversationHistory.filter { !$0.isLocalOnly && !$0.isBriefing }.suffix(10)
-        var contents: [[String: Any]] = sharedHistory.map { msg in
-            let geminiRole = msg.role == .user ? "user" : "model"
-            let text: String
-            if msg.role == .assistant {
-                // Re-attach the type tag so Gemini sees its own prior responses
-                // in the same structured format the system prompt requires.
-                text = Self.tagPrefix(for: msg.outputType) + " " + msg.content
-            } else {
-                text = msg.content
-            }
-            return ["role": geminiRole, "parts": [["text": text]]]
+        var turns = sharedHistory.map { msg in
+            // Re-attach the type tag so the model sees its own earlier answers in the
+            // structured form the system prompt asks for.
+            ModelRequest.Turn(isUser: msg.role == .user,
+                              text: msg.role == .assistant ? Self.tagPrefix(for: msg.outputType) + " " + msg.content : msg.content)
         }
         let todayStr = DateFormatter.isoDate.string(from: Date())
         let isClarificationAnswer: Bool
@@ -224,35 +201,11 @@ final class InternalAssistantClient {
             isClarificationAnswer = false
             currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)"
         }
-        // The request must end with this user turn: Gemini rejects requests ending with a
-        // model turn (HTTP 400), so the [PROPOSAL] format is enforced by the instruction above
-        // instead of a model-turn prefill.
-        contents.append(["role": "user", "parts": [["text": currentUserText]]])
-
-        let body: [String: Any] = [
-            "system_instruction": [
-                "parts": [["text": Self.systemPrompt]]
-            ],
-            "contents": contents,
-            // Structured output: Gemini must answer with JSON matching `responseSchema`,
-            // so a missing or malformed type tag can no longer happen. The JSON is mapped
-            // back to the tagged text format below, so ResponseParser stays unchanged.
-            "generationConfig": [
-                "responseMimeType": "application/json",
-                "responseJsonSchema": Self.responseSchema
-            ]
-        ]
-
-        let bodyData: Data
-        do {
-            bodyData = try JSONSerialization.data(withJSONObject: body)
-        } catch {
-            throw AssistantError.networkError("Request-Serialisierung fehlgeschlagen: \(error.localizedDescription)")
-        }
-
-        let data = try await Self.performWithFallback(bodyData: bodyData, apiKey: apiKey)
-
-        var rawText = try extractText(from: data)
+        // The [PROPOSAL] format is enforced by the instruction above, never by a trailing
+        // model turn: Gemini rejects that with HTTP 400.
+        turns.append(.init(isUser: true, text: currentUserText))
+        var rawText = try await ModelChoice.chat.answer(
+            ModelRequest(system: Self.systemPrompt, turns: turns, schema: Self.responseSchema))
         // Map the structured JSON answer to the tagged format ResponseParser expects.
         // If the model ever returns non-JSON text, it is passed on unchanged.
         if let tagged = Self.taggedText(fromStructuredJSON: rawText) {
@@ -290,85 +243,13 @@ final class InternalAssistantClient {
     /// Rewrites a reply that ToneFilter flagged. Throws on any failure; the caller then
     /// keeps the original text.
     func rewriteGently(_ text: String) async throws -> String {
-        guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
-            throw AssistantError.missingAPIKey
-        }
-        let body: [String: Any] = [
-            "system_instruction": ["parts": [["text": Self.rewritePrompt]]],
-            "contents": [["role": "user", "parts": [["text": text]]]],
-            "generationConfig": [
-                "responseMimeType": "application/json",
-                "responseJsonSchema": [
-                    "type": "object",
-                    "properties": ["text": ["type": "string"]],
-                    "required": ["text"]
-                ] as [String: Any]
-            ]
-        ]
-        let data = try await Self.performWithFallback(
-            bodyData: try JSONSerialization.data(withJSONObject: body), apiKey: apiKey)
-        let raw = try extractText(from: data)
-        guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              let out = (obj["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !out.isEmpty else {
+        let object = try await ModelChoice.rewrite.answerObject(ModelRequest(
+            system: Self.rewritePrompt, user: text,
+            schema: ["type": "object", "properties": ["text": ["type": "string"]], "required": ["text"]]))
+        guard let out = (object["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !out.isEmpty else {
             throw AssistantError.malformedResponse
         }
         return out
-    }
-
-    // MARK: - Request with model fallback
-
-    /// Sends the request to the primary model. On overload (429/5xx) or a network error
-    /// such as a timeout it retries once with the next model; other errors are thrown
-    /// at once. A cancelled request (Stopp button) is never retried.
-    private static func performWithFallback(bodyData: Data, apiKey: String) async throws -> Data {
-        var lastError: Error = AssistantError.invalidURL
-        for (index, model) in models.enumerated() {
-            do {
-                return try await perform(model: model, bodyData: bodyData, apiKey: apiKey,
-                                         timeout: index == 0 ? 20 : 25)
-            } catch let error as AssistantError {
-                lastError = error
-                guard index < models.count - 1, isRetryable(error), !Swift.Task.isCancelled else { throw error }
-                #if DEBUG
-                print("[DEBUG] InternalAssistantClient: \(model) failed (\(error)) — falling back to \(models[index + 1])")
-                #endif
-            }
-        }
-        throw lastError
-    }
-
-    static func isRetryable(_ error: AssistantError) -> Bool {
-        switch error {
-        case .apiError(let code, _): return [429, 500, 502, 503, 504].contains(code)
-        case .networkError:          return true
-        default:                     return false
-        }
-    }
-
-    private static func perform(model: String, bodyData: Data, apiKey: String, timeout: TimeInterval) async throws -> Data {
-        guard let url = URL(string: endpoint(for: model)) else { throw AssistantError.invalidURL }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Key in a header instead of the URL, so it never shows up in logged URLs.
-        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
-        request.httpBody = bodyData
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw AssistantError.networkError(error.localizedDescription)
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw AssistantError.networkError("Keine HTTP-Antwort erhalten.")
-        }
-        guard http.statusCode == 200 else {
-            throw AssistantError.apiError(http.statusCode, String(data: data, encoding: .utf8) ?? "–")
-        }
-        return data
     }
 
     // MARK: - Structured output
@@ -390,7 +271,9 @@ final class InternalAssistantClient {
             "isAllDay": nullable("boolean"), "isLocked": nullable("boolean"),
             "isAnnual": nullable("boolean"), "recurrence": nullable("string"),
             "prepMinutes": nullable("integer"), "notes": nullable("string"),
-            "dueDate": nullable("string"), "priority": nullable("string"),
+            "dueDate": nullable("string"), "dueHour": nullable("integer"), "dueMinute": nullable("integer"),
+            "weekdays": ["type": ["array", "null"], "items": ["type": "integer"]],
+            "priority": nullable("string"),
             "frequency": nullable("string"), "durationMinutes": nullable("integer"),
             "category": nullable("string"),
             "preferredTimeHour": nullable("integer"), "preferredTimeMinute": nullable("integer"),
@@ -447,20 +330,5 @@ final class InternalAssistantClient {
         case .proposal:       return "[PROPOSAL]"
         case .explanation:    return "[EXPLANATION]"
         }
-    }
-
-    private func extractText(from data: Data) throws -> String {
-        guard
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let candidates = json["candidates"] as? [[String: Any]],
-            let first = candidates.first,
-            let content = first["content"] as? [String: Any],
-            let parts = content["parts"] as? [[String: Any]],
-            let text = parts.first?["text"] as? String,
-            !text.isEmpty
-        else {
-            throw AssistantError.malformedResponse
-        }
-        return text
     }
 }

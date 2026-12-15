@@ -108,6 +108,7 @@ struct EventDetailView: View {
                 conflictBanner
                 toggleSection
                 notesField
+                AskDonnaButton(subject: ChatSubject(kind: .event, id: event.id, title: event.title)) { dismiss() }
             }
             .padding(.horizontal, DS.Spacing.horizontal)
             .padding(.top, DS.Spacing.section)

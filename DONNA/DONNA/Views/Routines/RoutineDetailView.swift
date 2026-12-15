@@ -46,6 +46,8 @@ struct RoutineDetailView: View {
                 .padding(DS.Spacing.horizontal)
                 .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
 
+                AskDonnaButton(subject: ChatSubject(kind: .routine, id: routine.id, title: routine.title))
+
                 if !history.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Zuletzt").font(.caption).foregroundStyle(DS.Colors.textTertiary)

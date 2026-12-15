@@ -18,6 +18,8 @@ struct ProposalDraft {
     var date: Date
     /// Tasks only: whether a due date is set at all.
     var hasDate: Bool
+    /// Tasks only: whether the due date carries a time of day (kept in `start`).
+    var hasTime = false
     /// Event start / routine preferred time / bedtime.
     var start: Date
     /// Event end / wake time.
@@ -49,7 +51,7 @@ struct ProposalDraft {
         isWholeDay = false
 
         switch type {
-        case "createEvent":
+        case "createEvent", "updateEvent":
             guard let day = (dict["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }) else { return nil }
             kind = .event
             date = day
@@ -58,13 +60,14 @@ struct ProposalDraft {
             isWholeDay = (dict["isAllDay"] as? Bool ?? false) || (dict["isAnnual"] as? Bool ?? false)
             prepMinutes = dict["prepMinutes"] as? Int ?? 0
 
-        case "createTask":
+        case "createTask", "updateTask":
             kind = .task
+            hasTime = dict["dueHour"] is Int
             let due = (dict["dueDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
             hasDate = due != nil
             date = due ?? today
-            start = today
-            end = today
+            start = time("dueHour", "dueMinute", default: 18)
+            end = start
 
         case "createRoutine":
             kind = .routine
@@ -119,6 +122,12 @@ struct ProposalDraft {
                 out["dueDate"] = DateFormatter.isoDate.string(from: date)
             } else {
                 out.removeValue(forKey: "dueDate")
+            }
+            if hasDate && hasTime {
+                put(start, hour: "dueHour", minute: "dueMinute")
+            } else {
+                out.removeValue(forKey: "dueHour")
+                out.removeValue(forKey: "dueMinute")
             }
         case .routine:
             if !trimmed.isEmpty { out["title"] = trimmed }
@@ -177,7 +186,7 @@ struct ProposalDraft {
             return "Termin „\(name)“ am \(day) von \(Self.clock(s)) bis \(Self.clock(e)) Uhr.\(prep)"
         case .task:
             return hasDate
-                ? "Aufgabe „\(name)“, fällig am \(Self.dayFormatter.string(from: date))."
+                ? "Aufgabe „\(name)“, fällig am \(Self.dayFormatter.string(from: date))\(hasTime ? " um \(Self.clock(start)) Uhr" : "")."
                 : "Aufgabe „\(name)“ ohne Fälligkeitsdatum."
         case .routine:
             return "Routine „\(name)“ um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."

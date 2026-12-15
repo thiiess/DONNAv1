@@ -29,7 +29,7 @@ enum AppHelpAnswers {
     static func answer(_ topic: Topic) -> String {
         switch topic {
         case .capabilities:
-            return "Ich kann Termine, Serientermine, Aufgaben und Routinen vorschlagen, Routinen verschieben oder für heute überspringen, dein Schlaffenster setzen und einen Erholungstag einlegen. Mit „Check-in“ schauen wir gemeinsam auf deine Woche. Ich ändere nichts ohne deine Bestätigung, und Fragen wie „Was steht heute an?“ beantworte ich direkt aus deinem Kalender."
+            return "Ich kann Termine, Serientermine, Aufgaben und Routinen anlegen, verschieben, umbenennen, abhaken oder löschen, dein Schlaffenster setzen und einen Erholungstag einlegen. Mit „Check-in“ schauen wir gemeinsam auf deine Woche. Ich ändere nichts ohne deine Bestätigung, und Fragen wie „Was steht heute an?“ beantworte ich direkt aus deinem Kalender."
         case .undo:
             return "Nach jeder Änderung erscheint kurz ein Hinweis mit „Rückgängig“. Auf dem Mac geht die letzte DONNA-Aktion auch über das Menü Bearbeiten oder mit ⇧⌘Z."
         case .privacy:

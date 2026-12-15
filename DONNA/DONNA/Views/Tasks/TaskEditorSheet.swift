@@ -43,7 +43,8 @@ struct TaskEditorSheet: View {
             deleteLabel: task == nil ? nil : "Aufgabe löschen",
             onDelete: {
                 if let task { _ = CommandHandler(modelContext: modelContext).execute(.deleteTask(id: task.id)) }
-            }
+            },
+            subject: task.map { ChatSubject(kind: .task, id: $0.id, title: $0.title) }
         ) {
             EditorTitleField(prompt: "Was ist zu tun?", text: $title)
             dateSection
