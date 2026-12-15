@@ -91,7 +91,25 @@ final class NotificationScheduler: @unchecked Sendable {
             schedule(identifier: item.id, content: content, at: item.date)
         }
         defaults.set(planned.map(\.id), forKey: Self.reminderIDsKey)
+        removeOrphans(keeping: Set(planned.map(\.id)))
     }
+
+    /// The stored ID list can get out of step with the system (reset settings, replaced
+    /// database). Anything DONNA planned that is not in the current plan is removed.
+    private func removeOrphans(keeping planned: Set<String>) {
+        center.getPendingNotificationRequests { [center] requests in
+            let orphans = requests.map(\.identifier).filter { id in
+                !planned.contains(id) && Self.plannedPrefixes.contains { id.hasPrefix($0) }
+            }
+            center.removePendingNotificationRequests(withIdentifiers: orphans)
+            #if DEBUG
+            print("[DEBUG] NotificationScheduler: \(planned.count) planned, \(orphans.count) orphans removed")
+            #endif
+        }
+    }
+
+    /// Identifiers NotificationPlanner creates. `morning_briefing` (legacy) is included.
+    private static let plannedPrefixes = ["task_reminder_", "routine_reminder_", "routine_followup_", "event_reminder_", "morning_", "evening_"]
 
     /// Clears „Wie lief es?" from the notification centre once the routine was settled in the app.
     @MainActor
