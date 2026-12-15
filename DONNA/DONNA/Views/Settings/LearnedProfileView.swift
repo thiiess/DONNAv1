@@ -14,13 +14,18 @@ struct LearnedProfileView: View {
     /// All preferences that are user-visible (excludes internal cooldown markers).
     private var displayedPreferences: [Preference] {
         preferences
-            .filter { !$0.key.hasPrefix("cooldown_") }
+            .filter { !$0.key.hasPrefix("cooldown_") && !$0.key.hasPrefix(MemoryNote.keyPrefix) }
             .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    private var notes: [MemoryNote] {
+        preferences.compactMap(MemoryNote.init).sorted { $0.date > $1.date }
     }
 
     var body: some View {
         List {
             profileSummarySection
+            memorySection
             preferencesSection
             resetSection
         }
@@ -86,6 +91,42 @@ struct LearnedProfileView: View {
         LabeledContent("Zuletzt aktualisiert") {
             Text(profile.lastUpdated, style: .relative)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// B5: what the user let DONNA remember after a check-in. A visible button per row,
+    /// because swipe-to-delete is easy to miss on the Mac.
+    private var memorySection: some View {
+        Section {
+            if notes.isEmpty {
+                Text("Noch nichts gemerkt.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(notes) { note in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(note.text)
+                            Text(note.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                        Button {
+                            _ = CommandHandler(modelContext: modelContext).execute(.deleteLearnedItem(key: note.key))
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(DS.Colors.destructive)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Notiz löschen")
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } header: {
+            Text("Aus deinen Check-ins")
+        } footer: {
+            Text("DONNA merkt sich hier nur, was du bestätigt hast. Die Notizen bleiben auf dem Gerät und gehen nicht an Gemini.")
         }
     }
 

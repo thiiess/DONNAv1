@@ -39,6 +39,7 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 ## `WeeklyCheckInTests.swift` (15.12.2026)
 - Ganzes Gespräch bis zur Zustimmung, Ablehnen, jederzeit aussteigen, fremde Anfragen, Krisen-Nachricht hat Vorrang
 - Seltenere Routine entfernt geplante Tage, Undo stellt sie wieder her
+- Gedächtnis (B5): nichts ohne Zustimmung, nächster Check-in nutzt es, abgelehnte Ideen kommen nicht wieder, löschbar
 - Testläufe nutzen eine leere In-Memory-Datenbank (`TestEnvironment`), die echte bleibt unberührt
 
 Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).

@@ -106,6 +106,9 @@ enum DONNACommand {
     case confirmPreference(key: String, value: String)
     case setExplicitPreference(key: String, value: String)
     case deleteLearnedItem(key: String)
+    /// Stores what the user agreed to let DONNA remember after a check-in. Not undoable, so
+    /// it cannot replace the undo of the routine change right before; deletable in Settings.
+    case rememberNotes([MemoryNote])
 
     // Context
     case activateContextMode(name: String, until: Date?)
@@ -244,7 +247,7 @@ final class CommandHandler {
         case .activateContextMode:      return "Kontextmodus aktiviert"
         case .deactivateContextMode:    return "Kontextmodus beendet"
         case .purgeOrphanedOccurrences, .extendEventSeries, .extendRoutineOccurrences,
-             .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
+             .rememberNotes, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
              .clearChatHistory, .dismissBriefing, .undo:
             return nil
         }
@@ -357,6 +360,8 @@ final class CommandHandler {
             return handleSetExplicitPreference(key: key, value: value)
         case let .deleteLearnedItem(key):
             return handleDeleteLearnedItem(key: key)
+        case let .rememberNotes(notes):
+            return handleRememberNotes(notes)
 
         case let .activateContextMode(name, until):
             return handleActivateContextMode(name: name, until: until)
@@ -883,6 +888,21 @@ final class CommandHandler {
             return .failure(.validationFailed(reason: "Präferenz nicht gefunden: \(key)"))
         }
         modelContext.delete(pref)
+        return persist()
+    }
+
+    private func handleRememberNotes(_ notes: [MemoryNote]) -> CommandResult {
+        for note in notes {
+            guard let data = try? JSONEncoder().encode(note) else {
+                modelContext.rollback()
+                return .failure(.validationFailed(reason: "Notiz konnte nicht gespeichert werden."))
+            }
+            modelContext.insert(Preference(key: note.key, value: String(decoding: data, as: UTF8.self),
+                                           scope: .global, source: .explicit, confirmedAt: note.date))
+        }
+        // Keep the newest notes only; old check-ins stop being useful.
+        let stored = fetchAll(Preference.self).compactMap { p in MemoryNote(p).map { (p, $0.date) } }
+        for (pref, _) in stored.sorted(by: { $0.1 > $1.1 }).dropFirst(MemoryNote.limit) { modelContext.delete(pref) }
         return persist()
     }
 

@@ -113,6 +113,9 @@ Check every file you touch — missing guards cause build failures on macOS.
 - `WeeklyCheckIn` holds the steps and wording (on-device, no Gemini); `InteractionOrchestrator.checkIn` holds the state, persisted for 24 h because the chat view is rebuilt on tab switches.
 - „Ein andermal" must work at every step, unrelated requests leave the check-in, and changes only happen through the normal proposal card.
 
+### Memory (B5)
+- `MemoryNote` = JSON in a `Preference` with key prefix `memory_`. Stored only via `.rememberNotes` after an explicit yes at the end of a check-in, max. 40, shown and deletable in `LearnedProfileView`, never sent to Gemini.
+
 ### Persistence & undo
 - Every CommandHandler mutation ends with `return persist()` — never `try? modelContext.save()` + `.success()`. `persist()` reports `.failure` and rolls back on a failed save.
 - `CommandHandler.undoManager` is `DONNAUndoManager.shared`. Never create a `DONNAUndoManager()` per handler — handlers are created per call, the undo stack must outlive them.
@@ -208,6 +211,7 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `NotificationActionHandler.swift` | Notification buttons + foreground display |
 | `ToneFilter.swift` | On-device check for guilt/pressure in replies (Mac only, fail-open) |
 | `WeeklyCheckIn.swift` | Weekly review as a guided conversation: steps, wording, adjustments |
+| `MemoryNote.swift` | What DONNA remembers from check-ins |
 | `QuickReplyBar.swift` | Tappable answers above the composer |
 | `TestEnvironment.swift` | Keeps test runs away from the real database and notifications |
 | `ScienceEngine.swift` | Science rules (sport, sleep, learning, general) |

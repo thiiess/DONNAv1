@@ -6,7 +6,7 @@ import SwiftData
 /// Where the check-in currently stands. Persisted, because the chat view (and with it the
 /// orchestrator) is rebuilt on every tab switch.
 struct CheckInState: Codable, Equatable {
-    enum Step: String, Codable { case helped, obstacle, adjust }
+    enum Step: String, Codable { case helped, obstacle, adjust, remember }
     enum Reason: String, Codable { case time, length, frequency, energy, forgot, other }
 
     var step: Step
@@ -14,6 +14,11 @@ struct CheckInState: Codable, Equatable {
     var queue: [UUID]
     var reason: Reason = .other
     var savedAt: Date = Date()
+    /// What the user said about the current routine, and the suggestion they picked.
+    var obstacle: String? = nil
+    var picked: String? = nil
+    /// Collected during the conversation, stored only if the user agrees at the end (B5).
+    var notes: [MemoryNote] = []
 
     private static let storeKey = "donna_checkin_state"
 
@@ -47,6 +52,8 @@ enum WeeklyCheckIn {
         var proposalJSON: String? = nil
         /// nil = the check-in is over.
         var state: CheckInState? = nil
+        /// Set once the user agreed that DONNA may remember these.
+        var notesToSave: [MemoryNote] = []
     }
 
     struct Adjustment: Equatable {
@@ -60,6 +67,8 @@ enum WeeklyCheckIn {
     static let startLabel = "Check-in starten"
     static let laterLabel = "Ein andermal"
     static let keepLabel  = "So lassen"
+    static let rememberLabel = "Merken"
+    static let forgetLabel = "Nicht merken"
     static let maxRoutines = 2
 
     // MARK: Entry and exit
@@ -85,7 +94,7 @@ enum WeeklyCheckIn {
     /// Clearly a different request: the check-in steps aside instead of swallowing it.
     static func isUnrelated(_ text: String) -> Bool {
         let t = normalized(text, keepQuestionMark: true)
-        if t.hasSuffix("?") || OverviewAnswers.detect(text) != nil || AppHelpAnswers.detect(text) != nil { return true }
+        if t.hasSuffix("?") || MemoryNote.isQuestion(text) || OverviewAnswers.detect(text) != nil || AppHelpAnswers.detect(text) != nil { return true }
         let starts = ["termin ", "neuer termin", "aufgabe ", "neue aufgabe", "neue routine", "trag", "erstell",
                       "leg ", "lösch", "erinner", "verschieb", "plane ", "jeden "]
         return starts.contains { t.hasPrefix($0) }
@@ -98,12 +107,18 @@ enum WeeklyCheckIn {
         guard !stats.isEmpty else {
             return Reply(text: "In den letzten sieben Tagen waren keine Routinen geplant, auf die wir schauen könnten. Wenn du etwas Neues planen möchtest, schreib es mir einfach.")
         }
-        let list = stats.prefix(4).map { "\($0.routine.title) \($0.done) von \($0.total)" }.joined(separator: ", ")
+        // Memory (B5): only the previous check-in, not the whole history.
+        let recent = MemoryNote.all(in: modelContext).filter { now.timeIntervalSince($0.date) < 35 * 24 * 3600 }
+        let changed = Set(recent.filter(\.changed).compactMap(\.routineID))
+        let list = stats.prefix(4).map { stat in
+            "\(stat.routine.title) \(stat.done) von \(stat.total)" + (changed.contains(stat.routine.id) ? " (zuletzt angepasst)" : "")
+        }.joined(separator: ", ")
+        let helped = recent.first { $0.kind == .helped }.map { " Beim letzten Mal hat dir geholfen: \($0.answer)." } ?? ""
         let queue = stats.filter { $0.total >= 2 && Double($0.done) / Double($0.total) < 0.7 }
             .sorted { Double($0.done) / Double($0.total) < Double($1.done) / Double($1.total) }
             .prefix(maxRoutines).map(\.routine.id)
         let state = CheckInState(step: .helped, queue: Array(queue), savedAt: now)
-        return Reply(text: "Schauen wir kurz auf die letzten sieben Tage: \(list). Was hat dir geholfen?",
+        return Reply(text: "Schauen wir kurz auf die letzten sieben Tage: \(list).\(helped) Was hat dir diesmal geholfen?",
                      quickReplies: quickReplies(for: state, modelContext: modelContext, now: now), state: state)
     }
 
@@ -113,7 +128,13 @@ enum WeeklyCheckIn {
         }
         switch state.step {
         case .helped:
-            return askObstacle(state, lead: "Danke.", modelContext: modelContext, now: now)
+            var new = state
+            let unsure = ["weiß nicht", "weiss nicht", "keine ahnung", "nichts", "gar nichts"].contains(normalized(text))
+            if !unsure && !isNo(text) {
+                let answer = quoted(text)
+                new.notes.append(MemoryNote(kind: .helped, answer: answer, text: "Geholfen hat: \(answer)", date: now))
+            }
+            return askObstacle(new, lead: "Danke.", modelContext: modelContext, now: now)
 
         case .obstacle:
             let t = normalized(text)
@@ -126,6 +147,7 @@ enum WeeklyCheckIn {
             var new = state
             new.step = .adjust
             new.reason = reason(in: t)
+            new.obstacle = quoted(text)
             new.savedAt = now
             // „18 Uhr wäre besser" already contains the answer to the next question.
             if let typed = typedAdjustment(t, routine: routine) { return proposal(typed, routine: routine, state: new) }
@@ -146,31 +168,53 @@ enum WeeklyCheckIn {
             }
             return Reply(text: "Das konnte ich nicht zuordnen. Such dir eine der Möglichkeiten aus oder schreib eine Uhrzeit, zum Beispiel „18:30“.",
                          quickReplies: quickReplies(for: state, modelContext: modelContext, now: now), state: state)
+
+        case .remember:
+            guard isYes(text) || normalized(text) == normalized(rememberLabel) else {
+                return Reply(text: "Gut, ich merke mir davon nichts.")
+            }
+            return Reply(text: "Gemerkt. In den Einstellungen unter „Was DONNA über mich weiß“ kannst du es ansehen und löschen.",
+                         notesToSave: state.notes)
         }
     }
 
     /// Called once the user confirmed or declined the proposal card.
     static func afterProposal(accepted: Bool, state: CheckInState, modelContext: ModelContext, now: Date = Date()) -> Reply {
-        next(state, lead: accepted ? "" : "Gut, dann bleibt es so.", modelContext: modelContext, now: now)
+        next(state, changed: accepted, lead: accepted ? "" : "Gut, dann bleibt es so.", modelContext: modelContext, now: now)
     }
 
     static func quickReplies(for state: CheckInState, modelContext: ModelContext, now: Date = Date()) -> [String] {
         switch state.step {
         case .helped:
-            return ["Feste Zeiten", "Weniger vorgehabt", "Weiß nicht", laterLabel]
+            // What helped before comes first, if it fits on a button.
+            let known = MemoryNote.all(in: modelContext).first { $0.kind == .helped && $0.answer.count <= 30 }?.answer
+            let standard = ["Feste Zeiten", "Weniger vorgehabt"]
+            let first = known.map { k in standard.contains { normalized($0) == normalized(k) } ? [] : [k] } ?? []
+            return first + standard + ["Weiß nicht", laterLabel]
         case .obstacle:
             return ["Falsche Uhrzeit", "Zu lang", "Zu oft", "Keine Kraft", "Vergessen", "Passt so", laterLabel]
         case .adjust:
             guard let routine = current(state, modelContext) else { return [laterLabel] }
             return adjustments(for: routine, reason: state.reason, modelContext: modelContext, now: now).map(\.label)
                 + [keepLabel, laterLabel]
+        case .remember:
+            return [rememberLabel, forgetLabel]
         }
     }
 
     // MARK: Transitions
 
-    private static func next(_ state: CheckInState, lead: String, modelContext: ModelContext, now: Date) -> Reply {
+    private static func next(_ state: CheckInState, changed: Bool = false, lead: String, modelContext: ModelContext, now: Date) -> Reply {
         var new = state
+        if let obstacle = state.obstacle, let routine = current(state, modelContext) {
+            // Describes the routine as it is now: the user may have edited the proposal.
+            let outcome = changed ? "Jetzt \(describe(routine))" : "Nichts geändert"
+            new.notes.append(MemoryNote(kind: .routine, answer: obstacle, text: "\(routine.title): \(obstacle). \(outcome).",
+                                        date: now, routineID: routine.id, changed: changed,
+                                        declined: changed ? nil : state.picked))
+        }
+        new.obstacle = nil
+        new.picked = nil
         if !new.queue.isEmpty { new.queue.removeFirst() }
         return askObstacle(new, lead: lead, modelContext: modelContext, now: now)
     }
@@ -184,7 +228,13 @@ enum WeeklyCheckIn {
 
         guard let id = new.queue.first, let stat = stats.first(where: { $0.routine.id == id }) else {
             let closing = state.step == .helped ? "Ich sehe nichts, was wir anpassen müssten." : "Das war es schon."
-            return Reply(text: joined(closing + " " + outlook(modelContext: modelContext, now: now)))
+            let text = joined(closing + " " + outlook(modelContext: modelContext, now: now))
+            guard !new.notes.isEmpty else { return Reply(text: text) }
+            new.step = .remember
+            new.savedAt = now
+            let recap = new.notes.map { "• \($0.text)" }.joined(separator: "\n")
+            return Reply(text: text + "\nSoll ich mir das fürs nächste Mal merken?\n" + recap,
+                         quickReplies: quickReplies(for: new, modelContext: modelContext, now: now), state: new)
         }
         new.step = .obstacle
         new.savedAt = now
@@ -194,6 +244,8 @@ enum WeeklyCheckIn {
 
     private static func proposal(_ a: Adjustment, routine: Routine, state: CheckInState) -> Reply {
         let cal = Calendar.current
+        var state = state
+        state.picked = a.label
         var json: [String: Any] = [
             "type": "updateRoutine",
             "routineID": routine.id.uuidString,
@@ -243,7 +295,12 @@ enum WeeklyCheckIn {
         case .energy:        ordered = shorter + rarer.prefix(1) + times.prefix(1)
         case .other:         ordered = times.prefix(1) + shorter + rarer.prefix(1)
         }
-        return Array(ordered.prefix(3))
+        // Ideas the user turned down in the last 60 days step back, unless nothing else is left.
+        let declined = Set(MemoryNote.all(in: modelContext)
+            .filter { $0.routineID == routine.id && now.timeIntervalSince($0.date) < 60 * 24 * 3600 }
+            .compactMap(\.declined).map { normalized($0) })
+        let fresh = ordered.filter { !declined.contains(normalized($0.label)) }
+        return Array((fresh.isEmpty ? ordered : fresh).prefix(3))
     }
 
     /// Two times near the current one, preferring those that clash least with the next 7 days.
@@ -324,6 +381,23 @@ enum WeeklyCheckIn {
     }
 
     // MARK: Helpers
+
+    /// The user's words without closing punctuation, short enough for a list.
+    private static func quoted(_ text: String) -> String {
+        String(text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?\n")).prefix(120))
+    }
+
+    private static func describe(_ routine: Routine) -> String {
+        let cal = Calendar.current
+        let time = routine.preferredTimeOfDay.map { clock(cal.component(.hour, from: $0), cal.component(.minute, from: $0)) + " Uhr, " } ?? ""
+        let frequency = switch routine.frequency {
+        case .daily: ", täglich"
+        case .weekdays: ", werktags"
+        case .weekly: ", einmal pro Woche"
+        case .custom: ""
+        }
+        return "\(time)\(routine.durationMinutes) Minuten\(frequency)"
+    }
 
     private static func current(_ state: CheckInState, _ context: ModelContext) -> Routine? {
         guard let id = state.queue.first else { return nil }

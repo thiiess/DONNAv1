@@ -112,6 +112,14 @@ final class InteractionOrchestrator {
             checkIn = nil
         }
 
+        // What DONNA remembers is answered from the device, like the overviews.
+        if MemoryNote.isQuestion(userInput) {
+            lastAssistantMessage = MemoryNote.answer(in: modelContext)
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
+        }
+
         // Overview questions ("Was steht diese Woche an?") are answered on-device:
         // Gemini only ever sees an anonymised 12-hour window and no titles.
         if let overview = OverviewAnswers.detect(userInput) {
@@ -230,8 +238,10 @@ final class InteractionOrchestrator {
 
         let handler = CommandHandler(modelContext: modelContext)
         let result = handler.execute(command)
+        var succeeded = false
         switch result {
         case .success(let warning):
+            succeeded = true
             if let warning {
                 // Soft conflict: the event exists, but the user gets the last word on it.
                 persistSystemMessage("Erledigt. \(warning) Soll ich ihn so lassen oder verschieben?")
@@ -247,7 +257,7 @@ final class InteractionOrchestrator {
             persistSystemMessage("Fehler: \(error.localizedDescription)")
         }
         phase = .idle
-        continueCheckIn(accepted: true)
+        continueCheckIn(accepted: succeeded)
     }
 
     // MARK: - Weekly check-in
@@ -257,7 +267,13 @@ final class InteractionOrchestrator {
         CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text))
     }
 
-    private func apply(_ reply: WeeklyCheckIn.Reply) {
+    private func apply(_ incoming: WeeklyCheckIn.Reply) {
+        var reply = incoming
+        if !reply.notesToSave.isEmpty,
+           case .success = CommandHandler(modelContext: modelContext).execute(.rememberNotes(reply.notesToSave)) {
+        } else if !reply.notesToSave.isEmpty {
+            reply.text = "Das konnte ich gerade nicht speichern. Deine Änderungen an den Routinen bleiben bestehen."
+        }
         checkIn = reply.state
         quickReplies = reply.proposalJSON == nil ? reply.quickReplies : []
         lastReplyIsLocalOnly = true

@@ -55,8 +55,14 @@ final class WeeklyCheckInTests: XCTestCase {
         XCTAssertEqual(cal.component(.hour, from: sport.preferredTimeOfDay!), 17, "nothing changes before consent")
         orchestrator.confirm()
         XCTAssertEqual(cal.component(.hour, from: sport.preferredTimeOfDay!), 19)
-        XCTAssertNil(orchestrator.checkIn, "Lesen ran fine, so the check-in is over")
+        XCTAssertEqual(orchestrator.checkIn?.step, .remember, "Lesen ran fine, so only the recap is left")
+        XCTAssertTrue(MemoryNote.all(in: context).isEmpty, "nothing is stored before consent")
+        await say("Merken")
+        XCTAssertNil(orchestrator.checkIn)
         XCTAssertEqual(orchestrator.phase, .idle)
+        XCTAssertEqual(Set(MemoryNote.all(in: context).map(\.text)),
+                       ["Geholfen hat: Feste Zeiten", "Sport: Falsche Uhrzeit. Jetzt 19:00 Uhr, 60 Minuten, täglich."])
+        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "Routine geändert", "remembering must not replace the undo")
     }
 
     func testDecliningKeepsRoutineAndMovesOn() async {
@@ -148,9 +154,60 @@ final class WeeklyCheckInTests: XCTestCase {
 
     func testNothingToAdjustEndsCalmly() async {
         addRoutine("Lesen", done: 6)
-        await say("Check-in"); await say("Feste Zeiten")
+        await say("Check-in"); await say("Weiß nicht")
         XCTAssertNil(orchestrator.checkIn)
         XCTAssertEqual(orchestrator.phase, .idle)
+    }
+
+    // MARK: Memory (B5)
+
+    func testNothingIsStoredWithoutYes() async {
+        addRoutine("Lesen", done: 6)
+        for reply in [WeeklyCheckIn.forgetLabel, WeeklyCheckIn.laterLabel, "Was steht heute an?"] {
+            await say("Check-in"); await say("Kaffee danach")
+            XCTAssertEqual(orchestrator.checkIn?.step, .remember)
+            await say(reply)
+            XCTAssertNil(orchestrator.checkIn)
+            XCTAssertTrue(MemoryNote.all(in: context).isEmpty, reply)
+        }
+    }
+
+    func testNextCheckInUsesMemory() async {
+        let sport = addRoutine("Sport", done: 0)
+        _ = CommandHandler(modelContext: context).execute(.rememberNotes([
+            MemoryNote(kind: .helped, answer: "Kaffee danach", text: "Geholfen hat: Kaffee danach"),
+            MemoryNote(kind: .routine, answer: "Zu lang", text: "x", routineID: sport.id, declined: "Nur 30 Minuten"),
+            MemoryNote(kind: .routine, answer: "Zu oft", text: "y", routineID: sport.id, changed: true),
+        ]))
+        await say("Check-in")
+        let text = orchestrator.currentClarification ?? ""
+        XCTAssertTrue(text.contains("Kaffee danach") && text.contains("(zuletzt angepasst)"), text)
+        XCTAssertEqual(orchestrator.quickReplies.first, "Kaffee danach")
+        await say("Weiß nicht"); await say("Zu lang")
+        XCTAssertFalse(orchestrator.quickReplies.contains("Nur 30 Minuten"), "\(orchestrator.quickReplies)")
+    }
+
+    func testDeclinedSuggestionIsRecorded() async {
+        addRoutine("Sport", done: 0)
+        await say("Check-in"); await say("Weiß nicht"); await say("Zu lang"); await say("Nur 30 Minuten")
+        orchestrator.reject()
+        await say("Ja")
+        let note = MemoryNote.all(in: context).first
+        XCTAssertEqual(note?.declined, "Nur 30 Minuten")
+        XCTAssertEqual(note?.text, "Sport: Zu lang. Nichts geändert.")
+    }
+
+    func testNotesCanBeDeletedAndAreCapped() async {
+        let notes = (0..<50).map { MemoryNote(kind: .helped, answer: "\($0)", text: "\($0)", date: Date(timeIntervalSinceNow: Double($0))) }
+        _ = CommandHandler(modelContext: context).execute(.rememberNotes(notes))
+        let stored = MemoryNote.all(in: context)
+        XCTAssertEqual(stored.count, MemoryNote.limit)
+        XCTAssertEqual(stored.first?.answer, "49")
+        _ = CommandHandler(modelContext: context).execute(.deleteLearnedItem(key: stored[0].key))
+        XCTAssertEqual(MemoryNote.all(in: context).count, MemoryNote.limit - 1)
+        await say("Was hast du dir gemerkt?")
+        XCTAssertTrue(orchestrator.lastAssistantMessage?.contains("48") == true)
+        XCTAssertTrue(orchestrator.lastReplyIsLocalOnly)
     }
 
     func testWeeklySummaryOffersCheckInAndStaysLocal() async throws {
