@@ -20,6 +20,9 @@ import SwiftData
     /// Contains calendar or routine titles: never part of the history sent to Gemini.
     var isLocalOnly: Bool = false
 
+    /// Buttons below the message (HintPayload); nil once one was tapped.
+    var actionsJSON: String?
+
     init(id: UUID = UUID(), role: MessageRole, content: String, outputType: AIOutputType = .interpretation, relatedCommandId: UUID? = nil, timestamp: Date = Date(), dataLayer: DataLayer = .hot, isRead: Bool = false, isBriefing: Bool = false, isBriefingDismissed: Bool = false, isLocalOnly: Bool = false) {
         self.id = id
         self.role = role

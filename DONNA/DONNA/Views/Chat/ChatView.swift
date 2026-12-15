@@ -25,7 +25,9 @@ struct ChatView: View {
             BriefingCardView()
 
             if let orchestrator {
-                ChatMessageList(orchestrator: orchestrator)
+                ChatMessageList(orchestrator: orchestrator) { action, message in
+                    if let text = orchestrator.perform(action, on: message) { send(text) }
+                }
 
                 Divider()
             } else {
@@ -215,6 +217,7 @@ private struct ChatMessageList: View {
         sort: \ChatMessage.timestamp
     ) private var messages: [ChatMessage]
     let orchestrator: InteractionOrchestrator
+    let onAction: (HintAction, ChatMessage) -> Void
 
     private var isWaiting: Bool { orchestrator.phase == .awaitingConsent }
 
@@ -243,7 +246,7 @@ private struct ChatMessageList: View {
                         .padding(.top, 64)
                     }
                     ForEach(shown) { message in
-                        MessageBubble(message: message)
+                        MessageBubble(message: message) { onAction($0, message) }
                             .id(message.id)
                     }
                     if isWaiting { ProposalCard(orchestrator: orchestrator).padding(.top, 4) }

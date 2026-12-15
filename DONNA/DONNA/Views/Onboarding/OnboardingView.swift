@@ -109,35 +109,6 @@ private enum RoutineChoice: String, CaseIterable, Identifiable {
     }
 }
 
-private enum ContextChoice: String, CaseIterable, Identifiable {
-    case normal, study, work
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .normal: return "Alltag"
-        case .study:  return "Studium"
-        case .work:   return "Beruf"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .normal: return "Keine besondere Phase"
-        case .study:  return "Prüfungen, Abgaben und Lernphasen"
-        case .work:   return "Projekte und Termine im Beruf"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .normal: return "house.fill"
-        case .study:  return "graduationcap.fill"
-        case .work:   return "briefcase.fill"
-        }
-    }
-}
-
 // MARK: - OnboardingView
 
 struct OnboardingView: View {
@@ -149,9 +120,8 @@ struct OnboardingView: View {
     @State private var wakeTime = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
     @State private var productiveTime: ProductiveTime = .morning
     @State private var selectedRoutines: Set<RoutineChoice> = []
-    @State private var contextMode: ContextChoice = .normal
 
-    private let totalSteps = 5
+    private let totalSteps = 4
 
     var body: some View {
         NavigationStack {
@@ -201,7 +171,6 @@ struct OnboardingView: View {
             case 0: SleepStep(bedtime: $bedtime, wakeTime: $wakeTime)
             case 1: ProductiveTimeStep(selected: $productiveTime)
             case 2: RoutinesStep(selected: $selectedRoutines)
-            case 3: ContextStep(selected: $contextMode)
             default: PrivacyStep()
             }
         }
@@ -264,9 +233,6 @@ struct OnboardingView: View {
             _ = handler.execute(.createRoutine(definition: definition))
         }
 
-        // Initial context mode
-        _ = handler.execute(.activateContextMode(name: contextMode.rawValue, until: nil))
-
         completed = true
     }
 }
@@ -328,7 +294,7 @@ private struct ProductiveTimeStep: View {
             StepHeader(
                 icon: "sun.max.fill",
                 title: "Produktive Zeit",
-                subtitle: "Wann fällt dir Konzentriertes am leichtesten?"
+                subtitle: "Wann fällt dir Konzentriertes am leichtesten?\nDafür schlägt DONNA dann Zeiten vor."
             )
 
             LazyVGrid(columns: columns, spacing: DS.Spacing.vertical) {
@@ -426,65 +392,7 @@ private struct RoutinesStep: View {
     }
 }
 
-// MARK: - Step 4: Context mode
-
-private struct ContextStep: View {
-    @Binding var selected: ContextChoice
-
-    var body: some View {
-        VStack(spacing: DS.Spacing.section) {
-            StepHeader(
-                icon: "person.fill",
-                title: "Gerade wichtig",
-                subtitle: "DONNA richtet ihre Vorschläge danach aus"
-            )
-
-            VStack(spacing: DS.Spacing.vertical) {
-                ForEach(ContextChoice.allCases) { choice in
-                    contextCard(choice)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func contextCard(_ choice: ContextChoice) -> some View {
-        let isOn = selected == choice
-        Button { withAnimation(DS.animation) { selected = choice } } label: {
-            HStack(spacing: DS.Spacing.vertical) {
-                Image(systemName: choice.icon)
-                    .font(.title3)
-                    .foregroundStyle(isOn ? DS.Colors.accent : DS.Colors.textTertiary)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(choice.title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(DS.Colors.textPrimary)
-                    Text(choice.subtitle)
-                        .font(DS.Typography.caption)
-                        .foregroundStyle(DS.Colors.textSecondary)
-                }
-                Spacer()
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isOn ? DS.Colors.accent : DS.Colors.textTertiary)
-            }
-            .padding(.horizontal, DS.Spacing.horizontal)
-            .padding(.vertical, DS.Spacing.vertical + 4)
-            .background(
-                RoundedRectangle(cornerRadius: DS.Radius.card)
-                    .fill(isOn ? DS.Colors.accent.opacity(0.08) : DS.Colors.backgroundSecondary)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DS.Radius.card)
-                            .stroke(isOn ? DS.Colors.accent.opacity(0.4) : Color.clear, lineWidth: 1)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Step 5: Privacy
+// MARK: - Step 4: Privacy
 
 private struct PrivacyStep: View {
     var body: some View {

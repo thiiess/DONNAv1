@@ -3,7 +3,6 @@ import SwiftData
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(filter: #Predicate<ContextMode> { $0.isActive }) private var activeModes: [ContextMode]
 
     @State private var apiKeyDraft = ""
     @State private var maskedKey: String?
@@ -62,7 +61,6 @@ struct SettingsView: View {
                 // What is changed often comes first, then what is set up once.
                 SleepSettingsSection()
                 mitteilungenSection
-                kontextmodusSection
                 erscheinungsbildSection
                 apiKeySection
                 learnedProfileSection
@@ -108,61 +106,36 @@ struct SettingsView: View {
     private var wissenschaftSection: some View {
         Section {
             Toggle(isOn: $scienceSport) {
-                Label("Sport", systemImage: "figure.run")
+                Label("Erholung nach Sport", systemImage: "figure.run")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
             Toggle(isOn: $scienceSleep) {
-                Label("Schlaf", systemImage: "moon.zzz")
+                Label("Genug Schlafzeit", systemImage: "moon.zzz")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
             Toggle(isOn: $scienceLearning) {
-                Label("Lernen", systemImage: "book")
+                Label("Pausen beim Lernen", systemImage: "book")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
             Toggle(isOn: $scienceGeneral) {
-                Label("Allgemein", systemImage: "checklist")
+                Label("Volle Tage und Abende", systemImage: "calendar.badge.exclamationmark")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
         } header: {
-            DonnaSectionHeader("Hinweise aus der Forschung")
+            DonnaSectionHeader("Hinweise von DONNA")
         } footer: {
-            Text("DONNA beachtet diese Regeln bei Vorschlägen, zum Beispiel Pausen nach Sport.")
+            Text("DONNA schaut auf deinen Plan und meldet sich höchstens mit einem Hinweis auf einmal. Lehnst du eine Art dreimal ab, fragt sie, ob sie damit aufhören soll.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)
-    }
-
-    // MARK: - Kontextmodus
-
-    private var kontextmodusSection: some View {
-        Section {
-            HStack(spacing: 8) {
-                ForEach([("normal", "Alltag"), ("study", "Studium"), ("work", "Beruf")], id: \.0) { name, label in
-                    ChoiceChip(label: label, isOn: (activeModes.first?.name ?? "normal") == name) {
-                        withAnimation(DS.animation) { switchContextMode(to: name) }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-        } header: {
-            DonnaSectionHeader("Gerade wichtig")
-        } footer: {
-            Text("DONNA richtet ihre Vorschläge danach aus.")
-                .foregroundStyle(DS.Colors.textTertiary)
-        }
-        .listRowBackground(DS.Colors.backgroundSecondary)
-    }
-
-    private func switchContextMode(to name: String) {
-        _ = CommandHandler(modelContext: modelContext).execute(.activateContextMode(name: name, until: nil))
     }
 
     // MARK: - Datenschutz

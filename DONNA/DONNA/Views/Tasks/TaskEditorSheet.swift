@@ -62,6 +62,11 @@ struct TaskEditorSheet: View {
             if hasDate {
                 DatePicker("Tag", selection: $due, displayedComponents: .date)
                 Toggle("Uhrzeit", isOn: $hasTime.animation())
+                    .onChange(of: hasTime) { _, on in
+                        // For another day, start with the hours in which things usually get done.
+                        guard on, task?.dueTimeIncluded != true, !Calendar.current.isDateInToday(due) else { return }
+                        due = Calendar.current.date(bySettingHour: FocusTime.startHour(modelContext: modelContext), minute: 0, second: 0, of: due) ?? due
+                    }
                 if hasTime {
                     DatePicker("Um", selection: $due, displayedComponents: .hourAndMinute)
                 }

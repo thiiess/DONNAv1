@@ -85,9 +85,9 @@ struct ContextBuilder {
         }
         let openRoutineTypes = todayOpen.compactMap { $0.routine?.category.rawValue }
 
-        // Sleep window (tonight's or today's)
+        // The most recently set sleep window applies to every night.
         let sleepEntry: SleepWindowEntry? = sleepWindows
-            .first { calendar.isDateInToday($0.date) }
+            .max { $0.date < $1.date }
             .map { w in
                 SleepWindowEntry(
                     bedtime_hour: calendar.component(.hour, from: w.bedtime),

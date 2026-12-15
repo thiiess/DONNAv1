@@ -44,6 +44,9 @@ final class ProfileUpdater {
         )
         profile.weeklyPatterns = (try? JSONEncoder().encode(weeklyMap)) ?? Data()
 
+        let focus = FocusTime.learned(modelContext: context)
+        profile.productiveHoursStart = focus
+        profile.productiveHoursEnd = focus.map { $0 + 3 }
         profile.lastUpdated = Date()
         profile.totalDataPoints = result.totalDataPoints
 

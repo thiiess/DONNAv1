@@ -12,7 +12,7 @@ struct LearnedProfileView: View {
     private var profile: LearnedProfile? { profiles.first }
 
     /// Markers that only say „already suggested" and the retired language choice.
-    private static let internalKeys = ["cooldown_", MemoryNote.keyPrefix, "someday_stack_", "recovery_pattern_", "sleep_deficit_streak_", "app_language"]
+    private static let internalKeys = ["cooldown_", MemoryNote.keyPrefix, "someday_stack_", "recovery_pattern_", "app_language"]
 
     /// Everything else is shown, so nothing is remembered in secret.
     private var displayedPreferences: [Preference] {
@@ -273,6 +273,8 @@ private extension String {
         case "productive_time_of_day": return "Produktive Tageszeit"
         case "productive_hours_start": return "Produktiv ab"
         case "productive_hours_end":   return "Produktiv bis"
+        case let key where key.hasPrefix(HintKind.mutedPrefix):
+            return "Hinweise zu " + (HintKind(rawValue: String(key.dropFirst(HintKind.mutedPrefix.count)))?.topic ?? "")
         case let key where key.hasPrefix("exhaustion_day_"): return "Erholungstag " + key.dropFirst("exhaustion_day_".count)
         default: return replacingOccurrences(of: "_", with: " ").capitalized
         }
@@ -284,6 +286,7 @@ private extension String {
         case "midday":   return "Mittags"
         case "evening":  return "Abends"
         case "variable": return "Wechselnd"
+        case "aus":      return "Ausgeschaltet. Löschen schaltet sie wieder ein."
         case "true":     return "Ja"
         case "false":    return "Nein"
         case let hour where Int(hour).map((0...23).contains) == true: return hour + ":00 Uhr"

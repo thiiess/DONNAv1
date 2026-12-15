@@ -137,7 +137,11 @@ enum DONNACommand {
     case postUserMessage(content: String, isLocalOnly: Bool = false)
     /// Inserts an assistant-authored ChatMessage (e.g. the morning briefing).
     /// Routed through CommandHandler so all persistent writes stay in one place.
-    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false)
+    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false, actionsJSON: String? = nil)
+    /// Removes the buttons below one of DONNA's messages after one was tapped.
+    case resolveHint(id: UUID)
+    /// Skips several missed days of a routine at once.
+    case skipOccurrences(ids: [UUID])
     /// Marks every unread assistant ChatMessage as read (used when the chat view appears).
     case markAssistantMessagesRead
     /// Deletes every ChatMessage (Settings → „Chat-Verlauf löschen" and the one-shot
@@ -191,7 +195,6 @@ final class CommandHandler {
     /// handler per call, so a per-instance manager would lose the undo stack immediately.
     let undoManager: DONNAUndoManager
     private let conflictDetector: ConflictDetector
-    private let scienceEngine: ScienceEngine
     private let routineScheduler: RoutineScheduler
     /// Set by create handlers so execute() can register a "delete it again" undo.
     private var createdObject: (UndoableModel, UUID)?
@@ -205,7 +208,6 @@ final class CommandHandler {
         self.modelContext = modelContext
         self.undoManager = DONNAUndoManager.shared
         self.conflictDetector = ConflictDetector()
-        self.scienceEngine = ScienceEngine()
         self.routineScheduler = RoutineScheduler()
     }
 
@@ -264,7 +266,7 @@ final class CommandHandler {
         case .deleteRoutine:            return "Routine gelöscht"
         case .completeOccurrence:       return "Routine erledigt"
         case .reopenOccurrence:         return "Routine wieder offen"
-        case .skipOccurrence:           return "Routine übersprungen"
+        case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
         case .rescheduleOccurrence:     return "Routine verschoben"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
         case .startRecoveryDay:         return "Erholungstag"
@@ -274,7 +276,7 @@ final class CommandHandler {
         case .activateContextMode:      return "Kontextmodus aktiviert"
         case .deactivateContextMode:    return "Kontextmodus beendet"
         case .purgeOrphanedOccurrences, .extendEventSeries, .extendRoutineOccurrences,
-             .rememberNotes, .importBackup, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
+             .rememberNotes, .importBackup, .resolveHint, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
              .clearChatHistory, .dismissBriefing, .undo:
             return nil
         }
@@ -312,6 +314,9 @@ final class CommandHandler {
 
         case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
+
+        case let .skipOccurrences(ids):
+            return .occurrences(fetchAll(RoutineOccurrence.self).filter { ids.contains($0.id) }.map { $0.snapshot() })
 
         case let .confirmPreference(key, _), let .setExplicitPreference(key, _), let .deleteLearnedItem(key):
             let previous = fetchAll(Preference.self).first { $0.key == key }
@@ -413,8 +418,14 @@ final class CommandHandler {
 
         case let .postUserMessage(content, isLocalOnly):
             return handlePostUserMessage(content: content, isLocalOnly: isLocalOnly)
-        case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly):
-            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly)
+        case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly, actionsJSON):
+            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly, actionsJSON: actionsJSON)
+        case let .resolveHint(id):
+            fetchAll(ChatMessage.self).first { $0.id == id }?.actionsJSON = nil
+            return persist()
+        case let .skipOccurrences(ids):
+            for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) && occ.status == .scheduled { occ.status = .skipped }
+            return persist()
         case .markAssistantMessagesRead:
             return handleMarkAssistantMessagesRead()
         case .clearChatHistory:
@@ -1114,8 +1125,9 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool) -> CommandResult {
+    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool, actionsJSON: String?) -> CommandResult {
         let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing, isLocalOnly: isLocalOnly)
+        message.actionsJSON = actionsJSON
         modelContext.insert(message)
         return persist()
     }

@@ -39,13 +39,16 @@ final class ProactiveMonitor {
     /// Safe to call on app foreground and from the background refresh handler.
     func run(modelContext: ModelContext) {
         proposalBudgetUsed = ((try? modelContext.fetch(FetchDescriptor<ChatMessage>())) ?? [])
-            .contains { $0.role == .assistant && $0.outputType == .proposal && !$0.isRead }
-        let patterns = runLearningCycle(modelContext: modelContext)
+            .contains { $0.role == .assistant && (($0.outputType == .proposal && !$0.isRead)
+                // … or when its buttons are still waiting for an answer from today.
+                || ($0.actionsJSON != nil && Date().timeIntervalSince($0.timestamp) < 86_400)) }
+        runLearningCycle(modelContext: modelContext)
         detectCalendarConflicts(modelContext: modelContext)
-        detectSleepDeficitStreak(sleep: patterns.sleep, modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
+        for hint in DayAdvisor.hints(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         detectSomedayStack(modelContext: modelContext)
+        detectYearlyVisit(modelContext: modelContext)
         detectRepeatedEvents(modelContext: modelContext)
         postNightNoteIfLate(modelContext: modelContext)
         reaskUnansweredQuestion(modelContext: modelContext)
@@ -116,12 +119,12 @@ final class ProactiveMonitor {
 
             let weekday = Self.weekdayName(sample.startTime)
             let time = Self.briefingTimeFormatter.string(from: sample.startTime)
-            let content = "Du trägst „\(sample.title)“ jede Woche \(weekday)s ein. Soll ich das als Serientermin anlegen? Sag einfach: „Jeden \(weekday.capitalized) \(time) Uhr \(sample.title)“."
-            let result = CommandHandler(modelContext: modelContext)
-                .execute(.postAssistantMessage(content: content, outputType: .proposal))
-            if case .success = result {
-                asked.insert(key)   // asked once — never again (spec V2-S5)
-            }
+            let posted = post(Hint(
+                key: "series_" + key, kind: .series,
+                text: "„\(sample.title)“ steht oft \(weekday)s um \(time) Uhr in deinem Kalender. Soll daraus ein wöchentlicher Serientermin werden?",
+                actions: [.command("Als Serie anlegen", ["type": "repeatEvent", "eventID": sample.id.uuidString, "recurrence": "weekly"]), .reject("Nein")]
+            ), modelContext: modelContext)
+            if posted { asked.insert(key) }   // asked once — never again (spec V2-S5)
         }
         UserDefaults.standard.set(Array(asked), forKey: Self.askedPatternsKey)
     }
@@ -164,14 +167,16 @@ final class ProactiveMonitor {
         let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
         guard waiting.contains(where: { $0.createdAt < weekAgo }) else { return }
 
+        guard let oldest = waiting.min(by: { $0.createdAt < $1.createdAt }) else { return }
+        let hour = FocusTime.startHour(modelContext: modelContext, now: now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
         let content = waiting.count == 1
-            ? "Du hast eine Sache im Wartestapel: „\(waiting[0].title)“. Ist die jetzt dran?"
-            : "Du hast \(waiting.count) Dinge im Wartestapel. Ist eins davon jetzt dran?"
-        createProposalIfNew(
-            key: "someday_stack_" + Self.weeklySummaryStoreKey(for: now),
-            content: content,
-            modelContext: modelContext
-        )
+            ? "„\(oldest.title)“ wartet ohne Datum. Ist das jetzt dran?"
+            : "\(waiting.count) Aufgaben warten ohne Datum, am längsten „\(oldest.title)“. Ist die jetzt dran?"
+        post(Hint(key: "someday_stack_" + Self.weeklySummaryStoreKey(for: now), kind: .someday, text: content, actions: [
+            .command("Morgen um \(hour) Uhr", ["type": "updateTask", "taskID": oldest.id.uuidString, "dueDate": DateFormatter.isoDate.string(from: tomorrow), "dueHour": hour, "dueMinute": 0]),
+            .reject("Noch nicht"),
+        ]), modelContext: modelContext)
     }
 
     // MARK: - Recovery pattern (V2-S3)
@@ -187,11 +192,32 @@ final class ProactiveMonitor {
             .filter { $0 >= cutoff && $0 <= now }
         guard recent.count >= 3 else { return }
 
-        createProposalIfNew(
-            key: "recovery_pattern_" + Self.weeklySummaryStoreKey(for: now),
-            content: "Ich habe bemerkt, dass du in den letzten zwei Wochen öfter erschöpft warst. Soll ich generell weniger planen?",
-            modelContext: modelContext
-        )
+        post(Hint(key: "recovery_pattern_" + Self.weeklySummaryStoreKey(for: now), kind: .recovery,
+                  text: "In den letzten zwei Wochen gab es mehrere Erholungstage. Sollen wir zusammen schauen, was weniger werden kann?",
+                  actions: [HintAction(label: "Zusammen schauen", effect: .say, value: WeeklyCheckIn.startLabel), .reject("Nein")]),
+             modelContext: modelContext)
+    }
+
+    // MARK: - Yearly visits (V2-S6)
+
+    private static let yearlyWords = ["zahnarzt", "zahnärztin", "hautarzt", "augenarzt", "frauenarzt", "vorsorge", "tüv", "inspektion", "impfung", "check-up", "checkup"]
+
+    /// About eleven months after a single visit that usually comes once a year.
+    private func detectYearlyVisit(modelContext: ModelContext, now: Date = Date()) {
+        let events = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []
+        let tasks = (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []
+        func days(_ date: Date) -> Double { now.timeIntervalSince(date) / 86_400 }
+        guard let visit = events.first(where: { event in
+            let title = event.title.lowercased()
+            return event.seriesID == nil && !event.isAnnual && (325...360).contains(days(event.startTime))
+                && Self.yearlyWords.contains { title.contains($0) }
+                && !events.contains { $0.title.lowercased() == title && days($0.startTime) < 300 }
+                && !tasks.contains { $0.title.lowercased().contains(title) && days($0.createdAt) < 60 }
+        }) else { return }
+        post(Hint(key: "yearly_\(visit.id.uuidString)", kind: .checkup,
+                  text: "„\(visit.title)“ war vor knapp einem Jahr. Soll ich eine Aufgabe für einen neuen Termin anlegen?",
+                  actions: [.command("Aufgabe anlegen", ["type": "createTask", "title": "\(visit.title): neuen Termin machen", "priority": "none"]), .reject("Nicht nötig")]),
+             modelContext: modelContext)
     }
 
     // MARK: - Learning cycle
@@ -232,25 +258,29 @@ final class ProactiveMonitor {
         fmt.locale = Locale(identifier: "de_DE")
         fmt.dateFormat = "EEE HH:mm"
         let extra = pairs.count > 1 ? " (und \(pairs.count - 1) weitere Überschneidungen diese Woche)" : ""
-        createProposalIfNew(
-            key: keys.joined(separator: "|"),
-            content: "„\(a.title)“ und „\(b.title)“ überschneiden sich am \(fmt.string(from: a.startTime))\(extra). Soll ich einen davon verschieben?",
-            modelContext: modelContext
-        )
+        post(Hint(key: keys.joined(separator: "|"), kind: .conflict,
+                  text: "„\(a.title)“ und „\(b.title)“ überschneiden sich am \(fmt.string(from: a.startTime))\(extra). Soll einer davon verschoben werden?",
+                  actions: Self.waysOut(of: a, b, events: events, now: now) + [.reject("So lassen")]),
+             modelContext: modelContext)
     }
 
-    // MARK: - Sleep deficit streak detection
-
-    private func detectSleepDeficitStreak(sleep: SleepPatternData?, modelContext: ModelContext) {
-        guard let sleep, sleep.recentDeficitStreak >= 3 else { return }
-
-        let dayKey = ISO8601DateFormatter().string(from: Calendar.current.startOfDay(for: Date())).prefix(10)
-        let key = "sleep_deficit_streak_\(dayKey)"
-        createProposalIfNew(
-            key: key,
-            content: "Du schläfst seit \(sleep.recentDeficitStreak) Tagen in Folge weniger als 6 Stunden. Möchtest du dein Schlaffenster anpassen oder eine Erinnerung einrichten?",
-            modelContext: modelContext
-        )
+    /// The later one right after the earlier one, or the earlier one right before the later
+    /// one — if that time is free and reasonable.
+    static func waysOut(of a: CalendarEvent, _ b: CalendarEvent, events: [CalendarEvent], now: Date) -> [HintAction] {
+        let cal = Calendar.current
+        func action(_ event: CalendarEvent, start: Date) -> HintAction? {
+            let end = start.addingTimeInterval(event.endTime.timeIntervalSince(event.startTime))
+            let hours = (cal.component(.hour, from: start), cal.component(.hour, from: end))
+            guard !event.isLocked, event.modelContext != nil, start > now, cal.isDate(start, inSameDayAs: event.startTime), cal.isDate(end, inSameDayAs: start),
+                  hours.0 >= 8, hours.1 < 22,
+                  !events.contains(where: { $0.id != event.id && start < $0.endTime && $0.startTime < end }) else { return nil }
+            let s = cal.dateComponents([.hour, .minute], from: start), e = cal.dateComponents([.hour, .minute], from: end)
+            return .command("„\(event.title)“ auf \(briefingTimeFormatter.string(from: start))", [
+                "type": "updateEvent", "eventID": event.id.uuidString, "date": DateFormatter.isoDate.string(from: start),
+                "startHour": s.hour ?? 0, "startMinute": s.minute ?? 0, "endHour": e.hour ?? 0, "endMinute": e.minute ?? 0,
+            ])
+        }
+        return [action(b, start: a.endTime), action(a, start: b.startTime.addingTimeInterval(-a.endTime.timeIntervalSince(a.startTime)))].compactMap { $0 }
     }
 
     // MARK: - Forgotten routine detection
@@ -277,25 +307,22 @@ final class ProactiveMonitor {
             guard let newest = sorted.first else { continue }
 
             let title = newest.routine?.title ?? "Routine"
-            let extraDays = sorted.count - 1
-            let suffix: String
-            switch extraDays {
-            case 0:  suffix = ""
-            case 1:  suffix = " (und 1 weiterer Tag)"
-            default: suffix = " (und \(extraDays) weitere Tage)"
-            }
-
             // The key spans the whole group, so the count cannot re-fire on the next scan.
             let key = "forgotten_routine_" + sorted
                 .map { $0.id.uuidString }
                 .sorted()
                 .joined(separator: "_")
 
-            createProposalIfNew(
-                key: key,
-                content: "Die Routine \"\(title)\" wurde zum geplanten Zeitpunkt nicht erledigt\(suffix). Möchtest du sie nachholen, überspringen oder neu planen?",
-                modelContext: modelContext
-            )
+            let cal = Calendar.current
+            var actions: [HintAction] = [.command("Erledigt", ["type": "completeOccurrence", "occurrenceID": newest.id.uuidString])]
+            let next = Date.suggestedStart(now: now)
+            if cal.isDateInToday(newest.scheduledDate), NotificationPlanner.hasTime(newest), next > now, cal.component(.hour, from: next) < 22 {
+                actions.append(.command("Heute um \(Self.briefingTimeFormatter.string(from: next))", DayAdvisor.moveOccurrence(newest.id, to: next)))
+            }
+            actions.append(.command("Auslassen", ["type": "skipOccurrences", "occurrenceIDs": sorted.map(\.id.uuidString)]))
+            post(Hint(key: key, kind: .routine,
+                      text: sorted.count == 1 ? "„\(title)“ ist noch offen. Was soll damit passieren?" : "„\(title)“ ist an \(sorted.count) Tagen offen geblieben. Was soll damit passieren?",
+                      actions: actions), modelContext: modelContext)
         }
     }
 
@@ -383,7 +410,7 @@ final class ProactiveMonitor {
             parts.append("Heute stehen keine Termine an.")
         } else {
             let first = events[0]
-            let descriptor = first.isAnnual
+            let descriptor = first.isAnnual || first.spansWholeDay
                 ? "\(first.title) (ganztägig)"
                 : "\(first.title) um \(Self.briefingTimeFormatter.string(from: first.startTime)) Uhr"
             if events.count == 1 {
@@ -447,7 +474,7 @@ final class ProactiveMonitor {
         sleepWindows: [SleepWindow],
         highlightedEventID: UUID?
     ) -> String? {
-        let timed = events.filter { !$0.isAnnual }
+        let timed = events.filter { !$0.isAnnual && !$0.spansWholeDay }
 
         var pairs: [(CalendarEvent, CalendarEvent)] = []
         for i in 0..<timed.count {
@@ -536,16 +563,20 @@ final class ProactiveMonitor {
         return map
     }
 
-    private func createProposalIfNew(key: String, content: String, modelContext: ModelContext) {
+    /// Local only: the buttons say everything, so titles need not go to Gemini.
+    @discardableResult
+    func post(_ hint: Hint, modelContext: ModelContext) -> Bool {
         var keys = loadSeenKeys()
-        guard keys[key] == nil, !proposalBudgetUsed else { return }
+        guard keys[hint.key] == nil, !proposalBudgetUsed, hint.kind.isWanted(modelContext: modelContext) else { return false }
 
-        let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: content, outputType: .proposal))
-        guard case .success = result else { return }
+        let result = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+            content: hint.text, outputType: .proposal, isLocalOnly: true,
+            actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions).json))
+        guard case .success = result else { return false }
 
-        keys[key] = Date().timeIntervalSince1970
+        keys[hint.key] = Date().timeIntervalSince1970
         UserDefaults.standard.set(keys, forKey: Self.seenKeysStoreKey)
         proposalBudgetUsed = true
+        return true
     }
 }

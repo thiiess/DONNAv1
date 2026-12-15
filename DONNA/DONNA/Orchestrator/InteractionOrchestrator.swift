@@ -402,6 +402,49 @@ final class InteractionOrchestrator {
         persistSystemMessage("Angepasst: \(draft.summary)")
     }
 
+    // MARK: - Buttons below DONNA's own messages
+
+    static let rejectionsBeforeAsking = 3
+
+    /// Runs the tapped button. Returns text to send as the user's message, if it is one.
+    func perform(_ action: HintAction, on message: ChatMessage, defaults: UserDefaults = .standard) -> String? {
+        guard let kind = HintPayload(message: message)?.kind else { return nil }
+        let handler = CommandHandler(modelContext: modelContext)
+        _ = handler.execute(.resolveHint(id: message.id))
+        func reply(_ text: String, actions: [HintAction] = []) {
+            _ = handler.execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true,
+                                                      actionsJSON: actions.isEmpty ? nil : HintPayload(kind: kind, actions: actions).json))
+        }
+        if action.effect != .reject { defaults.removeObject(forKey: kind.rejectionKey) }
+        switch action.effect {
+        case .command:
+            guard let command = buildCommand(from: action.value) else { return nil }
+            // First the command, then the reply: the undo hint belongs to the command.
+            switch handler.execute(command) {
+            case .success(let warning): reply(["\(action.label): erledigt.", warning].compactMap { $0 }.joined(separator: " "))
+            case .blocked(let reason):  reply(reason)
+            case .failure:              reply("Das geht nicht mehr, der Eintrag hat sich inzwischen geändert.")
+            }
+        case .say:
+            return action.value
+        case .open:
+            if let tab = AppTab(rawValue: action.value) { AppRouter.shared.tab = tab }
+        case .close:
+            break
+        case .reject:
+            let count = defaults.integer(forKey: kind.rejectionKey) + 1
+            defaults.set(count, forKey: kind.rejectionKey)
+            if count >= Self.rejectionsBeforeAsking {
+                defaults.removeObject(forKey: kind.rejectionKey)
+                reply("Hinweise zu \(kind.topic) passen dir gerade oft nicht. Soll ich sie weglassen?", actions: [
+                    .command("Weglassen", ["type": "muteHints", "kind": kind.rawValue]),
+                    HintAction(label: "Weiter zeigen", effect: .close),
+                ])
+            }
+        }
+        return nil
+    }
+
     // MARK: - External research
 
     func research(query: String) async -> String {
@@ -531,6 +574,14 @@ final class InteractionOrchestrator {
         case "deleteTask":         return id("taskID").map { .deleteTask(id: $0) }
         case "deleteRoutine":      return id("routineID").map { .deleteRoutine(id: $0) }
         case "completeOccurrence": return id("occurrenceID").map { .completeOccurrence(id: $0) }
+        case "skipOccurrences":
+            let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
+            return ids.isEmpty ? nil : .skipOccurrences(ids: ids)
+        case "repeatEvent":
+            guard let id = id("eventID"), let recurrence = (data["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) else { return nil }
+            return .repeatEvent(id: id, changes: EventChanges(), recurrence: recurrence)
+        case "muteHints":
+            return (data["kind"] as? String).flatMap(HintKind.init(rawValue:)).map { .setExplicitPreference(key: $0.mutedKey, value: "aus") }
         case "skipOccurrence":     return id("occurrenceID").map { .skipOccurrence(id: $0, reason: nil) }
         case "moveOccurrence":
             guard let id = id("occurrenceID"), let base = (data["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MessageBubble: View {
     let message: ChatMessage
+    var onAction: (HintAction) -> Void = { _ in }
 
     var body: some View {
         HStack {
@@ -34,6 +35,16 @@ struct MessageBubble: View {
                                 .padding(.vertical, 8)
                         }
                     }
+
+                if let payload = HintPayload(message: message) {
+                    FlowLayout(spacing: 8) {
+                        ForEach(payload.actions, id: \.label) { action in
+                            Button(action.label) { onAction(action) }
+                                .buttonStyle(.donna(action == payload.actions.first && action.effect != .reject ? .primary : .secondary))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
 
                 Text(message.timestamp, style: .time)
                     .font(.caption2)
