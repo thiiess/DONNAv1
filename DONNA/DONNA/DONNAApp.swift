@@ -91,8 +91,9 @@ struct DONNAApp: App {
                 // The app stays in memory for days: without this, briefing, routines and
                 // reminders would only be brought up to date after a restart.
                 .onChange(of: scenePhase) { _, phase in
-                    guard phase == .active, !TestEnvironment.isIsolated,
-                          Date().timeIntervalSince(lastRefresh) > 10 * 60 else { return }
+                    guard phase == .active, !TestEnvironment.isIsolated else { return }
+                    ExternalCalendars.shared.refresh()
+                    guard Date().timeIntervalSince(lastRefresh) > 10 * 60 else { return }
                     runProactiveMonitor()
                 }
         }
@@ -113,6 +114,7 @@ struct DONNAApp: App {
         #if os(iOS)
         .backgroundTask(.appRefresh(ProactiveMonitor.bgRefreshIdentifier)) {
             await MainActor.run {
+                ExternalCalendars.shared.refresh()
                 let context = sharedModelContainer.mainContext
                 BackupStore.saveDaily(modelContext: context)
                 _ = CommandHandler(modelContext: context).execute(.extendRoutineOccurrences)
@@ -132,6 +134,7 @@ struct DONNAApp: App {
     @MainActor
     private func runProactiveMonitor() {
         lastRefresh = Date()
+        ExternalCalendars.shared.refresh()
         let context = sharedModelContainer.mainContext
         // First of all, before anything touches the data.
         BackupStore.saveDaily(modelContext: context)

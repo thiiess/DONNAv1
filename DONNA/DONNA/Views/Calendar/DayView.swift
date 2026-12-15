@@ -29,7 +29,7 @@ struct DayView: View {
     }
 
     private var dayEvents: [CalendarEvent] {
-        allEvents
+        (allEvents + ExternalCalendars.shared.events)
             .filter { $0.occurs(on: date) || $0.carriesOver(into: date) }
             .sorted { $0.startTime < $1.startTime }
     }
@@ -135,7 +135,7 @@ struct DayView: View {
             }
         }
         .background(DS.Colors.backgroundPrimary)
-        .sheet(item: $selectedEvent) { event in EventEditorSheet(event: event) }
+        .sheet(item: $selectedEvent) { event in AnyEventSheet(event: event) }
         .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
         .sheet(item: $editedRoutine) { routine in RoutineEditorSheet(routine: routine) }
         .confirmationDialog(selectedOccurrence?.routine?.title ?? "Routine",
@@ -228,7 +228,7 @@ struct DayView: View {
                     .padding(.vertical, 4)
                     .background(
                         RoundedRectangle(cornerRadius: DS.Radius.chip)
-                            .fill(DS.Colors.warmAccent.opacity(0.15))
+                            .fill(event.isExternal ? DS.Colors.backgroundTertiary : DS.Colors.warmAccent.opacity(0.15))
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { selectedEvent = event }
@@ -347,8 +347,8 @@ struct DayView: View {
                     .offset(x: lane.x, y: yOffset(for: prepStart))
                     .allowsHitTesting(false)
             }
-            block(color: DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
-                  title: event.title, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, height: h)
+            block(color: event.isExternal ? DS.Colors.textTertiary : DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
+                  title: event.title, isQuiet: event.isExternal, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, height: h)
             .frame(width: lane.width, height: h)
             .contentShape(Rectangle())
             .offset(x: lane.x, y: yOff)

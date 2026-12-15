@@ -45,7 +45,8 @@ enum OverviewAnswers {
         let start = cal.startOfDay(for: now)
         guard let end = cal.date(byAdding: .day, value: 7, to: start) else { return "" }
 
-        let events = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? [])
+        let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
+            .sorted { $0.startTime < $1.startTime }
             .filter { event in (0..<7).contains { cal.date(byAdding: .day, value: $0, to: start).map { event.occurs(on: $0) } ?? false } }
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { $0.routine != nil && $0.status == .scheduled && $0.scheduledDate >= now && $0.scheduledDate < end }

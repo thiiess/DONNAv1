@@ -76,7 +76,7 @@ struct EventEditorSheet: View {
 
     private var conflict: ConflictResult {
         guard !wholeDay else { return .none }
-        return ConflictDetector().checkTimedEvent(start: times.start, end: times.end, against: allEvents,
+        return ConflictDetector().checkTimedEvent(start: times.start, end: times.end, against: allEvents + ExternalCalendars.shared.events,
                                                   sleepWindows: sleepWindows, excludingEventId: event?.id)
     }
 

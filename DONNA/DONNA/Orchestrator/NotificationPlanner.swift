@@ -77,6 +77,8 @@ enum NotificationPlanner {
 
         let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
         let events = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? []
+        // The overview names what is in the other calendars; reminders for it come from there.
+        let allEvents = (events + ExternalCalendars.shared.events).sorted { $0.startTime < $1.startTime }
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { $0.status == .scheduled && $0.routine?.isActive == true && hasTime($0) }
 
@@ -123,14 +125,14 @@ enum NotificationPlanner {
             }
             if let time = settings.morning, let fire = at(time, on: day) {
                 daily.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
-                                   body: overview(of: day, label: "Heute", events: events, tasks: tasks)
+                                   body: overview(of: day, label: "Heute", events: allEvents, tasks: tasks)
                                        + " " + pick(morningLines, day: day)))
             }
             if let time = settings.evening, let fire = at(time, on: day),
                let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
                 daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Ausblick auf morgen",
                                    body: pick(eveningLines, day: day) + " "
-                                       + overview(of: tomorrow, label: "Morgen", events: events, tasks: tasks)))
+                                       + overview(of: tomorrow, label: "Morgen", events: allEvents, tasks: tasks)))
             }
         }
 

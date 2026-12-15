@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>DONNA zeigt deine vorhandenen Termine an und plant darum herum. Sie ändert dort nichts.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Damit du DONNA etwas sagen kannst, statt zu tippen.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DONNA wandelt Gesprochenes auf deinem Gerät in Text um. Die Aufnahme wird nicht gespeichert.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

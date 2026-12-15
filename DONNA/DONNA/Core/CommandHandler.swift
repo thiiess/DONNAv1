@@ -512,6 +512,9 @@ final class CommandHandler {
 
     // MARK: - Calendar Handlers
 
+    /// For conflict checks: also what is in the other calendars.
+    private func busyEvents() -> [CalendarEvent] { fetchEvents() + ExternalCalendars.shared.events }
+
     private func fetchEvents() -> [CalendarEvent] {
         (try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []
     }
@@ -535,7 +538,7 @@ final class CommandHandler {
         let conflicts = conflictDetector.checkTimedEvent(
             start: actualStart,
             end: actualEnd,
-            against: fetchEvents(),
+            against: busyEvents(),
             sleepWindows: allowsSleepHours ? [] : fetchSleepWindows()
         )
         if let reason = conflicts.blockReason { return .blocked(reason: reason) }
@@ -566,7 +569,7 @@ final class CommandHandler {
             conflicts = conflictDetector.checkTimedEvent(
                 start: newStart,
                 end: newEnd,
-                against: all,
+                against: all + ExternalCalendars.shared.events,
                 sleepWindows: changes.allowsSleepHours ? [] : fetchSleepWindows(),
                 excludingEventId: event.id
             )
@@ -617,7 +620,7 @@ final class CommandHandler {
         var lastGenerated: Date?
         let sleep = allowsSleepHours ? [] : fetchSleepWindows()
         // Once, not per instance: the new ones are weeks apart and cannot overlap each other.
-        let existing = fetchEvents()
+        let existing = busyEvents()
         while start <= horizon {
             let end = start.addingTimeInterval(duration)
             let check = conflictDetector.checkTimedEvent(start: start, end: end, against: existing, sleepWindows: sleep)
@@ -1126,7 +1129,8 @@ final class CommandHandler {
     }
 
     private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool, actionsJSON: String?) -> CommandResult {
-        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing, isLocalOnly: isLocalOnly)
+        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing,
+                                  isLocalOnly: isLocalOnly || ExternalCalendars.shared.isQuoted(in: content))
         message.actionsJSON = actionsJSON
         modelContext.insert(message)
         return persist()

@@ -46,7 +46,7 @@ final class ProactiveMonitor {
         detectCalendarConflicts(modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
-        for hint in DayAdvisor.hints(modelContext: modelContext) { post(hint, modelContext: modelContext) }
+        for hint in DayAdvisor.hints(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
         detectSomedayStack(modelContext: modelContext)
         detectYearlyVisit(modelContext: modelContext)
         detectRepeatedEvents(modelContext: modelContext)
@@ -238,15 +238,16 @@ final class ProactiveMonitor {
     /// a weekly series must not produce one warning per instance.
     private func detectCalendarConflicts(modelContext: ModelContext, now: Date = Date()) {
         let horizon = Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
-        let events = ((try? modelContext.fetch(
-            FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)])
-        )) ?? []).filter { $0.startTime > now && $0.startTime < horizon && !$0.isAnnual && !$0.spansWholeDay }
+        let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
+            .filter { $0.startTime > now && $0.startTime < horizon && !$0.isAnnual && !$0.spansWholeDay }
+            .sorted { $0.startTime < $1.startTime }
 
         var pairs: [(CalendarEvent, CalendarEvent)] = []
         for i in 0..<events.count {
             for j in (i + 1)..<events.count {
                 let a = events[i], b = events[j]
-                if a.startTime < b.endTime && b.startTime < a.endTime { pairs.append((a, b)) }
+                // Two entries of other calendars are none of DONNA's business.
+                if a.startTime < b.endTime && b.startTime < a.endTime && !(a.isExternal && b.isExternal) { pairs.append((a, b)) }
             }
         }
         guard let (a, b) = pairs.first else { return }
@@ -377,9 +378,9 @@ final class ProactiveMonitor {
     func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date = Date()) -> String {
         let cal = Calendar.current
 
-        let events = ((try? modelContext.fetch(
-            FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)])
-        )) ?? []).filter { $0.occurs(on: referenceDate) }
+        let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
+            .filter { $0.occurs(on: referenceDate) }
+            .sorted { $0.startTime < $1.startTime }
 
         let openRoutines = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { cal.isDate($0.scheduledDate, inSameDayAs: referenceDate) && $0.status == .scheduled }

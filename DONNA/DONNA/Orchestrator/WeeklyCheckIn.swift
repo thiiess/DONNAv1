@@ -316,7 +316,7 @@ enum WeeklyCheckIn {
             candidates = [18, 9, 12, 20].map { $0 * 60 }
         }
         let horizon = cal.date(byAdding: .day, value: 7, to: now) ?? now
-        let busy = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? [])
+        let busy = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { $0.startTime > now && $0.startTime < horizon && !$0.isAnnual && !$0.spansWholeDay }
             .map { event -> (Int, Int) in
                 let s = cal.component(.hour, from: event.startTime) * 60 + cal.component(.minute, from: event.startTime)
@@ -372,7 +372,7 @@ enum WeeklyCheckIn {
 
     private static func outlook(modelContext: ModelContext, now: Date) -> String {
         let horizon = Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
-        let count = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? [])
+        let count = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { $0.startTime > now && $0.startTime < horizon && !$0.isAnnual && !$0.spansWholeDay }.count
         switch count {
         case 0:  return "In den nächsten sieben Tagen stehen keine Termine an."

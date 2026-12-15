@@ -103,7 +103,7 @@ extension ProactiveMonitor {
             .filter { week.contains($0.date) }
 
         let nextWeekDays = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: nextWeek.start) }
-        let nextEvents = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? [])
+        let nextEvents = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { event in nextWeekDays.contains { event.occurs(on: $0) } }
         let nextTimed = nextEvents.filter { !$0.isAnnual && !$0.spansWholeDay }
 

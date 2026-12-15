@@ -60,6 +60,7 @@ struct SettingsView: View {
             Form {
                 // What is changed often comes first, then what is set up once.
                 SleepSettingsSection()
+                ExternalCalendarsSection()
                 mitteilungenSection
                 erscheinungsbildSection
                 apiKeySection

@@ -42,6 +42,11 @@ enum DemoData {
                 context.insert(RoutineOccurrence(routine: routine, scheduledDate: when, status: done ? .completed : .skipped, completedAt: done ? when : nil))
             }
         }
+        ExternalCalendars.shared.show([
+            (id: "a", title: "Schicht im Café", start: at(0, 15), end: at(0, 17), isAllDay: false, calendar: "Arbeit", notes: "Osterstraße 12"),
+            (id: "b", title: "Statistik-Übung", start: at(1, 12), end: at(1, 13, 30), isAllDay: false, calendar: "Uni", notes: nil),
+            (id: "c", title: "Semesterferien", start: cal.startOfDay(for: at(2, 0)), end: cal.startOfDay(for: at(4, 0)), isAllDay: true, calendar: "Uni", notes: nil),
+        ])
         try? context.save()
         DONNAUndoManager.shared.clear()
     }
@@ -68,6 +73,8 @@ struct DemoSheet: ViewModifier {
             case "taskEdit": DemoPick<DONNATask> { TaskEditorSheet(task: $0) } match: { $0.title == "Folien abgeben" }
             case "routineEdit": DemoPick<Routine> { RoutineEditorSheet(routine: $0) } match: { $0.title == "Gym" }
             case "routineDetail": NavigationStack { DemoPick<Routine> { RoutineDetailView(routine: $0) } match: { $0.title == "Sport" } }
+            case "external":
+                if let event = ExternalCalendars.shared.events.first { ExternalEventSheet(event: event) }
             case "profile": NavigationStack { LearnedProfileView() }
             case "storage": NavigationStack { StorageDashboardView() }
             default: OnboardingView()

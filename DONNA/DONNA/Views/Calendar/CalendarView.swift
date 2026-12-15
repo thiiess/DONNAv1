@@ -220,12 +220,12 @@ private struct WeekView: View {
         .scrollIndicators(.hidden)
         .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
         .sheet(item: $selectedEvent) { event in
-            EventEditorSheet(event: event)
+            AnyEventSheet(event: event)
         }
     }
 
     private func eventsOn(_ day: Date) -> [CalendarEvent] {
-        allEvents
+        (allEvents + ExternalCalendars.shared.events)
             .filter { $0.occurs(on: day) }
             .sorted { $0.startTime < $1.startTime }
     }
@@ -279,7 +279,7 @@ private struct WeekDayRow: View {
     /// Everything of the day in the order it happens.
     private var lines: [Line] {
         let fromEvents = events.map { event in
-            Line(id: event.id, title: event.title, color: DS.Colors.warmAccent,
+            Line(id: event.id, title: event.title, color: event.isExternal ? DS.Colors.textTertiary : DS.Colors.warmAccent,
                  time: event.isAnnual || event.spansWholeDay ? nil : event.startTime) { onEventTap(event) }
         }
         let fromTasks = tasks.map { task in
@@ -404,7 +404,7 @@ private struct MonthView: View {
 
     /// Events and open tasks. Routines stay out: with a daily one every day had a dot.
     private func titles(on day: Date) -> [String] {
-        let events = allEvents.filter { $0.occurs(on: day) }.sorted { $0.startTime < $1.startTime }.map(\.title)
+        let events = (allEvents + ExternalCalendars.shared.events).filter { $0.occurs(on: day) }.sorted { $0.startTime < $1.startTime }.map(\.title)
         let tasks = datedTasks.filter { $0.status == .open && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: day) }.map(\.title)
         return events + tasks
     }
