@@ -36,6 +36,11 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Nachfragen nach Routinen (Zeitpunkt, höchstens 2 am Tag, nachts keine), Morgen-/Abendtexte mit echten Fakten, keine Wiederholung innerhalb einer Woche, Limit, Knöpfe
 - `rescheduleAll` ist in Testläufen abgeschaltet, damit echte Erinnerungen erhalten bleiben
 
+## `WeeklyCheckInTests.swift` (15.12.2026)
+- Ganzes Gespräch bis zur Zustimmung, Ablehnen, jederzeit aussteigen, fremde Anfragen, Krisen-Nachricht hat Vorrang
+- Seltenere Routine entfernt geplante Tage, Undo stellt sie wieder her
+- Testläufe nutzen eine leere In-Memory-Datenbank (`TestEnvironment`), die echte bleibt unberührt
+
 Hinweis Xcode 27: Testzeilen heißen jetzt `Test case '…' passed` (klein geschrieben).
 
 `ScienceEngineTests.swift` stammt aus V1 und wurde nie gebaut — falls es nach dem Einrichten nicht kompiliert, ist das der erste Fix.

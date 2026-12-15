@@ -70,7 +70,7 @@ final class NotificationScheduler: @unchecked Sendable {
     @MainActor
     func rescheduleAll(modelContext: ModelContext, now: Date = Date()) {
         // Unit tests run inside the real app: never replace the user's actual reminders.
-        guard NSClassFromString("XCTestCase") == nil else { return }
+        guard !TestEnvironment.isRunningTests else { return }
 
         let defaults = UserDefaults.standard
         let old = defaults.stringArray(forKey: Self.reminderIDsKey) ?? []

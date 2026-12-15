@@ -44,6 +44,18 @@ final class InteractionOrchestrator {
     /// Last assistant interpretation / fallback message.
     var lastAssistantMessage: String?
 
+    /// Suggested answers shown above the composer (weekly check-in).
+    var quickReplies: [String] = []
+
+    /// The last answer names events or routines and must not reach Gemini's history.
+    private(set) var lastReplyIsLocalOnly = false
+
+    /// The running weekly check-in, if any.
+    private(set) var checkIn: CheckInState? {
+        didSet { if persistsCheckIn { CheckInState.save(checkIn) } }
+    }
+    private let persistsCheckIn: Bool
+
     // MARK: - Dependencies
 
     private let modelContext: ModelContext
@@ -54,8 +66,15 @@ final class InteractionOrchestrator {
 
     // MARK: - Init
 
-    init(modelContext: ModelContext) {
+    init(modelContext: ModelContext, persistsCheckIn: Bool = !TestEnvironment.isRunningTests) {
         self.modelContext = modelContext
+        self.persistsCheckIn = persistsCheckIn
+        // Resume after a tab switch — unless the chat was cleared in the meantime.
+        if persistsCheckIn, let saved = CheckInState.load(),
+           ((try? modelContext.fetchCount(FetchDescriptor<ChatMessage>())) ?? 0) > 0 {
+            checkIn = saved
+            quickReplies = WeeklyCheckIn.quickReplies(for: saved, modelContext: modelContext)
+        }
     }
 
     // MARK: - Main processing pipeline
@@ -67,15 +86,37 @@ final class InteractionOrchestrator {
         // Messages that speak of wanting to die get a fixed pointer to real help,
         // never a calendar proposal. Checked before everything else.
         if CrisisSupport.detect(userInput) {
+            checkIn = nil
             lastAssistantMessage = CrisisSupport.answer
+            lastReplyIsLocalOnly = true
             phase = .idle
             return
+        }
+
+        // Weekly check-in (B4): fixed steps, on-device. Anything clearly unrelated leaves it.
+        let offered = conversationHistory.last.map(ProactiveMonitor.isWeeklySummary) == true
+        if WeeklyCheckIn.isStart(userInput) || (offered && WeeklyCheckIn.isYes(userInput)) {
+            apply(WeeklyCheckIn.start(modelContext: modelContext))
+            return
+        }
+        if offered, WeeklyCheckIn.isLater(userInput) || WeeklyCheckIn.isNo(userInput) {
+            lastAssistantMessage = "Alles klar."
+            phase = .idle
+            return
+        }
+        if let state = checkIn {
+            if !WeeklyCheckIn.isUnrelated(userInput) {
+                apply(WeeklyCheckIn.answer(userInput, state: state, modelContext: modelContext))
+                return
+            }
+            checkIn = nil
         }
 
         // Overview questions ("Was steht diese Woche an?") are answered on-device:
         // Gemini only ever sees an anonymised 12-hour window and no titles.
         if let overview = OverviewAnswers.detect(userInput) {
             lastAssistantMessage = OverviewAnswers.answer(overview, modelContext: modelContext)
+            lastReplyIsLocalOnly = true
             phase = .idle
             return
         }
@@ -176,12 +217,14 @@ final class InteractionOrchestrator {
         guard let jsonStr = pendingProposalJSON else {
             persistSystemMessage("Vorschlag konnte nicht ausgeführt werden – Aktionsdaten fehlen.")
             phase = .idle
+            continueCheckIn(accepted: false)
             return
         }
 
         guard let command = buildCommand(from: jsonStr) else {
             persistSystemMessage("Aktion konnte nicht verarbeitet werden – unbekanntes Format.")
             phase = .idle
+            continueCheckIn(accepted: false)
             return
         }
 
@@ -204,11 +247,49 @@ final class InteractionOrchestrator {
             persistSystemMessage("Fehler: \(error.localizedDescription)")
         }
         phase = .idle
+        continueCheckIn(accepted: true)
+    }
+
+    // MARK: - Weekly check-in
+
+    /// Check-in answers and crisis messages are never part of Gemini's history.
+    func staysLocal(_ text: String) -> Bool {
+        CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text))
+    }
+
+    private func apply(_ reply: WeeklyCheckIn.Reply) {
+        checkIn = reply.state
+        quickReplies = reply.proposalJSON == nil ? reply.quickReplies : []
+        lastReplyIsLocalOnly = true
+        if let json = reply.proposalJSON {
+            currentProposal = reply.text
+            pendingProposalJSON = json
+            phase = .awaitingConsent
+        } else if reply.state != nil {
+            currentClarification = reply.text
+            phase = .clarifying
+        } else {
+            lastAssistantMessage = reply.text
+            phase = .idle
+        }
+    }
+
+    /// The proposal card was answered: go on with the next routine or close the check-in.
+    private func continueCheckIn(accepted: Bool) {
+        guard let state = checkIn else { return }
+        clearTransientState()
+        let reply = WeeklyCheckIn.afterProposal(accepted: accepted, state: state, modelContext: modelContext)
+        _ = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+            content: reply.text,
+            outputType: reply.state == nil ? .interpretation : .clarification,
+            isLocalOnly: true
+        ))
+        apply(reply)
     }
 
     private func persistSystemMessage(_ text: String) {
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: checkIn != nil))
         if case .failure(let error) = result {
             // The chat can't carry the message — surface it through the error banner instead.
             lastError = error.localizedDescription
@@ -218,6 +299,7 @@ final class InteractionOrchestrator {
     func reject() {
         clearTransientState()
         phase = .idle
+        continueCheckIn(accepted: false)
     }
 
     // MARK: - Proposal editing (V2-S4)
@@ -323,7 +405,10 @@ final class InteractionOrchestrator {
             return .skipOccurrence(id: occ.id, reason: data["reason"] as? String)
 
         case "updateRoutine":
-            guard let routine = resolveRoutine(named: data["routineTitle"] as? String ?? data["title"] as? String) else { return nil }
+            let byID = (data["routineID"] as? String).flatMap { UUID(uuidString: $0) }.flatMap { id in
+                ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first { $0.id == id }
+            }
+            guard let routine = byID ?? resolveRoutine(named: data["routineTitle"] as? String ?? data["title"] as? String) else { return nil }
             var preferred = routine.preferredTimeOfDay
             if let h = data["preferredTimeHour"] as? Int {
                 let m = data["preferredTimeMinute"] as? Int ?? 0
@@ -332,7 +417,7 @@ final class InteractionOrchestrator {
             return .updateRoutine(
                 id: routine.id,
                 title: routine.title,
-                frequency: routine.frequency,
+                frequency: byID == nil ? routine.frequency : (data["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) ?? routine.frequency,
                 preferredTimeOfDay: preferred,
                 durationMinutes: data["durationMinutes"] as? Int
             )
@@ -432,6 +517,8 @@ final class InteractionOrchestrator {
 
     private func clearTransientState() {
         isEditingProposal   = false
+        quickReplies        = []
+        lastReplyIsLocalOnly = false
         currentProposal     = nil
         currentClarification = nil
         currentExplanation  = nil

@@ -55,6 +55,10 @@ struct ChatView: View {
                 .padding(.vertical, 6)
             }
 
+            if let orchestrator, !isSending, orchestrator.phase != .awaitingConsent {
+                QuickReplyBar(replies: orchestrator.quickReplies, onPick: send)
+            }
+
             // Composer: one soft capsule with the send button inside — DONNA's own, not a
             // stock rounded-border field.
             HStack(spacing: 8) {
@@ -103,17 +107,22 @@ struct ChatView: View {
     }
 
     private func handleSend() {
-        guard let orchestrator, canSend else { return }
+        guard canSend else { return }
         let text = inputText.trimmingCharacters(in: .whitespaces)
         inputText = ""
+        send(text)
+    }
+
+    private func send(_ text: String) {
+        guard let orchestrator, !isSending, orchestrator.phase != .awaitingConsent else { return }
         isSending = true
 
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
         // Error notices are stored as assistant messages; feeding them back to Gemini as
         // model turns would teach it to answer with error text, so they stay out of the history.
-        let history = Array(allMessages.filter { !Self.isErrorNotice($0) }.suffix(10))
+        let history = Array(allMessages.filter { !Self.isErrorNotice($0) }.suffix(30))
 
-        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text))
+        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: orchestrator.staysLocal(text)))
 
         sendTask = Swift.Task { @MainActor in
             await orchestrator.process(userInput: text, conversationHistory: history)
@@ -151,7 +160,7 @@ struct ChatView: View {
         }
         guard !content.isEmpty else { return }
         _ = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: content, outputType: outputType))
+            .execute(.postAssistantMessage(content: content, outputType: outputType, isLocalOnly: orchestrator.lastReplyIsLocalOnly))
     }
 
     private func markAllAssistantMessagesRead() {

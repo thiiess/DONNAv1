@@ -29,7 +29,7 @@ struct DONNAApp: App {
             ChatMessage.self,
             ContextMode.self,
         ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: TestEnvironment.isRunningTests)
 
         do {
             return try ModelContainer(for: schema, configurations: [modelConfiguration])
@@ -65,6 +65,7 @@ struct DONNAApp: App {
                         .modelContainer(sharedModelContainer)
                 }
                 .onAppear {
+                    guard !TestEnvironment.isRunningTests else { return }
                     deleteTestMessagesOnce()
                     NotificationScheduler.shared.requestPermissionIfNeeded()
                     runProactiveMonitor()

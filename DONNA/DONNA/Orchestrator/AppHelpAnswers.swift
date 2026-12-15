@@ -29,11 +29,11 @@ enum AppHelpAnswers {
     static func answer(_ topic: Topic) -> String {
         switch topic {
         case .capabilities:
-            return "Ich kann Termine, Serientermine, Aufgaben und Routinen vorschlagen, Routinen verschieben oder für heute überspringen, dein Schlaffenster setzen und einen Erholungstag einlegen. Ich ändere nichts ohne deine Bestätigung, und Fragen wie „Was steht heute an?“ beantworte ich direkt aus deinem Kalender."
+            return "Ich kann Termine, Serientermine, Aufgaben und Routinen vorschlagen, Routinen verschieben oder für heute überspringen, dein Schlaffenster setzen und einen Erholungstag einlegen. Mit „Check-in“ schauen wir gemeinsam auf deine Woche. Ich ändere nichts ohne deine Bestätigung, und Fragen wie „Was steht heute an?“ beantworte ich direkt aus deinem Kalender."
         case .undo:
             return "Nach jeder Änderung erscheint kurz ein Hinweis mit „Rückgängig“. Auf dem Mac geht die letzte DONNA-Aktion auch über das Menü Bearbeiten oder mit ⇧⌘Z."
         case .privacy:
-            return "Für den Chat bekommt Gemini deine Nachricht und eine anonyme Übersicht der nächsten 12 Stunden: Zeiten, Dauern und Arten, keine Titel, Namen oder Orte. Übersichten wie „Was steht diese Woche an?“ erstelle ich ohne Gemini direkt auf dem Gerät."
+            return "Für den Chat bekommt Gemini deine Nachricht und eine anonyme Übersicht der nächsten 12 Stunden: Zeiten, Dauern und Arten, keine Titel, Namen oder Orte. Dazu kommt der letzte Chatverlauf: Was du selbst schreibst und was in meinen Vorschlägen steht, sieht Gemini also. Briefings, Übersichten und der Wochen-Check-in bleiben auf dem Gerät."
         case .appProblem:
             return "Fehler in der App kann ich im Chat weder prüfen noch beheben. Notiere am besten, was du getan hast und was passiert ist, dann lässt es sich gezielt reparieren."
         }

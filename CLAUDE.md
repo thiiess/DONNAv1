@@ -106,6 +106,13 @@ Check every file you touch — missing guards cause build failures on macOS.
 - API key lives in Keychain via `KeychainHelper` — never hardcode, never print
 - Free tier: 503 errors are common under load — retry logic already handles this
 
+### What Gemini may see
+- The context is anonymised, but the last chat messages are sent as history. Every message DONNA builds from calendar data (briefing, overview, weekly summary, check-in) must be posted with `isLocalOnly: true`; `InternalAssistantClient` filters those out. Known exception: proactive proposals name titles, because the user's reply needs them as context.
+
+### Weekly check-in (B4)
+- `WeeklyCheckIn` holds the steps and wording (on-device, no Gemini); `InteractionOrchestrator.checkIn` holds the state, persisted for 24 h because the chat view is rebuilt on tab switches.
+- „Ein andermal" must work at every step, unrelated requests leave the check-in, and changes only happen through the normal proposal card.
+
 ### Persistence & undo
 - Every CommandHandler mutation ends with `return persist()` — never `try? modelContext.save()` + `.success()`. `persist()` reports `.failure` and rolls back on a failed save.
 - `CommandHandler.undoManager` is `DONNAUndoManager.shared`. Never create a `DONNAUndoManager()` per handler — handlers are created per call, the undo stack must outlive them.
@@ -200,6 +207,9 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 | `NotificationPlanner.swift` | Decides which notifications are sent in the next 7 days and their wording |
 | `NotificationActionHandler.swift` | Notification buttons + foreground display |
 | `ToneFilter.swift` | On-device check for guilt/pressure in replies (Mac only, fail-open) |
+| `WeeklyCheckIn.swift` | Weekly review as a guided conversation: steps, wording, adjustments |
+| `QuickReplyBar.swift` | Tappable answers above the composer |
+| `TestEnvironment.swift` | Keeps test runs away from the real database and notifications |
 | `ScienceEngine.swift` | Science rules (sport, sleep, learning, general) |
 | `RoutineScheduler.swift` | Generates RoutineOccurrences |
 | `UndoManager.swift` | One-level undo: snapshots, restore incl. re-insert of deleted objects; `@Observable` for the toast |

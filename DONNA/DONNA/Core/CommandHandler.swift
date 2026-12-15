@@ -113,10 +113,11 @@ enum DONNACommand {
 
     // Chat
     /// Inserts a user-authored ChatMessage from the input field.
-    case postUserMessage(content: String)
+    /// `isLocalOnly` keeps a message out of the history sent to Gemini.
+    case postUserMessage(content: String, isLocalOnly: Bool = false)
     /// Inserts an assistant-authored ChatMessage (e.g. the morning briefing).
     /// Routed through CommandHandler so all persistent writes stay in one place.
-    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false)
+    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false)
     /// Marks every unread assistant ChatMessage as read (used when the chat view appears).
     case markAssistantMessagesRead
     /// Deletes every ChatMessage (Settings → „Chat-Verlauf löschen" and the one-shot
@@ -362,10 +363,10 @@ final class CommandHandler {
         case .deactivateContextMode:
             return handleDeactivateContextMode()
 
-        case let .postUserMessage(content):
-            return handlePostUserMessage(content: content)
-        case let .postAssistantMessage(content, outputType, isBriefing):
-            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing)
+        case let .postUserMessage(content, isLocalOnly):
+            return handlePostUserMessage(content: content, isLocalOnly: isLocalOnly)
+        case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly):
+            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly)
         case .markAssistantMessagesRead:
             return handleMarkAssistantMessagesRead()
         case .clearChatHistory:
@@ -695,6 +696,7 @@ final class CommandHandler {
               let routine = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
         }
+        let frequencyChanged = routine.frequency != frequency
         routine.title = title
         routine.frequency = frequency
         routine.preferredTimeOfDay = preferredTimeOfDay
@@ -713,7 +715,24 @@ final class CommandHandler {
                 }
             }
         }
+        if frequencyChanged { realignOccurrences(of: routine) }
         return persist()
+    }
+
+    /// After a frequency change: drops pending future days that no longer apply and adds the
+    /// missing ones. Past and settled occurrences stay. `.custom` has no day rule to apply.
+    private func realignOccurrences(of routine: Routine, now: Date = Date()) {
+        guard routine.frequency != .custom,
+              let horizon = Calendar.current.date(byAdding: .day, value: 30, to: now) else { return }
+        let existing = Set(routine.occurrences.map { Calendar.current.startOfDay(for: $0.scheduledDate) })
+        for occ in routine.occurrences
+        where occ.status == .scheduled && occ.scheduledDate > now && !routineScheduler.occursOn(date: occ.scheduledDate, routine: routine) {
+            modelContext.delete(occ)
+        }
+        for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: horizon, skipping: existing)
+        where occ.scheduledDate > now {
+            modelContext.insert(occ)
+        }
     }
 
     private func handleDeleteRoutine(id: UUID) -> CommandResult {
@@ -890,14 +909,14 @@ final class CommandHandler {
 
     // MARK: - Chat Handler
 
-    private func handlePostUserMessage(content: String) -> CommandResult {
-        let message = ChatMessage(role: .user, content: content)
+    private func handlePostUserMessage(content: String, isLocalOnly: Bool) -> CommandResult {
+        let message = ChatMessage(role: .user, content: content, isLocalOnly: isLocalOnly)
         modelContext.insert(message)
         return persist()
     }
 
-    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool) -> CommandResult {
-        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing)
+    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool) -> CommandResult {
+        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing, isLocalOnly: isLocalOnly)
         modelContext.insert(message)
         return persist()
     }

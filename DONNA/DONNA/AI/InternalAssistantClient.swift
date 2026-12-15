@@ -194,7 +194,9 @@ final class InternalAssistantClient {
         guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
             throw AssistantError.missingAPIKey
         }
-        var contents: [[String: Any]] = conversationHistory.suffix(10).map { msg in
+        // Briefings, overviews and the check-in name events and routines; they stay on the device.
+        let sharedHistory = conversationHistory.filter { !$0.isLocalOnly && !$0.isBriefing }.suffix(10)
+        var contents: [[String: Any]] = sharedHistory.map { msg in
             let geminiRole = msg.role == .user ? "user" : "model"
             let text: String
             if msg.role == .assistant {
@@ -210,6 +212,7 @@ final class InternalAssistantClient {
         let isClarificationAnswer: Bool
         let currentUserText: String
         if let lastMsg = conversationHistory.last,
+           !lastMsg.isLocalOnly,
            lastMsg.role == .assistant,
            lastMsg.outputType == .clarification {
             isClarificationAnswer = true

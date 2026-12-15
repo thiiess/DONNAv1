@@ -67,6 +67,7 @@ final class ProactiveMonitor {
         guard let last = messages.last(where: { !$0.isBriefing }),
               last.role == .assistant,
               last.outputType == .clarification,
+              !last.isLocalOnly,
               !last.content.hasPrefix(Self.reaskPrefix) else { return }
 
         let age = now.timeIntervalSince(last.timestamp)
@@ -340,7 +341,7 @@ final class ProactiveMonitor {
 
         let text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true))
         guard case .success = result else { return }
         UserDefaults.standard.set(true, forKey: storeKey)
     }

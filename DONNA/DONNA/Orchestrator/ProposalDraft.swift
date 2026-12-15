@@ -182,9 +182,17 @@ struct ProposalDraft {
         case .routine:
             return "Routine „\(name)“ um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
         case .routineUpdate:
-            return "Routine „\(name)“ künftig um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
+            return "Routine „\(name)“ künftig um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten\(Self.frequencySuffix(raw))."
         case .sleep:
             return "Schlaffenster von \(Self.clock(start)) bis \(Self.clock(end)) Uhr."
+        }
+    }
+
+    private static func frequencySuffix(_ raw: [String: Any]) -> String {
+        switch (raw["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
+        case .weekdays: return ", nur werktags"
+        case .weekly:   return ", einmal pro Woche"
+        default:        return ""
         }
     }
 

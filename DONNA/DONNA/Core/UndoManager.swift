@@ -184,6 +184,11 @@ final class DONNAUndoManager {
             }
         case let .routine(snap, occurrences):
             let routine = restoreRoutine(snap, context: context)
+            // Days the command added (e.g. a higher frequency) did not exist before.
+            let before = Set(occurrences.map(\.id))
+            for occ in fetch(RoutineOccurrence.self, context) where occ.routine?.id == snap.id && !before.contains(occ.id) {
+                context.delete(occ)
+            }
             for occ in occurrences { restoreOccurrence(occ, routine: routine, context: context) }
         case let .occurrences(snaps):
             let routines = (try? context.fetch(FetchDescriptor<Routine>())) ?? []

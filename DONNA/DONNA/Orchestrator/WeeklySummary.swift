@@ -51,9 +51,15 @@ extension ProactiveMonitor {
 
         let text = buildWeeklySummaryText(modelContext: modelContext, referenceDate: now)
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true))
         guard case .success = result else { return }
         UserDefaults.standard.set(true, forKey: storeKey)
+    }
+
+    static let weeklySummaryOpening = "Deine Woche im Überblick."
+
+    static func isWeeklySummary(_ message: ChatMessage) -> Bool {
+        message.role == .assistant && message.content.hasPrefix(weeklySummaryOpening)
     }
 
     static func weeklySummaryStoreKey(for date: Date) -> String {
@@ -100,7 +106,7 @@ extension ProactiveMonitor {
             .filter { nextWeek.contains($0.startTime) }
         let nextTimed = nextEvents.filter { !$0.isAnnual && !$0.spansWholeDay }
 
-        var parts: [String] = ["Deine Woche im Überblick."]
+        var parts: [String] = [Self.weeklySummaryOpening]
 
         // Rückblick
         if routineStats.isEmpty && completedTasks.isEmpty {
@@ -142,9 +148,8 @@ extension ProactiveMonitor {
         }
 
         // Genau eine Frage zum Schluss
-        let struggling = routineStats.first { $0.total >= 3 && Double($0.done) / Double($0.total) < 0.5 }
-        if let struggling {
-            parts.append("Soll ich \(struggling.title) nächste Woche anders einplanen, damit es leichter passt?")
+        if !routineStats.isEmpty {
+            parts.append("Wollen wir kurz zusammen draufschauen?")   // → WeeklyCheckIn
         } else if let busiestDay, busiestDay.count >= 3 {
             parts.append("Soll ich am \(Self.weekdayFormatter.string(from: busiestDay.day)) etwas Puffer einplanen?")
         } else {

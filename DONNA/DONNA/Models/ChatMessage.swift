@@ -17,7 +17,10 @@ import SwiftData
     /// still persists in history; it just stops appearing as a pinned card.
     var isBriefingDismissed: Bool = false
 
-    init(id: UUID = UUID(), role: MessageRole, content: String, outputType: AIOutputType = .interpretation, relatedCommandId: UUID? = nil, timestamp: Date = Date(), dataLayer: DataLayer = .hot, isRead: Bool = false, isBriefing: Bool = false, isBriefingDismissed: Bool = false) {
+    /// Contains calendar or routine titles: never part of the history sent to Gemini.
+    var isLocalOnly: Bool = false
+
+    init(id: UUID = UUID(), role: MessageRole, content: String, outputType: AIOutputType = .interpretation, relatedCommandId: UUID? = nil, timestamp: Date = Date(), dataLayer: DataLayer = .hot, isRead: Bool = false, isBriefing: Bool = false, isBriefingDismissed: Bool = false, isLocalOnly: Bool = false) {
         self.id = id
         self.role = role
         self.content = content
@@ -28,5 +31,6 @@ import SwiftData
         self.isRead = isRead
         self.isBriefing = isBriefing
         self.isBriefingDismissed = isBriefingDismissed
+        self.isLocalOnly = isLocalOnly
     }
 }
