@@ -113,14 +113,16 @@ struct NotificationStatusRow: View {
 struct SettingsAction: View {
     let title: String
     let icon: String
-    init(_ title: String, icon: String) {
+    let color: Color
+    init(_ title: String, icon: String, color: Color = DS.Colors.warmAccent) {
         self.title = title
         self.icon = icon
+        self.color = color
     }
 
     var body: some View {
         Label(title, systemImage: icon)
-            .foregroundStyle(DS.Colors.warmAccent)
+            .foregroundStyle(color)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
     }

@@ -33,6 +33,29 @@ struct ChatSubject: Equatable {
     let title: String
 }
 
+/// The running conversation. Lives outside ChatView, because the Mac rebuilds that view on
+/// every tab switch: an open proposal must still be there when the user comes back.
+@MainActor
+@Observable
+final class ChatSession {
+    static let shared = ChatSession()
+
+    var orchestrator: InteractionOrchestrator?
+    var isSending = false
+    /// The in-flight request, so the Stopp button can cancel it.
+    var sendTask: Swift.Task<Void, Never>?
+}
+
+extension Date {
+    /// A start time to offer for something new on `day`: the next full hour, but never in
+    /// the middle of the night.
+    static func suggestedStart(on day: Date = .now, now: Date = .now) -> Date {
+        let cal = Calendar.current
+        let hour = cal.isDate(day, inSameDayAs: now) ? min(max(cal.component(.hour, from: now) + 1, 9), 22) : 10
+        return cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+    }
+}
+
 /// Which tab is showing and what the chat is about. A singleton, because notifications,
 /// sheets and the tab bar all steer it, and it must survive the rebuild on a theme change.
 @MainActor

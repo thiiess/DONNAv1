@@ -27,7 +27,7 @@ struct ContentView: View {
         }
         .toolbarBackground(DS.Colors.backgroundSecondary, for: .tabBar)
         .tint(DS.Colors.warmAccent)
-        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 128) }
+        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, router.tab == .donna ? 190 : 100) }
         #if DEBUG
         .modifier(DemoSheet())
         #endif
@@ -99,7 +99,7 @@ struct ContentView: View {
         // split view per tab discards that column state along with it.
         .id(router.tab)
         .tint(DS.Colors.warmAccent)
-        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 112) }
+        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, router.tab == .donna ? 170 : 24) }
         #if DEBUG
         .modifier(DemoSheet())
         #endif

@@ -57,13 +57,9 @@ struct TaskListView: View {
                         ForEach(sections, id: \.title) { section in
                             Section {
                                 ForEach(section.tasks) { task in
-                                    Button { selectedTask = task } label: {
-                                        TaskRow(task: task, onComplete: {
-                                            _ = CommandHandler(modelContext: modelContext)
-                                                .execute(.completeTask(id: task.id))
-                                        })
-                                    }
-                                    .buttonStyle(.plain)
+                                    TaskRow(task: task, onOpen: { selectedTask = task }, onComplete: {
+                                        _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: task.id))
+                                    })
                                     .donnaListRow()
                                     #if os(iOS)
                                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -116,8 +112,7 @@ struct TaskListView: View {
                         if !recentlyDone.isEmpty {
                             Section {
                                 ForEach(recentlyDone) { task in
-                                    Button { selectedTask = task } label: { TaskRow(task: task, onComplete: { reopen(task) }) }
-                                        .buttonStyle(.plain)
+                                    TaskRow(task: task, onOpen: { selectedTask = task }, onComplete: { reopen(task) })
                                         .donnaListRow()
                                 }
                             } header: {
@@ -175,6 +170,7 @@ struct TaskListView: View {
 
 private struct TaskRow: View {
     let task: DONNATask
+    let onOpen: () -> Void
     let onComplete: () -> Void
 
     var body: some View {
@@ -182,6 +178,9 @@ private struct TaskRow: View {
             CheckCircle(isDone: task.status == .completed, color: DS.Colors.priority(task.priority), label: task.title, action: onComplete)
                 .padding(.horizontal, 4)
 
+            // Two buttons side by side, not one inside the other: assistive tools only reached
+            // the outer one, so nobody using them could check a task off.
+            Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title)
                     .font(DS.Typography.body)
@@ -198,8 +197,10 @@ private struct TaskRow: View {
                 }
             }
             .padding(.vertical, DS.Spacing.vertical)
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .background(DS.Colors.backgroundSecondary)
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))

@@ -382,7 +382,7 @@ final class InteractionOrchestrator {
         pendingProposalJSON = json
         currentProposal = draft.summary
         isEditingProposal = false
-        persistSystemMessage("Angepasst: \(draft.summary) Soll ich das so eintragen?")
+        persistSystemMessage("Angepasst: \(draft.summary)")
     }
 
     // MARK: - External research

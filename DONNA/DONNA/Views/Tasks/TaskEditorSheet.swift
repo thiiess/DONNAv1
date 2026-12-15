@@ -16,7 +16,6 @@ struct TaskEditorSheet: View {
     init(task: DONNATask? = nil) {
         self.task = task
         let cal = Calendar.current
-        let nextHour = cal.date(bySetting: .minute, value: 0, of: Date().addingTimeInterval(3600)) ?? Date()
         _title    = State(initialValue: task?.title ?? "")
         _notes    = State(initialValue: task?.notes ?? "")
         _hasDate  = State(initialValue: task?.dueDate != nil)
@@ -28,7 +27,7 @@ struct TaskEditorSheet: View {
                 ? date
                 : cal.date(bySettingHour: 18, minute: 0, second: 0, of: date) ?? date)
         } else {
-            _due = State(initialValue: nextHour)
+            _due = State(initialValue: .suggestedStart())
         }
     }
 

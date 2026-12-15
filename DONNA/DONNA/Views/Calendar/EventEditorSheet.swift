@@ -37,8 +37,7 @@ struct EventEditorSheet: View {
     init(event: CalendarEvent? = nil, initialDate: Date = .now) {
         self.event = event
         let cal = Calendar.current
-        let hour = min(cal.component(.hour, from: .now) + 1, 22)
-        let start = event?.startTime ?? cal.date(bySettingHour: hour, minute: 0, second: 0, of: initialDate) ?? initialDate
+        let start = event?.startTime ?? .suggestedStart(on: initialDate)
         _title = State(initialValue: event?.title ?? "")
         _notes = State(initialValue: event?.notes ?? "")
         _day = State(initialValue: start)

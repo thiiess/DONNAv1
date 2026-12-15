@@ -169,12 +169,10 @@ struct SettingsView: View {
 
     private var datenschutzSection: some View {
         Section {
-            Button(role: .destructive) {
-                showClearChatConfirmation = true
-            } label: {
-                Label("Chat-Verlauf löschen", systemImage: "trash")
-                    .foregroundStyle(DS.Colors.destructive)
+            Button { showClearChatConfirmation = true } label: {
+                SettingsAction("Chat-Verlauf löschen", icon: "trash", color: DS.Colors.destructive)
             }
+            .buttonStyle(.plain)
             .confirmationDialog(
                 "Chat-Verlauf löschen?",
                 isPresented: $showClearChatConfirmation,

@@ -38,7 +38,9 @@ struct UndoToastView: View {
         }
         .animation(DS.animation, value: visible)
         .task(id: undo.revision) {
-            guard undo.revision > 0 else { return }
+            // Each action is announced once, not again after every tab switch.
+            guard undo.revision > undo.announcedRevision else { return }
+            undo.announcedRevision = undo.revision
             errorText = nil
             visible = true
             // Long enough to react to an action, short for the "rückgängig gemacht" confirmation.

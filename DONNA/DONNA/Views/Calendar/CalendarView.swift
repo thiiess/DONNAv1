@@ -290,8 +290,8 @@ private struct WeekDayRow: View {
         }
         let fromRoutines = occurrences.map { occ in
             let done = occ.status == .completed
-            return Line(id: occ.id, title: occ.routine?.title ?? "Routine", icon: done ? "checkmark.circle.fill" : "arrow.clockwise",
-                        color: done ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom),
+            return Line(id: occ.id, title: occ.routine?.title ?? "Routine", icon: done ? "checkmark.circle.fill" : occ.status == .skipped ? "minus.circle" : "arrow.clockwise",
+                        color: done ? DS.Colors.success : occ.status == .skipped ? DS.Colors.textTertiary : DS.Colors.category(occ.routine?.category ?? .custom),
                         time: NotificationPlanner.hasTime(occ) ? occ.scheduledDate : nil,
                         isDone: occ.status != .scheduled, action: onDayTap)
         }
@@ -341,6 +341,15 @@ private struct MonthView: View {
         return Array(symbols[first...] + symbols[..<first])
     }
 
+    /// The Mac has room for titles; on the iPhone a day only gets a dot.
+    private func cellHeight(in height: CGFloat) -> CGFloat {
+        #if os(macOS)
+        max(64, (height - 8) / CGFloat(max(1, gridDays.count / 7)) - 2)
+        #else
+        52
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             LazyVGrid(columns: columns, spacing: 0) {
@@ -355,15 +364,17 @@ private struct MonthView: View {
 
             Rectangle().fill(DS.Colors.separator).frame(height: 1)
 
+            GeometryReader { geo in
+            let height = cellHeight(in: geo.size.height)
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 2) {
                     ForEach(gridDays.indices, id: \.self) { i in
                         if let day = gridDays[i] {
-                            MonthDayCell(day: day, hasEvents: hasActivity(on: day))
+                            MonthDayCell(day: day, titles: titles(on: day), height: height)
                                 .contentShape(Rectangle())
                                 .onTapGesture { onSelectDay(day) }
                         } else {
-                            Color.clear.frame(height: 44)
+                            Color.clear.frame(height: height)
                         }
                     }
                 }
@@ -371,6 +382,7 @@ private struct MonthView: View {
                 .padding(.top, 4)
             }
             .scrollIndicators(.hidden)
+            }
         }
     }
 
@@ -391,32 +403,64 @@ private struct MonthView: View {
     }
 
     /// Events and open tasks. Routines stay out: with a daily one every day had a dot.
-    private func hasActivity(on day: Date) -> Bool {
-        allEvents.contains { $0.occurs(on: day) }
-            || datedTasks.contains { $0.status == .open && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: day) }
+    private func titles(on day: Date) -> [String] {
+        let events = allEvents.filter { $0.occurs(on: day) }.sorted { $0.startTime < $1.startTime }.map(\.title)
+        let tasks = datedTasks.filter { $0.status == .open && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: day) }.map(\.title)
+        return events + tasks
     }
 }
 
 private struct MonthDayCell: View {
     let day: Date
-    let hasEvents: Bool
+    let titles: [String]
+    let height: CGFloat
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
+    private var number: some View {
+        Text(day, format: .dateTime.day())
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(isToday ? DS.Colors.onAccent : DS.Colors.textPrimary)
+            .frame(width: 28, height: 28)
+            .background(isToday ? DS.Colors.warmAccent : Color.clear, in: Circle())
+    }
+
+    #if os(macOS)
+    private var room: Int { max(1, Int((height - 34) / 17)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            number
+            // One line is kept for „+2", so nothing disappears unnoticed.
+            ForEach(Array(titles.prefix(titles.count > room ? room - 1 : room).enumerated()), id: \.offset) { _, title in
+                Text(title)
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .foregroundStyle(DS.Colors.textPrimary)
+                    .padding(.horizontal, 5)
+                    .frame(maxWidth: .infinity, minHeight: 15, alignment: .leading)
+                    .background(DS.Colors.warmAccent.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+            }
+            if titles.count > room {
+                Text("+\(titles.count - room + 1)").font(.caption2).foregroundStyle(DS.Colors.textSecondary).padding(.leading, 5)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
+        .background(DS.Colors.backgroundSecondary.opacity(0.6), in: RoundedRectangle(cornerRadius: DS.Radius.chip))
+    }
+    #else
     var body: some View {
         VStack(spacing: 2) {
-            Text(day, format: .dateTime.day())
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(isToday ? DS.Colors.appBackground : DS.Colors.textPrimary)
-                .frame(width: 28, height: 28)
-                .background(isToday ? DS.Colors.warmAccent : Color.clear, in: Circle())
-
+            number
             Circle()
-                .fill(hasEvents ? DS.Colors.warmAccent : Color.clear)
-                .frame(width: 4, height: 4)
+                .fill(titles.isEmpty ? Color.clear : DS.Colors.warmAccent)
+                .frame(width: 5, height: 5)
         }
-        .frame(height: 44)
+        .frame(height: height)
     }
+    #endif
 }
 
 // MARK: - Preview

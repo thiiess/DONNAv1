@@ -109,4 +109,11 @@ final class DailyUseTests: XCTestCase {
         XCTAssertEqual(occ.status, .scheduled)
         XCTAssertEqual(occ.scheduledDate, later)
     }
+
+    func testSuggestedTimesAreNeverAtNight() {
+        let midnight = cal.date(bySettingHour: 0, minute: 13, second: 0, of: at(0, 0))!
+        XCTAssertEqual(Date.suggestedStart(on: midnight, now: midnight), at(0, 9))
+        XCTAssertEqual(Date.suggestedStart(on: at(0, 14), now: at(0, 14)), at(0, 15))
+        XCTAssertEqual(Date.suggestedStart(on: at(1, 0), now: midnight), at(1, 10))
+    }
 }

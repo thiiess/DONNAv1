@@ -159,7 +159,7 @@ struct LearnedProfileView: View {
     private var resetSection: some View {
         Section {
             Button { showResetConfirmation = true } label: {
-                Label("Beobachtetes löschen", systemImage: "trash").foregroundStyle(DS.Colors.destructive)
+                SettingsAction("Beobachtetes löschen", icon: "trash", color: DS.Colors.destructive)
             }
             .buttonStyle(.plain)
         } footer: {

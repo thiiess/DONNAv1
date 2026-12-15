@@ -154,18 +154,20 @@ struct DayView: View {
     private var nowLine: some View {
         if Calendar.current.isDateInToday(date) {
             TimelineView(.everyMinute) { context in
+                if Calendar.current.component(.hour, from: context.date) >= startHour {
                 Rectangle()
                     .fill(DS.Colors.warmAccent)
                     .frame(height: 1.5)
                     .overlay(alignment: .leading) { Circle().fill(DS.Colors.warmAccent).frame(width: 7, height: 7) }
                     .offset(y: yOffset(for: context.date))
+                }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
     }
 
-    private func settledRow(_ title: String, isDone: Bool, toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+    private func settledRow(_ title: String, time: Date? = nil, isDone: Bool, toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
             CheckCircle(isDone: isDone, label: title, action: toggle)
                 .scaleEffect(0.8)
@@ -177,6 +179,12 @@ struct DayView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: open)
+            if let time {
+                Text(time, format: .dateTime.hour().minute())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(DS.Colors.textSecondary)
+                    .padding(.trailing, 10)
+            }
         }
         .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.chip))
     }
@@ -213,7 +221,7 @@ struct DayView: View {
                     .onTapGesture { selectedEvent = event }
                 }
                 ForEach(dueTasks) { task in
-                    settledRow(task.title, isDone: task.status == .completed,
+                    settledRow(task.title, time: task.dueTimeIncluded ? task.dueDate : nil, isDone: task.status == .completed,
                                toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) },
                                open: { selectedTask = task })
                 }

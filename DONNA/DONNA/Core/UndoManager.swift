@@ -139,6 +139,8 @@ final class DONNAUndoManager {
     private(set) var actionLabel: String?
     /// Changes on every registered action / undo so the toast can restart its timer.
     private(set) var revision = 0
+    /// The last revision UndoToastView has shown.
+    @ObservationIgnored var announcedRevision = 0
     /// Set after a successful undo so the toast can confirm it.
     private(set) var lastUndoneLabel: String?
 

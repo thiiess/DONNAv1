@@ -5,12 +5,12 @@ import SwiftData
 
 struct ChatView: View {
     @Environment(\.modelContext) private var modelContext
-    @State private var orchestrator: InteractionOrchestrator? = nil
+    @State private var session = ChatSession.shared
     @State private var inputText = ""
-    @State private var isSending = false
-    /// The in-flight request, so the Stopp button can cancel it.
-    @State private var sendTask: Swift.Task<Void, Never>?
     @State private var router = AppRouter.shared
+
+    private var orchestrator: InteractionOrchestrator? { session.orchestrator }
+    private var isSending: Bool { session.isSending }
 
     var body: some View {
         #if os(iOS)
@@ -41,7 +41,7 @@ struct ChatView: View {
                         .foregroundStyle(DS.Colors.textSecondary)
                     Spacer()
                     Button {
-                        sendTask?.cancel()
+                        session.sendTask?.cancel()
                     } label: {
                         Label("Stopp", systemImage: "stop.fill")
                             .font(.caption.weight(.semibold))
@@ -95,8 +95,8 @@ struct ChatView: View {
         }
         .background(DS.Colors.appBackground)
         .task {
-            if orchestrator == nil {
-                orchestrator = InteractionOrchestrator(modelContext: modelContext)
+            if session.orchestrator == nil {
+                session.orchestrator = InteractionOrchestrator(modelContext: modelContext)
                 #if DEBUG
                 // `-donna_say "…"` in demo mode: sends a sentence right away (screenshots).
                 if TestEnvironment.isDemo, let text = UserDefaults.standard.string(forKey: "donna_say") { send(text) }
@@ -150,7 +150,7 @@ struct ChatView: View {
 
     private func send(_ text: String) {
         guard let orchestrator, !isSending, orchestrator.phase != .awaitingConsent else { return }
-        isSending = true
+        session.isSending = true
 
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
         // Error notices are stored as assistant messages; feeding them back to Gemini as
@@ -159,11 +159,11 @@ struct ChatView: View {
 
         _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: orchestrator.staysLocal(text)))
 
-        sendTask = Swift.Task { @MainActor in
+        session.sendTask = Swift.Task { @MainActor in
             await orchestrator.process(userInput: text, conversationHistory: history)
             persistAssistantResponse(orchestrator: orchestrator)
-            isSending = false
-            sendTask = nil
+            session.isSending = false
+            session.sendTask = nil
         }
     }
 
@@ -220,7 +220,8 @@ private struct ChatMessageList: View {
 
     /// The open proposal is shown as a card at the end, not a second time as a bubble.
     private var shown: [ChatMessage] {
-        isWaiting && messages.last?.outputType == .proposal && messages.last?.role == .assistant ? messages.dropLast() : messages
+        guard isWaiting, let question = messages.lastIndex(where: { $0.role == .user }) else { return messages }
+        return Array(messages[...question])
     }
 
     var body: some View {
