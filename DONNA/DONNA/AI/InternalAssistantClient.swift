@@ -182,6 +182,15 @@ final class InternalAssistantClient {
 
     var model: AssistantModel = ModelChoice.chat
 
+    /// V2-S8: the later, the shorter. Nothing is added during the day.
+    static func toneNote(hour: Int) -> String {
+        switch hour {
+        case 18..<22:   "\n\nEs ist Abend: Antworte besonders kurz und fordere nichts."
+        case 22..., ..<6: "\n\nEs ist Nacht: Antworte in einem Satz, nur mit dem Nötigsten."
+        default:        ""
+        }
+    }
+
     /// Sends the anonymised context JSON and the user message to Gemini and returns
     /// the raw text response. Throws `AssistantError` on any failure.
     func send(contextJSON: String, userMessage: String, conversationHistory: [ChatMessage] = []) async throws -> String {
@@ -207,7 +216,7 @@ final class InternalAssistantClient {
             currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal."
         } else {
             isClarificationAnswer = false
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)"
+            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)" + Self.toneNote(hour: Calendar.current.component(.hour, from: Date()))
         }
         // The [PROPOSAL] format is enforced by the instruction above, never by a trailing
         // model turn: Gemini rejects that with HTTP 400.

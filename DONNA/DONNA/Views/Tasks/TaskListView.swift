@@ -57,7 +57,7 @@ struct TaskListView: View {
                         ForEach(sections, id: \.title) { section in
                             Section {
                                 ForEach(section.tasks) { task in
-                                    TaskRow(task: task, onOpen: { selectedTask = task }, onComplete: {
+                                    TaskRow(task: task, waitsFor: task.blocker(in: allTasks)?.title, onOpen: { selectedTask = task }, onComplete: {
                                         _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: task.id))
                                     })
                                     .donnaListRow()
@@ -170,6 +170,7 @@ struct TaskListView: View {
 
 private struct TaskRow: View {
     let task: DONNATask
+    var waitsFor: String?
     let onOpen: () -> Void
     let onComplete: () -> Void
 
@@ -194,6 +195,13 @@ private struct TaskRow: View {
                             .font(.caption.monospacedDigit())
                     }
                     .foregroundStyle(isOverdue(due) ? DS.Colors.destructive : DS.Colors.textSecondary)
+                }
+                if let waitsFor {
+                    HStack(spacing: 4) {
+                        Image(systemName: "hourglass").font(.caption2)
+                        Text("Wartet auf „\(waitsFor)“").font(.caption).lineLimit(1)
+                    }
+                    .foregroundStyle(DS.Colors.textSecondary)
                 }
             }
             .padding(.vertical, DS.Spacing.vertical)

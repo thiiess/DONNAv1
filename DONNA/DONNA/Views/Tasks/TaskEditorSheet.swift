@@ -12,6 +12,8 @@ struct TaskEditorSheet: View {
     @State private var hasTime: Bool
     @State private var due: Date
     @State private var priority: Priority
+    @State private var blockedBy: UUID?
+    @Query private var allTasks: [DONNATask]
 
     init(task: DONNATask? = nil) {
         self.task = task
@@ -20,6 +22,7 @@ struct TaskEditorSheet: View {
         _notes    = State(initialValue: task?.notes ?? "")
         _hasDate  = State(initialValue: task?.dueDate != nil)
         _hasTime  = State(initialValue: task?.dueTimeIncluded ?? false)
+        _blockedBy = State(initialValue: task?.blockedByTaskId)
         _priority = State(initialValue: task?.priority ?? .none)
         if let date = task?.dueDate {
             // A date-only task gets a sensible time, in case one is added now.
@@ -48,6 +51,7 @@ struct TaskEditorSheet: View {
             EditorTitleField(prompt: "Was ist zu tun?", text: $title)
             dateSection
             prioritySection
+            waitingSection
             EditorNotesField(text: $notes)
         }
     }
@@ -83,6 +87,23 @@ struct TaskEditorSheet: View {
         }
     }
 
+    private var possibleBlockers: [DONNATask] { DONNATask.possibleBlockers(for: task?.id, in: allTasks) }
+    private var blocker: DONNATask? { possibleBlockers.first { $0.id == blockedBy } }
+
+    @ViewBuilder
+    private var waitingSection: some View {
+        if !possibleBlockers.isEmpty {
+            EditorSection("Wartet auf") {
+                Picker("Erst erledigen", selection: Binding(get: { blocker?.id }, set: { blockedBy = $0 })) {
+                    Text("Nichts").tag(UUID?.none)
+                    ForEach(possibleBlockers) { Text($0.title).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.menu)
+                .tint(DS.Colors.warmAccent)
+            }
+        }
+    }
+
     private func isDay(_ offset: Int) -> Bool {
         guard hasDate, let day = Calendar.current.date(byAdding: .day, value: offset, to: .now) else { return false }
         return Calendar.current.isDate(due, inSameDayAs: day)
@@ -105,7 +126,7 @@ struct TaskEditorSheet: View {
         let handler = CommandHandler(modelContext: modelContext)
         guard let task else {
             _ = handler.execute(.createTask(title: trimmedTitle, dueDate: date, priority: priority,
-                                            notes: text.isEmpty ? nil : text, dueTimeIncluded: hasTime))
+                                            notes: text.isEmpty ? nil : text, dueTimeIncluded: hasTime, blockedBy: blocker?.id))
             return
         }
         var changes = TaskChanges()
@@ -114,6 +135,7 @@ struct TaskEditorSheet: View {
         changes.dueDate = date.map { .set($0) } ?? .clear
         changes.dueTimeIncluded = .set(hasDate && hasTime)
         changes.priority = .set(priority)
+        changes.blockedBy = blocker.map { .set($0.id) } ?? .clear
         _ = handler.execute(.updateTask(id: task.id, changes: changes))
     }
 }

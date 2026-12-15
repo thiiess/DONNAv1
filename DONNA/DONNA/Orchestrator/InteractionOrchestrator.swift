@@ -77,6 +77,23 @@ final class InteractionOrchestrator {
         }
     }
 
+    /// The question is being asked again: an open proposal no longer applies.
+    func dropOpenReply() {
+        clearTransientState()
+        phase = .idle
+    }
+
+    /// The user's last message, if taking it back changes nothing but the chat: DONNA has
+    /// answered at most once and nothing was carried out since.
+    func retractable(in messages: [ChatMessage]) -> (question: ChatMessage, canRegenerate: Bool)? {
+        guard checkIn == nil, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        let question = messages[index], replies = messages[(index + 1)...]
+        guard replies.count <= 1, replies.allSatisfy({ $0.actionsJSON == nil }) else { return nil }
+        // Answers from the device would be the same again.
+        let fromModel = replies.first.map { !$0.isLocalOnly } == true && AppHelpAnswers.detect(question.content) == nil
+        return (question, fromModel && phase != .awaitingConsent)
+    }
+
     // MARK: - Main processing pipeline
 
     func process(userInput: String, conversationHistory: [ChatMessage] = []) async {

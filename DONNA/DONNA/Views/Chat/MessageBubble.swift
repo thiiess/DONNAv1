@@ -3,6 +3,8 @@ import SwiftUI
 struct MessageBubble: View {
     let message: ChatMessage
     var onAction: (HintAction) -> Void = { _ in }
+    /// Edit or regenerate, on the last exchange only.
+    var tool: (icon: String, label: String, run: () -> Void)?
 
     var body: some View {
         HStack {
@@ -46,9 +48,23 @@ struct MessageBubble: View {
                     .padding(.vertical, 4)
                 }
 
-                Text(message.timestamp, style: .time)
-                    .font(.caption2)
-                    .foregroundStyle(DS.Colors.textTertiary)
+                HStack(spacing: 4) {
+                    Text(message.timestamp, style: .time)
+                        .font(.caption2)
+                        .foregroundStyle(DS.Colors.textTertiary)
+                    if let tool {
+                        Button(action: tool.run) {
+                            Image(systemName: tool.icon)
+                                .font(.caption)
+                                .foregroundStyle(DS.Colors.textSecondary)
+                                .frame(width: 32, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(tool.label)
+                        .accessibilityLabel(tool.label)
+                    }
+                }
             }
 
             if message.role == .assistant { Spacer(minLength: 40) }

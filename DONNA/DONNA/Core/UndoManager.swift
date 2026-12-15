@@ -18,6 +18,7 @@ struct TaskSnapshot: Codable {
     let createdAt: Date
     let completedAt: Date?
     let dataLayer: DataLayer
+    var blockedByTaskId: UUID?
 }
 
 struct CalendarEventSnapshot: Codable {
@@ -275,6 +276,7 @@ final class DONNAUndoManager {
         task.notes = s.notes
         task.status = s.status
         task.dueDate = s.dueDate
+        task.blockedByTaskId = s.blockedByTaskId
         task.dueTimeIncluded = s.dueTimeIncluded
         task.priority = s.priority
         task.createdAt = s.createdAt
@@ -387,7 +389,7 @@ extension DONNATask {
             id: id, title: title, notes: notes, status: status,
             dueDate: dueDate, dueTimeIncluded: dueTimeIncluded,
             priority: priority, createdAt: createdAt,
-            completedAt: completedAt, dataLayer: dataLayer
+            completedAt: completedAt, dataLayer: dataLayer, blockedByTaskId: blockedByTaskId
         )
     }
 }

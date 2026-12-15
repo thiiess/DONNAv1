@@ -17,6 +17,7 @@ struct TaskChanges {
     var dueDate: FieldChange<Date> = .unchanged
     var dueTimeIncluded: FieldChange<Bool> = .unchanged
     var priority: FieldChange<Priority> = .unchanged
+    var blockedBy: FieldChange<UUID> = .unchanged
 }
 
 struct EventChanges {
@@ -71,7 +72,7 @@ struct RoutineDefinition {
 enum DONNACommand {
     // Tasks
     /// `dueTimeIncluded` = `dueDate` carries a real time of day, so there is a reminder for it.
-    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil, dueTimeIncluded: Bool = false)
+    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil, dueTimeIncluded: Bool = false, blockedBy: UUID? = nil)
     case updateTask(id: UUID, changes: TaskChanges)
     case completeTask(id: UUID)
     case reopenTask(id: UUID)
@@ -140,6 +141,8 @@ enum DONNACommand {
     case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false, actionsJSON: String? = nil)
     /// Removes the buttons below one of DONNA's messages after one was tapped.
     case resolveHint(id: UUID)
+    /// Deletes a chat message and everything after it (edit and regenerate).
+    case deleteMessages(from: UUID)
     /// Skips several missed days of a routine at once.
     case skipOccurrences(ids: [UUID])
     /// Marks every unread assistant ChatMessage as read (used when the chat view appears).
@@ -276,7 +279,7 @@ final class CommandHandler {
         case .activateContextMode:      return "Kontextmodus aktiviert"
         case .deactivateContextMode:    return "Kontextmodus beendet"
         case .purgeOrphanedOccurrences, .extendEventSeries, .extendRoutineOccurrences,
-             .rememberNotes, .importBackup, .resolveHint, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
+             .rememberNotes, .importBackup, .resolveHint, .deleteMessages, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
              .clearChatHistory, .dismissBriefing, .undo:
             return nil
         }
@@ -347,8 +350,8 @@ final class CommandHandler {
 
     private func dispatch(_ command: DONNACommand) -> CommandResult {
         switch command {
-        case let .createTask(title, dueDate, priority, notes, dueTimeIncluded):
-            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded)
+        case let .createTask(title, dueDate, priority, notes, dueTimeIncluded, blockedBy):
+            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded, blockedBy: blockedBy)
         case let .updateTask(id, changes):
             return handleUpdateTask(id: id, changes: changes)
         case let .completeTask(id):
@@ -420,6 +423,11 @@ final class CommandHandler {
             return handlePostUserMessage(content: content, isLocalOnly: isLocalOnly)
         case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly, actionsJSON):
             return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly, actionsJSON: actionsJSON)
+        case let .deleteMessages(id):
+            let messages = fetchAll(ChatMessage.self)
+            guard let first = messages.first(where: { $0.id == id }) else { return .failure(.notFound(id: id)) }
+            for message in messages where message.id == id || message.timestamp > first.timestamp { modelContext.delete(message) }
+            return persist()
         case let .resolveHint(id):
             fetchAll(ChatMessage.self).first { $0.id == id }?.actionsJSON = nil
             return persist()
@@ -459,8 +467,9 @@ final class CommandHandler {
 
     // MARK: - Task Handlers
 
-    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?, dueTimeIncluded: Bool) -> CommandResult {
+    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?, dueTimeIncluded: Bool, blockedBy: UUID?) -> CommandResult {
         let task = DONNATask(title: title, notes: notes, dueDate: dueDate, dueTimeIncluded: dueTimeIncluded && dueDate != nil, priority: priority)
+        task.blockedByTaskId = blockedBy
         modelContext.insert(task)
         createdObject = (.task, task.id)
         return persist()
@@ -488,6 +497,15 @@ final class CommandHandler {
         }
         if case .set(let v) = changes.dueTimeIncluded { task.dueTimeIncluded = v }
         if case .set(let v) = changes.priority { task.priority = v }
+        switch changes.blockedBy {
+        case .set(let v):
+            guard v == task.blockedByTaskId || DONNATask.possibleBlockers(for: id, in: all).contains(where: { $0.id == v }) else {
+                return .failure(.validationFailed(reason: "Aufgaben können nur eine Stufe tief voneinander abhängen."))
+            }
+            task.blockedByTaskId = v
+        case .clear:      task.blockedByTaskId = nil
+        case .unchanged:  break
+        }
         return persist()
     }
 

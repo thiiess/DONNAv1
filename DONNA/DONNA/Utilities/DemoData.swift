@@ -26,6 +26,13 @@ enum DemoData {
         _ = h.execute(.createTask(title: "Paket zur Post bringen", dueDate: cal.startOfDay(for: .now), priority: .none))
         _ = h.execute(.createTask(title: "Miete überweisen", dueDate: cal.startOfDay(for: at(3, 12)), priority: .medium))
         _ = h.execute(.createTask(title: "Fahrrad reparieren", dueDate: nil, priority: .none))
+        if let bike = ((try? context.fetch(FetchDescriptor<DONNATask>())) ?? []).first(where: { $0.title == "Fahrrad reparieren" }) {
+            _ = h.execute(.createTask(title: "Radtour planen", dueDate: nil, priority: .none, blockedBy: bike.id))
+        }
+        if UserDefaults.standard.bool(forKey: "donna_hint") {
+            _ = h.execute(.postAssistantMessage(content: "„Mittag mit Jonas“ und „Schicht im Café“ überschneiden sich heute. Soll einer davon verschoben werden?", outputType: .proposal, isLocalOnly: true,
+                actionsJSON: HintPayload(kind: .conflict, actions: [HintAction(label: "„Mittag mit Jonas“ auf 12:00", effect: .close), .reject("So lassen")]).json))
+        }
         for (title, category, frequency, hour, minutes, days) in [
             ("Sport", RoutineCategory.sport, RoutineFrequency.custom, 17, 45, [1, 2, 3, 4, 5, 6, 7]),
             ("Lesen", .learning, .daily, 21, 20, []), ("Gym", .sport, .custom, 8, 60, [2, 5]),

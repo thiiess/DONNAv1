@@ -226,6 +226,9 @@ struct CheckCircle: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        #if os(iOS)
+        .sensoryFeedback(trigger: isDone) { _, done in done ? .impact(weight: .medium) : nil }
+        #endif
         .accessibilityLabel(isDone ? "\(label) wieder öffnen" : "\(label) erledigt")
     }
 }

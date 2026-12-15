@@ -162,8 +162,8 @@ final class ProactiveMonitor {
         let prefs = (try? modelContext.fetch(FetchDescriptor<Preference>())) ?? []
         guard !prefs.contains(where: { $0.key == CommandHandler.recoveryKey(for: now) }) else { return }
 
-        let waiting = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
-            .filter(TaskListView.isSomeday)
+        let tasks = (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []
+        let waiting = tasks.filter { TaskListView.isSomeday($0) && $0.blocker(in: tasks) == nil }
         let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
         guard waiting.contains(where: { $0.createdAt < weekAgo }) else { return }
 

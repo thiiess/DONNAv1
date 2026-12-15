@@ -8,6 +8,12 @@ struct ChatView: View {
     @State private var session = ChatSession.shared
     @State private var inputText = ""
     @State private var router = AppRouter.shared
+    @State private var speech = SpeechInput()
+    /// What was typed before speaking started.
+    @State private var typedBefore = ""
+    /// The message being rewritten.
+    @State private var editedMessage: UUID?
+    @FocusState private var isComposing: Bool
 
     private var orchestrator: InteractionOrchestrator? { session.orchestrator }
     private var isSending: Bool { session.isSending }
@@ -25,8 +31,14 @@ struct ChatView: View {
             BriefingCardView()
 
             if let orchestrator {
-                ChatMessageList(orchestrator: orchestrator) { action, message in
+                ChatMessageList(orchestrator: orchestrator, isSending: isSending) { action, message in
                     if let text = orchestrator.perform(action, on: message) { send(text) }
+                } onEdit: { message in
+                    editedMessage = message.id
+                    inputText = message.content
+                    isComposing = true
+                } onRegenerate: { message in
+                    ask(message.content, insteadOf: message.id)
                 }
 
                 Divider()
@@ -63,20 +75,46 @@ struct ChatView: View {
                 QuickReplyBar(replies: quickReplies(orchestrator), onPick: send)
             }
 
-            if let subject = router.subject {
-                subjectChip(subject)
+            if editedMessage != nil {
+                chip("Nachricht bearbeiten", closeLabel: "Nicht bearbeiten") { editedMessage = nil; inputText = "" }
+            } else if let subject = router.subject {
+                chip("Es geht um „\(subject.title)“", closeLabel: "Thema entfernen") { router.subject = nil }
+            }
+
+            if let problem = speech.problem {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Spacing.horizontal)
+                    .padding(.top, 10)
             }
 
             // Composer: one soft capsule with the send button inside — DONNA's own, not a
             // stock rounded-border field.
             HStack(spacing: 8) {
                 // Single line on purpose: a vertical-axis field turns Return into a newline.
-                TextField("Schreib an DONNA …", text: $inputText)
+                TextField(speech.isListening ? "Ich höre zu …" : "Schreib an DONNA …", text: $inputText)
                     .textFieldStyle(.plain)
-                    .disabled(isSending || orchestrator == nil || orchestrator?.phase == .awaitingConsent)
+                    .focused($isComposing)
+                    .disabled(isComposerLocked)
                     .onSubmit { handleSend() }
                     .padding(.leading, 16)
                     .padding(.vertical, 10)
+
+                Button { toggleSpeech() } label: {
+                    Image(systemName: speech.isListening ? "waveform" : "mic")
+                        .font(.body.weight(.medium))
+                        .symbolEffect(.variableColor.iterative, isActive: speech.isListening)
+                        .foregroundStyle(speech.isListening ? DS.Colors.warmAccent : DS.Colors.textSecondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isComposerLocked)
+                .help(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
+                .accessibilityLabel(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
 
                 Button { handleSend() } label: {
                     Image(systemName: "arrow.up")
@@ -108,6 +146,11 @@ struct ChatView: View {
         .onAppear {
             markAllAssistantMessagesRead()
         }
+        .onDisappear { speech.stop() }
+        .onChange(of: speech.text) { _, spoken in
+            guard !spoken.isEmpty else { return }
+            inputText = typedBefore.isEmpty ? spoken : typedBefore + " " + spoken
+        }
     }
 
     private func quickReplies(_ orchestrator: InteractionOrchestrator) -> [String] {
@@ -115,20 +158,20 @@ struct ChatView: View {
         return orchestrator.quickReplies
     }
 
-    /// What the next message is about („DONNA fragen" in a detail view).
-    private func subjectChip(_ subject: ChatSubject) -> some View {
+    /// What the next message is about („DONNA fragen" in a detail view, or an older message).
+    private func chip(_ title: String, closeLabel: String, close: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Text("Es geht um „\(subject.title)“")
+            Text(title)
                 .font(.callout)
                 .foregroundStyle(DS.Colors.textPrimary)
                 .lineLimit(1)
             Spacer()
-            Button { router.subject = nil } label: {
+            Button(action: close) {
                 Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary)
                     .frame(width: 32, height: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Thema entfernen")
+            .accessibilityLabel(closeLabel)
         }
         .padding(.leading, 12)
         .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.chip))
@@ -136,17 +179,34 @@ struct ChatView: View {
         .padding(.top, 10)
     }
 
+    /// While a proposal is open only its card is answered, unless the question itself changes.
+    private var isComposerLocked: Bool {
+        isSending || orchestrator == nil || (orchestrator?.phase == .awaitingConsent && editedMessage == nil)
+    }
+
+    private func toggleSpeech() {
+        typedBefore = inputText.trimmingCharacters(in: .whitespaces)
+        Swift.Task { await speech.toggle() }
+    }
+
     private var canSend: Bool {
-        !inputText.trimmingCharacters(in: .whitespaces).isEmpty &&
-        !isSending &&
-        orchestrator != nil &&
-        orchestrator?.phase != .awaitingConsent
+        !inputText.trimmingCharacters(in: .whitespaces).isEmpty && !isComposerLocked
     }
 
     private func handleSend() {
         guard canSend else { return }
         let text = inputText.trimmingCharacters(in: .whitespaces)
+        speech.stop()
         inputText = ""
+        if let id = editedMessage { ask(text, insteadOf: id) } else { send(text) }
+    }
+
+    /// Takes the last exchange back and asks again.
+    private func ask(_ text: String, insteadOf id: UUID) {
+        editedMessage = nil
+        guard !isSending else { return }
+        _ = CommandHandler(modelContext: modelContext).execute(.deleteMessages(from: id))
+        orchestrator?.dropOpenReply()
         send(text)
     }
 
@@ -217,7 +277,10 @@ private struct ChatMessageList: View {
         sort: \ChatMessage.timestamp
     ) private var messages: [ChatMessage]
     let orchestrator: InteractionOrchestrator
+    let isSending: Bool
     let onAction: (HintAction, ChatMessage) -> Void
+    let onEdit: (ChatMessage) -> Void
+    let onRegenerate: (ChatMessage) -> Void
 
     private var isWaiting: Bool { orchestrator.phase == .awaitingConsent }
 
@@ -228,6 +291,7 @@ private struct ChatMessageList: View {
     }
 
     var body: some View {
+        let last = isSending ? nil : orchestrator.retractable(in: messages)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
@@ -246,7 +310,7 @@ private struct ChatMessageList: View {
                         .padding(.top, 64)
                     }
                     ForEach(shown) { message in
-                        MessageBubble(message: message) { onAction($0, message) }
+                        MessageBubble(message: message, onAction: { onAction($0, message) }, tool: tool(for: message, last: last))
                             .id(message.id)
                     }
                     if isWaiting { ProposalCard(orchestrator: orchestrator).padding(.top, 4) }
@@ -268,6 +332,13 @@ private struct ChatMessageList: View {
             // content height and drive the window to grow with the chat history.
             .frame(maxHeight: .infinity)
         }
+    }
+
+    private func tool(for message: ChatMessage, last: (question: ChatMessage, canRegenerate: Bool)?) -> (icon: String, label: String, run: () -> Void)? {
+        guard let last else { return nil }
+        if message.id == last.question.id { return ("pencil", "Nachricht bearbeiten", { onEdit(message) }) }
+        if last.canRegenerate, message.id == messages.last?.id { return ("arrow.clockwise", "Neu antworten", { onRegenerate(last.question) }) }
+        return nil
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy) {

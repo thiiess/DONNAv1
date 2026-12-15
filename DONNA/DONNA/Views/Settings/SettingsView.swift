@@ -53,6 +53,7 @@ struct SettingsView: View {
         )
     }
 
+    @AppStorage(NightDimming.key) private var dimsAtNight = true
     private static let keychainKey = "donna_gemini_api_key"
 
     var body: some View {
@@ -284,10 +285,11 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 6)
+            Toggle(isOn: $dimsAtNight) { Label("Abends dunkler", systemImage: "moon") }
         } header: {
             DonnaSectionHeader("Erscheinungsbild")
         } footer: {
-            Text("Färbt Akzente und Flächen in ganz DONNA.")
+            Text("Färbt Akzente und Flächen in ganz DONNA. Ab 22 Uhr und in deiner Schlafzeit werden die Farben ruhiger.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

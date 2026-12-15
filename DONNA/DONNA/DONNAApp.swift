@@ -19,7 +19,8 @@ struct DONNAApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var lastRefresh = Date.distantPast
 
-    var sharedModelContainer: ModelContainer = {
+    /// Shared with Siri and Shortcuts, which run without a window.
+    static let container: ModelContainer = {
         let schema = Schema([
             DONNATask.self,
             CalendarEvent.self,
@@ -38,6 +39,7 @@ struct DONNAApp: App {
             fatalError("Could not create ModelContainer: \(error)")
         }
     }()
+    private var sharedModelContainer: ModelContainer { Self.container }
 
     init() {
         // Dates and 24-hour times in German, also where the system region is another one:
@@ -51,6 +53,7 @@ struct DONNAApp: App {
             ContentView()
                 .id(themeRaw)
                 .tint(DS.Colors.warmAccent)
+                .overlay { NightDimming() }
                 .preferredColorScheme(.dark)
                 // The interface is German, so dates and 24-hour times are too.
                 .environment(\.locale, Locale(identifier: "de_DE"))
