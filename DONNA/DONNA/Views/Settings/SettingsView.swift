@@ -237,7 +237,7 @@ struct SettingsView: View {
                 .font(.caption.weight(.semibold))
                 .textCase(nil)
         } footer: {
-            Text("Nur anonymisierter Gesprächstext geht an die Gemini API. Kein Klarname, kein Ort, keine Kalender-ID.")
+            Text("An Gemini gehen deine Nachrichten, DONNAs Vorschläge und eine anonyme Übersicht der nächsten 12 Stunden. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

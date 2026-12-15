@@ -114,11 +114,12 @@ enum WeeklyCheckIn {
             "\(stat.routine.title) \(stat.done) von \(stat.total)" + (changed.contains(stat.routine.id) ? " (zuletzt angepasst)" : "")
         }.joined(separator: ", ")
         let helped = recent.first { $0.kind == .helped }.map { " Beim letzten Mal hat dir geholfen: \($0.answer)." } ?? ""
+        let question = helped.isEmpty ? "Was hat dir geholfen?" : "Was hat dir diesmal geholfen?"
         let queue = stats.filter { $0.total >= 2 && Double($0.done) / Double($0.total) < 0.7 }
             .sorted { Double($0.done) / Double($0.total) < Double($1.done) / Double($1.total) }
             .prefix(maxRoutines).map(\.routine.id)
         let state = CheckInState(step: .helped, queue: Array(queue), savedAt: now)
-        return Reply(text: "Schauen wir kurz auf die letzten sieben Tage: \(list).\(helped) Was hat dir diesmal geholfen?",
+        return Reply(text: "Schauen wir kurz auf die letzten sieben Tage: \(list).\(helped) \(question)",
                      quickReplies: quickReplies(for: state, modelContext: modelContext, now: now), state: state)
     }
 

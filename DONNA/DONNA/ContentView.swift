@@ -48,7 +48,7 @@ struct ContentView: View {
                 .tabItem { Label("Mehr", systemImage: "slider.horizontal.3") }
         }
         .tint(DS.Colors.warmAccent)
-        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 72) }
+        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 128) }
         #else
         NavigationSplitView {
             ScrollView {
@@ -117,7 +117,7 @@ struct ContentView: View {
         // split view per tab discards that column state along with it.
         .id(selectedTab)
         .tint(DS.Colors.warmAccent)
-        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 64) }
+        .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 112) }
         #endif
     }
 }
