@@ -8,7 +8,7 @@ import WidgetKit
 enum WidgetBridge {
 
     static func refresh(modelContext: ModelContext, now: Date = Date()) {
-        guard !TestEnvironment.isRunningTests else { return }
+        guard !TestEnvironment.isIsolated else { return }
         let previous = SkySnapshot.load()
         let snapshot = makeSnapshot(modelContext: modelContext, previous: previous, now: now)
         #if DEBUG

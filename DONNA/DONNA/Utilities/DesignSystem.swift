@@ -66,8 +66,9 @@ enum DS {
         /// brand accent so older views (onboarding, routine status) match the rest of the app.
         static var accent: Color { warmAccent }
         static let textPrimary          = Color("TextPrimary")
-        static let textSecondary        = Color("TextSecondary")
-        static let textTertiary         = Color("TextTertiary")
+        // Light enough to read on every theme surface (contrast of at least 4.5 : 1).
+        static let textSecondary        = Color(hex: "#BDB6AF")
+        static let textTertiary         = Color(hex: "#938D87")
         static let destructive          = Color("Destructive")
         static let success              = Color("Success")
         static let separator            = Color("LineSeparator")
@@ -185,6 +186,25 @@ extension Color {
 // MARK: - View helpers
 
 extension View {
+    /// Page title in DONNA's serif. Own text instead of the system title, which stayed
+    /// dark on the dark bar on the iPhone.
+    func donnaTitle(_ title: String) -> some View {
+        self
+            .navigationTitle(title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(DS.Colors.appBackground, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.system(.title3, design: .serif).weight(.semibold))
+                        .foregroundStyle(DS.Colors.textPrimary)
+                }
+            }
+            #endif
+    }
+
     func dsCard() -> some View {
         self
             .background(DS.Colors.backgroundTertiary)

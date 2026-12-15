@@ -33,6 +33,18 @@ import SwiftData
 
     var recurrence: EventRecurrence? { recurrenceRaw.flatMap(EventRecurrence.init(rawValue:)) }
 
+    /// Whether the event shows up on `day`. Annual ones are stored once and return every year.
+    func occurs(on day: Date, calendar cal: Calendar = .current) -> Bool {
+        if cal.isDate(startTime, inSameDayAs: day) { return true }
+        guard isAnnual, day > startTime else { return false }
+        let a = cal.dateComponents([.month, .day], from: startTime)
+        let b = cal.dateComponents([.month, .day], from: day)
+        if a.month == 2, a.day == 29, b.month == 2, b.day == 28 {
+            return cal.range(of: .day, in: .month, for: day)?.count == 28
+        }
+        return a.month == b.month && a.day == b.day
+    }
+
     /// All-day entries carry no flag — they are persisted as 00:00–23:59.
     var spansWholeDay: Bool {
         CalendarEvent.spansWholeDay(start: startTime, end: endTime)

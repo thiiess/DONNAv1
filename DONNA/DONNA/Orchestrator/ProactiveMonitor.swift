@@ -260,7 +260,7 @@ final class ProactiveMonitor {
         let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
 
         let forgotten = occurrences.filter {
-            $0.status == .scheduled && $0.scheduledDate < now
+            $0.status == .scheduled && $0.scheduledDate < (NotificationPlanner.hasTime($0) ? now : Calendar.current.startOfDay(for: now))
         }
 
         // RoutineScheduler pre-generates one occurrence per calendar day, so a routine
@@ -352,7 +352,7 @@ final class ProactiveMonitor {
 
         let events = ((try? modelContext.fetch(
             FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)])
-        )) ?? []).filter { cal.isDate($0.startTime, inSameDayAs: referenceDate) }
+        )) ?? []).filter { $0.occurs(on: referenceDate) }
 
         let openRoutines = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { cal.isDate($0.scheduledDate, inSameDayAs: referenceDate) && $0.status == .scheduled }

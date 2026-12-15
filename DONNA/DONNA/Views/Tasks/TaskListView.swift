@@ -13,6 +13,19 @@ struct TaskListView: View {
         allTasks.filter { $0.status == .open }
     }
 
+    /// Done in the last 7 days: a place to look back and to undo a slip.
+    private var recentlyDone: [DONNATask] {
+        let from = Date().addingTimeInterval(-7 * 24 * 3600)
+        return Array(allTasks
+            .filter { $0.status == .completed && ($0.completedAt ?? .distantPast) > from }
+            .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+            .prefix(20))
+    }
+
+    private func reopen(_ task: DONNATask) {
+        withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(.reopenTask(id: task.id)) }
+    }
+
     /// V2-S6 Someday-Stapel: undated tasks wait in „Irgendwann" instead of competing
     /// with dated work. High priority stays up top even without a date.
     static func isSomeday(_ task: DONNATask) -> Bool {
@@ -35,13 +48,12 @@ struct TaskListView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if openTasks.isEmpty {
-                    ContentUnavailableView(
-                        "Keine offenen Aufgaben",
-                        systemImage: "checkmark.circle",
-                        description: Text("Alles erledigt – oder noch nichts geplant? Ich helfe dir.")
-                    )
-                    .background(DS.Colors.appBackground)
+                if openTasks.isEmpty && recentlyDone.isEmpty {
+                    VStack(spacing: DS.Spacing.vertical) {
+                        Text("Keine offenen Aufgaben").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
+                        ChoiceChip(label: "Aufgabe anlegen", isOn: true) { showingCreationSheet = true }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
                         ForEach(sections, id: \.title) { section in
@@ -106,18 +118,25 @@ struct TaskListView: View {
                                 .textCase(nil)
                             }
                         }
+                        if !recentlyDone.isEmpty {
+                            Section {
+                                ForEach(recentlyDone) { task in
+                                    Button { selectedTask = task } label: { TaskRow(task: task, onComplete: { reopen(task) }) }
+                                        .buttonStyle(.plain)
+                                        .donnaListRow()
+                                }
+                            } header: {
+                                DonnaSectionHeader("Zuletzt erledigt")
+                            }
+                        }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(DS.Colors.appBackground)
                 }
             }
-            .navigationTitle("Aufgaben")
+            .donnaTitle("Aufgaben")
             .background(DS.Colors.appBackground)
-            #if os(iOS)
-            .toolbarBackground(DS.Colors.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingCreationSheet = true } label: {
@@ -127,10 +146,10 @@ struct TaskListView: View {
                 }
             }
             .sheet(isPresented: $showingCreationSheet) {
-                TaskCreationSheet()
+                TaskEditorSheet()
             }
             .sheet(item: $selectedTask) { task in
-                TaskDetailView(task: task)
+                TaskEditorSheet(task: task)
             }
         }
     }
@@ -167,25 +186,19 @@ private struct TaskRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: onComplete) {
-                Circle()
-                    .stroke(DS.Colors.priority(task.priority), lineWidth: 2)
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, DS.Spacing.horizontal)
-            .padding(.trailing, 12)
+            CheckCircle(isDone: task.status == .completed, color: DS.Colors.priority(task.priority), label: task.title, action: onComplete)
+                .padding(.horizontal, 4)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title)
                     .font(DS.Typography.body)
-                    .foregroundStyle(DS.Colors.textPrimary)
+                    .foregroundStyle(task.status == .completed ? DS.Colors.textSecondary : DS.Colors.textPrimary)
 
                 if let due = task.dueDate {
                     HStack(spacing: 4) {
                         Image(systemName: "calendar")
                             .font(.caption2)
-                        Text(due, style: .date)
+                        Text(dueText(due))
                             .font(.caption.monospacedDigit())
                     }
                     .foregroundStyle(isOverdue(due) ? DS.Colors.destructive : DS.Colors.textSecondary)
@@ -199,8 +212,16 @@ private struct TaskRow: View {
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
     }
 
+    private func dueText(_ due: Date) -> String {
+        let cal = Calendar.current
+        let style = Date.FormatStyle(locale: Locale(identifier: "de_DE"))
+        let day = cal.isDateInToday(due) ? "Heute" : cal.isDateInTomorrow(due) ? "Morgen"
+            : due.formatted(style.weekday(.abbreviated).day().month(.abbreviated))
+        return task.dueTimeIncluded ? "\(day), \(due.formatted(style.hour().minute()))" : day
+    }
+
     private func isOverdue(_ date: Date) -> Bool {
-        date < .now && !Calendar.current.isDateInToday(date)
+        task.status == .open && date < .now && !Calendar.current.isDateInToday(date)
     }
 }
 

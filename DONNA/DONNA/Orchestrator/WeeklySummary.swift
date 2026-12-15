@@ -102,8 +102,9 @@ extension ProactiveMonitor {
         let sleepWindows = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? [])
             .filter { week.contains($0.date) }
 
+        let nextWeekDays = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: nextWeek.start) }
         let nextEvents = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? [])
-            .filter { nextWeek.contains($0.startTime) }
+            .filter { event in nextWeekDays.contains { event.occurs(on: $0) } }
         let nextTimed = nextEvents.filter { !$0.isAnnual && !$0.spansWholeDay }
 
         var parts: [String] = [Self.weeklySummaryOpening]
@@ -143,7 +144,7 @@ extension ProactiveMonitor {
             }
             parts.append(outlook + ".")
             if let first = annual.first {
-                parts.append("Außerdem: \(first.title) am \(Self.weekdayFormatter.string(from: first.startTime)).")
+                parts.append("Außerdem: \(first.title) am \(Self.weekdayFormatter.string(from: nextWeekDays.first { first.occurs(on: $0) } ?? first.startTime)).")
             }
         }
 

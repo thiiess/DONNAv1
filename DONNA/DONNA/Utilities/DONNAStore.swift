@@ -11,7 +11,7 @@ import SwiftData
 enum DONNAStore {
 
     static func configuration(schema: Schema) throws -> ModelConfiguration {
-        if TestEnvironment.isRunningTests {
+        if TestEnvironment.isIsolated {
             return ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         }
         #if os(macOS)

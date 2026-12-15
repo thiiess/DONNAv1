@@ -7,7 +7,7 @@ import Observation
 // Values are captured before execution so they can be restored on undo — including
 // re-inserting an object that the command deleted (same id, same values).
 
-struct TaskSnapshot {
+struct TaskSnapshot: Codable {
     let id: UUID
     let title: String
     let notes: String?
@@ -20,7 +20,7 @@ struct TaskSnapshot {
     let dataLayer: DataLayer
 }
 
-struct CalendarEventSnapshot {
+struct CalendarEventSnapshot: Codable {
     let id: UUID
     let title: String
     let startTime: Date
@@ -35,7 +35,7 @@ struct CalendarEventSnapshot {
     let prepTimeMinutes: Int?
 }
 
-struct RoutineSnapshot {
+struct RoutineSnapshot: Codable {
     let id: UUID
     let title: String
     let frequency: RoutineFrequency
@@ -47,9 +47,10 @@ struct RoutineSnapshot {
     let colorHex: String
     let maxSkipsBeforeWarning: Int
     let createdAt: Date
+    let weekdayMask: Int
 }
 
-struct OccurrenceSnapshot {
+struct OccurrenceSnapshot: Codable {
     let id: UUID
     let routineID: UUID?
     let scheduledDate: Date
@@ -59,7 +60,7 @@ struct OccurrenceSnapshot {
     let dataLayer: DataLayer
 }
 
-struct PreferenceSnapshot {
+struct PreferenceSnapshot: Codable {
     let id: UUID
     let key: String
     let value: String
@@ -70,7 +71,7 @@ struct PreferenceSnapshot {
     let createdAt: Date
 }
 
-struct ContextModeSnapshot {
+struct ContextModeSnapshot: Codable {
     let id: UUID
     let name: String
     let isActive: Bool
@@ -164,6 +165,50 @@ final class DONNAUndoManager {
         pendingSnapshot = nil
         actionLabel = nil
         revision += 1
+    }
+
+    /// Inserts or updates everything from a backup. With `replace`, whatever is not in the
+    /// file is removed first. The caller saves.
+    func importBackup(_ backup: DONNABackup, replace: Bool, context: ModelContext) throws {
+        if replace {
+            for item in fetch(DONNATask.self, context) { context.delete(item) }
+            for item in fetch(CalendarEvent.self, context) { context.delete(item) }
+            for item in fetch(Routine.self, context) { context.delete(item) }
+            for item in fetch(RoutineOccurrence.self, context) { context.delete(item) }
+            for item in fetch(SleepWindow.self, context) { context.delete(item) }
+            for item in fetch(Preference.self, context) { context.delete(item) }
+            for item in fetch(ContextMode.self, context) { context.delete(item) }
+            // Unique ids: the old rows must be gone before the same ids are inserted again.
+            try context.save()
+        }
+        for s in backup.tasks { restoreTask(s, context: context) }
+        for s in backup.events { restoreCalendarEvent(s, context: context) }
+        var routines: [UUID: Routine] = [:]
+        for s in backup.routines { routines[s.id] = restoreRoutine(s, context: context) }
+        // By dictionary: a few weeks of routines are hundreds of rows.
+        var occurrences = Dictionary(fetch(RoutineOccurrence.self, context).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for s in backup.occurrences {
+            guard let routine = s.routineID.flatMap({ routines[$0] }) else { continue }
+            let occ = occurrences[s.id] ?? {
+                let o = RoutineOccurrence(id: s.id, scheduledDate: s.scheduledDate)
+                context.insert(o)
+                occurrences[s.id] = o
+                return o
+            }()
+            occ.routine = routine
+            occ.scheduledDate = s.scheduledDate
+            occ.status = s.status
+            occ.completedAt = s.completedAt
+            occ.skippedReason = s.skippedReason
+            occ.dataLayer = s.dataLayer
+        }
+        let sleep = Set(fetch(SleepWindow.self, context).map(\.id))
+        for s in backup.sleep where !sleep.contains(s.id) {
+            context.insert(SleepWindow(id: s.id, date: s.date, bedtime: s.bedtime, wakeTime: s.wakeTime, isProtected: s.isProtected))
+        }
+        for s in backup.preferences { restorePreference(key: s.key, previous: s, context: context) }
+        if replace || fetch(ContextMode.self, context).isEmpty { restoreContextModes(backup.modes, context: context) }
+        clear()
     }
 
     // MARK: - Restore
@@ -270,6 +315,7 @@ final class DONNAUndoManager {
         routine.colorHex = s.colorHex
         routine.maxSkipsBeforeWarning = s.maxSkipsBeforeWarning
         routine.createdAt = s.createdAt
+        routine.weekdayMask = s.weekdayMask
         return routine
     }
 
@@ -362,7 +408,8 @@ extension Routine {
             id: id, title: title, frequency: frequency,
             preferredTimeOfDay: preferredTimeOfDay, durationMinutes: durationMinutes,
             priority: priority, isActive: isActive, category: category,
-            colorHex: colorHex, maxSkipsBeforeWarning: maxSkipsBeforeWarning, createdAt: createdAt
+            colorHex: colorHex, maxSkipsBeforeWarning: maxSkipsBeforeWarning, createdAt: createdAt,
+            weekdayMask: weekdayMask
         )
     }
 }

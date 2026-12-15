@@ -46,7 +46,7 @@ enum OverviewAnswers {
         guard let end = cal.date(byAdding: .day, value: 7, to: start) else { return "" }
 
         let events = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? [])
-            .filter { $0.startTime >= start && $0.startTime < end }
+            .filter { event in (0..<7).contains { cal.date(byAdding: .day, value: $0, to: start).map { event.occurs(on: $0) } ?? false } }
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { $0.routine != nil && $0.status == .scheduled && $0.scheduledDate >= now && $0.scheduledDate < end }
         let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
@@ -60,10 +60,10 @@ enum OverviewAnswers {
         }
 
         var lines: [String] = ["Deine nächsten sieben Tage:"]
-        let byDay = Dictionary(grouping: events) { cal.startOfDay(for: $0.startTime) }
         for offset in 0..<7 {
-            guard let day = cal.date(byAdding: .day, value: offset, to: start),
-                  let dayEvents = byDay[day], !dayEvents.isEmpty else { continue }
+            guard let day = cal.date(byAdding: .day, value: offset, to: start) else { continue }
+            let dayEvents = events.filter { $0.occurs(on: day) }
+            guard !dayEvents.isEmpty else { continue }
             let label = offset == 0 ? "Heute" : offset == 1 ? "Morgen" : dayFormatter.string(from: day)
             let items = dayEvents.map { event -> String in
                 event.isAnnual || event.spansWholeDay

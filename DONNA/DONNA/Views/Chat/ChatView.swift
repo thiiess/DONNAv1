@@ -16,12 +16,11 @@ struct ChatView: View {
             BriefingCardView()
 
             if let orchestrator {
-                ProposalFeedView(orchestrator: orchestrator)
-                    .frame(maxHeight: orchestrator.phase == .awaitingConsent
-                        ? (orchestrator.isEditingProposal ? 380 : 200)
-                        : 44)
-
-                Divider()
+                if orchestrator.phase == .awaitingConsent {
+                    ProposalFeedView(orchestrator: orchestrator)
+                        .frame(maxHeight: orchestrator.isEditingProposal ? 380 : 200)
+                    Divider()
+                }
 
                 ChatMessageList(onSend: handleSend)
 

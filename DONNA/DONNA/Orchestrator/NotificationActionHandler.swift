@@ -13,6 +13,8 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     static let doneAction = "routine_done"
     static let skipAction = "routine_skip"
     static let occurrenceKey = "occurrenceID"
+    static let taskCategory = "task_reminder"
+    static let taskKey = "taskID"
 
     @MainActor private var container: ModelContainer?
 
@@ -29,7 +31,12 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
                     UNNotificationAction(identifier: Self.skipAction, title: "Heute nicht"),
                 ],
                 intentIdentifiers: []
-            )
+            ),
+            UNNotificationCategory(
+                identifier: Self.taskCategory,
+                actions: [UNNotificationAction(identifier: Self.doneAction, title: "Erledigt")],
+                intentIdentifiers: []
+            ),
         ])
     }
 
@@ -46,6 +53,13 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         }
     }
 
+    @MainActor
+    static func completeTask(_ id: UUID, modelContext: ModelContext) {
+        let all = (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []
+        guard all.first(where: { $0.id == id })?.status == .open else { return }
+        _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: id))
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -58,11 +72,15 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         didReceive response: UNNotificationResponse
     ) async {
         let action = response.actionIdentifier
-        guard let raw = response.notification.request.content.userInfo[Self.occurrenceKey] as? String,
-              let id = UUID(uuidString: raw) else { return }
+        let identifier = response.notification.request.identifier
+        let info = response.notification.request.content.userInfo
+        let occurrence = (info[Self.occurrenceKey] as? String).flatMap { UUID(uuidString: $0) }
+        let task = (info[Self.taskKey] as? String).flatMap { UUID(uuidString: $0) }
         await MainActor.run {
+            if action == UNNotificationDefaultActionIdentifier { AppRouter.shared.open(notification: identifier) }
             guard let context = Self.shared.container?.mainContext else { return }
-            Self.apply(action: action, occurrenceID: id, modelContext: context)
+            if let occurrence { Self.apply(action: action, occurrenceID: occurrence, modelContext: context) }
+            if let task, action == Self.doneAction { Self.completeTask(task, modelContext: context) }
         }
     }
 }

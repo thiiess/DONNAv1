@@ -16,6 +16,8 @@ struct DONNAApp: App {
     @AppStorage("donna_onboarding_completed") private var onboardingCompleted = false
     /// Changing the theme rebuilds the view tree so every DS colour is read fresh.
     @AppStorage(DONNATheme.storageKey) private var themeRaw = DONNATheme.default.rawValue
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastRefresh = Date.distantPast
 
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
@@ -47,6 +49,8 @@ struct DONNAApp: App {
                 .id(themeRaw)
                 .tint(DS.Colors.warmAccent)
                 .preferredColorScheme(.dark)
+                // The interface is German, so dates and 24-hour times are too.
+                .environment(\.locale, Locale(identifier: "de_DE"))
                 #if os(macOS)
                 // Bound the root view so AppKit's window-sizes-to-content behavior
                 // cannot grow the window with chat content (maxHeight .infinity lets
@@ -67,9 +71,22 @@ struct DONNAApp: App {
                     WidgetBridge.refresh(modelContext: sharedModelContainer.mainContext)
                 }
                 .onAppear {
+                    #if DEBUG
+                    if TestEnvironment.isDemo {
+                        DemoData.fill(sharedModelContainer.mainContext)
+                        return
+                    }
+                    #endif
                     guard !TestEnvironment.isRunningTests else { return }
                     deleteTestMessagesOnce()
                     NotificationScheduler.shared.requestPermissionIfNeeded()
+                    runProactiveMonitor()
+                }
+                // The app stays in memory for days: without this, briefing, routines and
+                // reminders would only be brought up to date after a restart.
+                .onChange(of: scenePhase) { _, phase in
+                    guard phase == .active, !TestEnvironment.isIsolated,
+                          Date().timeIntervalSince(lastRefresh) > 10 * 60 else { return }
                     runProactiveMonitor()
                 }
         }
@@ -91,6 +108,8 @@ struct DONNAApp: App {
         .backgroundTask(.appRefresh(ProactiveMonitor.bgRefreshIdentifier)) {
             await MainActor.run {
                 let context = sharedModelContainer.mainContext
+                BackupStore.saveDaily(modelContext: context)
+                _ = CommandHandler(modelContext: context).execute(.extendRoutineOccurrences)
                 let monitor = ProactiveMonitor()
                 monitor.run(modelContext: context)
                 monitor.generateMorningBriefingIfDue(modelContext: context)
@@ -106,7 +125,10 @@ struct DONNAApp: App {
 
     @MainActor
     private func runProactiveMonitor() {
+        lastRefresh = Date()
         let context = sharedModelContainer.mainContext
+        // First of all, before anything touches the data.
+        BackupStore.saveDaily(modelContext: context)
         _ = CommandHandler(modelContext: context).execute(.purgeOrphanedOccurrences)
         _ = CommandHandler(modelContext: context).execute(.extendEventSeries)
         _ = CommandHandler(modelContext: context).execute(.extendRoutineOccurrences)

@@ -1,54 +1,36 @@
 import SwiftUI
 import SwiftData
 
-private enum AppTab: String, CaseIterable {
-    case calendar, tasks, routines, donna, settings
-
-    var title: String {
-        switch self {
-        case .calendar: return "Kalender"
-        case .tasks:    return "Aufgaben"
-        case .routines: return "Routinen"
-        case .donna:    return "DONNA"
-        case .settings: return "Einstellungen"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .calendar: return "calendar"
-        case .tasks:    return "checkmark.circle"
-        case .routines: return "arrow.clockwise"
-        case .donna:    return "bubble.left.and.bubble.right"
-        case .settings: return "gear"
-        }
-    }
-}
-
 struct ContentView: View {
-    #if os(macOS)
-    // SceneStorage survives the view-tree rebuild a theme change triggers (DONNAApp .id).
-    @SceneStorage("donna_selected_tab") private var selectedTab: AppTab = .calendar
-    #endif
+    @State private var router = AppRouter.shared
 
     var body: some View {
         #if os(iOS)
-        TabView {
-            // DONNA first on the phone: the chat is the front door, the lists are the filing cabinet.
-            ChatView()
-                .tabItem { Label("DONNA", systemImage: "bubble.left.and.bubble.right") }
-                .modifier(UnreadTabBadge())
+        // DONNA sits in the middle: she connects the lists instead of being one of them.
+        TabView(selection: $router.tab) {
             CalendarView()
                 .tabItem { Label("Kalender", systemImage: "calendar") }
+                .tag(AppTab.calendar)
             TaskListView()
                 .tabItem { Label("Aufgaben", systemImage: "checkmark.circle") }
+                .tag(AppTab.tasks)
+            ChatView()
+                .tabItem { Label("DONNA", systemImage: "bubble.left.and.bubble.right.fill") }
+                .modifier(UnreadTabBadge())
+                .tag(AppTab.donna)
             RoutineListView()
                 .tabItem { Label("Routinen", systemImage: "arrow.clockwise") }
+                .tag(AppTab.routines)
             SettingsView()
                 .tabItem { Label("Mehr", systemImage: "slider.horizontal.3") }
+                .tag(AppTab.settings)
         }
+        .toolbarBackground(DS.Colors.backgroundSecondary, for: .tabBar)
         .tint(DS.Colors.warmAccent)
         .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 128) }
+        #if DEBUG
+        .modifier(DemoSheet())
+        #endif
         #else
         NavigationSplitView {
             ScrollView {
@@ -68,7 +50,7 @@ struct ContentView: View {
 
                     ForEach(AppTab.allCases, id: \.self) { tab in
                         Button {
-                            selectedTab = tab
+                            router.tab = tab
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: tab.icon)
@@ -80,14 +62,14 @@ struct ContentView: View {
                                 }
                             }
                             .foregroundStyle(
-                                selectedTab == tab ? DS.Colors.warmAccent : DS.Colors.textSecondary
+                                router.tab == tab ? DS.Colors.warmAccent : DS.Colors.textSecondary
                             )
-                            .font(.body.weight(selectedTab == tab ? .medium : .regular))
+                            .font(.body.weight(router.tab == tab ? .medium : .regular))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                selectedTab == tab
+                                router.tab == tab
                                     ? DS.Colors.warmAccent.opacity(0.15)
                                     : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 8)
@@ -103,7 +85,7 @@ struct ContentView: View {
             .background(DS.Colors.backgroundSecondary)
             .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 280)
         } detail: {
-            switch selectedTab {
+            switch router.tab {
             case .calendar: CalendarView()
             case .tasks:    TaskListView()
             case .routines: RoutineListView()
@@ -115,7 +97,7 @@ struct ContentView: View {
         // retained by the split view's own column state, so swapping the detail content
         // — even with a fresh .id — leaves the pushed view on screen. Re-creating the
         // split view per tab discards that column state along with it.
-        .id(selectedTab)
+        .id(router.tab)
         .tint(DS.Colors.warmAccent)
         .overlay(alignment: .bottom) { UndoToastView().padding(.bottom, 112) }
         #endif

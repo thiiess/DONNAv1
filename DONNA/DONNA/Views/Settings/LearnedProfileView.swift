@@ -29,7 +29,9 @@ struct LearnedProfileView: View {
             preferencesSection
             resetSection
         }
-        .navigationTitle("Was DONNA weiß")
+        .scrollContentBackground(.hidden)
+        .background(DS.Colors.appBackground)
+        .donnaTitle("Was DONNA weiß")
         .confirmationDialog(
             "Beobachtete Präferenzen löschen?",
             isPresented: $showResetConfirmation,

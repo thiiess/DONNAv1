@@ -6,9 +6,20 @@ struct DayView: View {
 
     @Query private var allEvents: [CalendarEvent]
     @Query private var allOccurrences: [RoutineOccurrence]
+    @Query(filter: #Predicate<DONNATask> { $0.dueDate != nil }) private var datedTasks: [DONNATask]
+    @Environment(\.modelContext) private var modelContext
     @State private var selectedEvent: CalendarEvent? = nil
+    @State private var selectedTask: DONNATask?
+    @State private var selectedOccurrence: RoutineOccurrence?
+    @State private var editedRoutine: Routine?
 
-    private let startHour = 6
+    /// Starts at 6:00, or earlier if something happens earlier that day.
+    private var startHour: Int {
+        let cal = Calendar.current
+        let hours = timedEvents.map { cal.component(.hour, from: $0.startTime) }
+            + timedOccurrences.map { cal.component(.hour, from: $0.scheduledDate) }
+        return min(6, hours.min() ?? 6)
+    }
     private let endHour = 23
     private let hourHeight: CGFloat = 64
     private let timeLabelWidth: CGFloat = 44
@@ -19,7 +30,7 @@ struct DayView: View {
 
     private var dayEvents: [CalendarEvent] {
         allEvents
-            .filter { Calendar.current.isDate($0.startTime, inSameDayAs: date) }
+            .filter { $0.occurs(on: date) }
             .sorted { $0.startTime < $1.startTime }
     }
 
@@ -42,6 +53,16 @@ struct DayView: View {
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
 
+    /// Routines without a time of day are listed above the grid, not drawn at midnight.
+    private var timedOccurrences: [RoutineOccurrence] { dayOccurrences.filter(NotificationPlanner.hasTime) }
+    private var untimedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { !NotificationPlanner.hasTime($0) } }
+
+    private var dueTasks: [DONNATask] {
+        datedTasks
+            .filter { $0.status != .cancelled && Calendar.current.isDate($0.dueDate ?? .distantPast, inSameDayAs: date) }
+            .sorted { ($0.dueDate ?? date, $0.title) < ($1.dueDate ?? date, $1.title) }
+    }
+
     private enum TimelineID: Hashable {
         case event(UUID)
         case occurrence(UUID)
@@ -52,7 +73,7 @@ struct DayView: View {
         var items = timedEvents.map {
             DayTimelineLayout.Input(id: TimelineID.event($0.id), start: $0.startTime, end: $0.endTime)
         }
-        items += dayOccurrences.map {
+        items += timedOccurrences.map {
             DayTimelineLayout.Input(
                 id: TimelineID.occurrence($0.id),
                 start: $0.scheduledDate,
@@ -64,15 +85,20 @@ struct DayView: View {
 
     private let laneGap: CGFloat = 2
 
-    private var isEmptyToday: Bool {
-        Calendar.current.isDateInToday(date) && dayEvents.isEmpty && dayOccurrences.isEmpty
+    /// The hour to show first: now on today, otherwise shortly before the first entry.
+    private var focusHour: Int {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return max(startHour, cal.component(.hour, from: .now) - 1) }
+        let first = (timedEvents.map(\.startTime) + timedOccurrences.map(\.scheduledDate)).min()
+        return max(startHour, (first.map { cal.component(.hour, from: $0) } ?? 8) - 1)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !allDayEvents.isEmpty {
+            if !allDayEvents.isEmpty || !untimedOccurrences.isEmpty || !dueTasks.isEmpty {
                 allDayBanner
             }
+            ScrollViewReader { proxy in
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
                     timeLabels
@@ -80,18 +106,12 @@ struct DayView: View {
 
                     ZStack(alignment: .topLeading) {
                         gridLines
-                        if isEmptyToday {
-                            Text("Kein Termin heute. Schreib mir, was du planst.")
-                                .font(DS.Typography.caption)
-                                .foregroundStyle(DS.Colors.textTertiary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, hourHeight * 3 + 20)
-                        }
                         GeometryReader { geo in
                             let currentSlots = slots
                             ZStack(alignment: .topLeading) {
                                 eventOverlays(width: geo.size.width, slots: currentSlots)
                                 occurrenceOverlays(width: geo.size.width, slots: currentSlots)
+                                nowLine
                             }
                         }
                     }
@@ -102,14 +122,64 @@ struct DayView: View {
                 .padding(.horizontal, DS.Spacing.horizontal)
             }
             .scrollIndicators(.hidden)
+            .onAppear { proxy.scrollTo(focusHour, anchor: .top) }
+            .onChange(of: date) { _, _ in proxy.scrollTo(focusHour, anchor: .top) }
+            }
         }
         .background(DS.Colors.backgroundPrimary)
-        .sheet(item: $selectedEvent) { event in
-            NavigationStack { EventDetailView(event: event) }
+        .sheet(item: $selectedEvent) { event in EventDetailView(event: event) }
+        .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
+        .sheet(item: $editedRoutine) { routine in RoutineEditorSheet(routine: routine) }
+        .confirmationDialog(selectedOccurrence?.routine?.title ?? "Routine",
+                            isPresented: Binding(get: { selectedOccurrence != nil }, set: { if !$0 { selectedOccurrence = nil } }),
+                            titleVisibility: .visible, presenting: selectedOccurrence) { occ in
+            if occ.status == .scheduled {
+                Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }
+                Button("Auslassen") { run(.skipOccurrence(id: occ.id, reason: nil)) }
+            } else {
+                Button("Wieder öffnen") { run(.reopenOccurrence(id: occ.id)) }
+            }
+            Button("Routine bearbeiten") { editedRoutine = occ.routine }
         }
     }
 
+    private func run(_ command: DONNACommand) {
+        withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(command) }
+    }
+
     // MARK: - Sub-views
+
+    /// A thin line at the current time, today only.
+    @ViewBuilder
+    private var nowLine: some View {
+        if Calendar.current.isDateInToday(date) {
+            TimelineView(.everyMinute) { context in
+                Rectangle()
+                    .fill(DS.Colors.warmAccent)
+                    .frame(height: 1.5)
+                    .overlay(alignment: .leading) { Circle().fill(DS.Colors.warmAccent).frame(width: 7, height: 7) }
+                    .offset(y: yOffset(for: context.date))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func settledRow(_ title: String, isDone: Bool, toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+        HStack(spacing: 0) {
+            CheckCircle(isDone: isDone, label: title, action: toggle)
+                .scaleEffect(0.8)
+                .frame(width: 36, height: 32)
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+        }
+        .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.chip))
+    }
 
     private var allDayBanner: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -142,6 +212,16 @@ struct DayView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { selectedEvent = event }
                 }
+                ForEach(dueTasks) { task in
+                    settledRow(task.title, isDone: task.status == .completed,
+                               toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) },
+                               open: { selectedTask = task })
+                }
+                ForEach(untimedOccurrences) { occ in
+                    settledRow(occ.routine?.title ?? "Routine", isDone: occ.status == .completed,
+                               toggle: { run(occ.status == .completed ? .reopenOccurrence(id: occ.id) : .completeOccurrence(id: occ.id)) },
+                               open: { selectedOccurrence = occ })
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -166,10 +246,13 @@ struct DayView: View {
                 Text(String(format: "%02d:00", hour))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(DS.Colors.textTertiary)
+                    .padding(.top, 2)
+                    // Padding inside the fixed height: outside it added 2 pt per hour and
+                    // pushed the labels away from the grid (half an hour by the evening).
                     .frame(height: hourHeight, alignment: .top)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.top, 2)
                     .padding(.trailing, 6)
+                    .id(hour)
             }
         }
     }
@@ -253,7 +336,7 @@ struct DayView: View {
 
     @ViewBuilder
     private func occurrenceOverlays(width: CGFloat, slots: [TimelineID: DayTimelineLayout.Slot]) -> some View {
-        ForEach(dayOccurrences) { occ in
+        ForEach(timedOccurrences) { occ in
             let yOff = yOffset(for: occ.scheduledDate)
             let h = max(24, occurrenceHeight(occ))
             let lane = laneFrame(slots[.occurrence(occ.id)], width: width)
@@ -275,7 +358,9 @@ struct DayView: View {
                     .padding(.vertical, 4)
                 }
                 .frame(width: lane.width, height: h)
+                .contentShape(Rectangle())
                 .offset(x: lane.x, y: yOff)
+                .onTapGesture { selectedOccurrence = occ }
                 .animation(DS.animation, value: occ.status)
         }
     }

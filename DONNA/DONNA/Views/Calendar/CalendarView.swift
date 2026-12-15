@@ -40,8 +40,16 @@ struct CalendarView: View {
                 case .day:
                     DayView(date: selectedDate)
                         .background(DS.Colors.appBackground)
+                        #if os(iOS)
+                        .simultaneousGesture(daySwipe)
+                        #endif
                 case .week:
-                    WeekView(weekStart: weekStart)
+                    WeekView(weekStart: weekStart) { day in
+                        withAnimation(DS.animation) {
+                            selectedDate = day
+                            calendarMode = .day
+                        }
+                    }
                         .background(DS.Colors.appBackground)
                 case .month:
                     MonthView(month: selectedDate) { day in
@@ -55,12 +63,7 @@ struct CalendarView: View {
                 }
             }
             .background(DS.Colors.appBackground)
-            .navigationTitle("Kalender")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(DS.Colors.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
+            .donnaTitle("Kalender")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showingCreationSheet = true } label: {
@@ -68,7 +71,7 @@ struct CalendarView: View {
                             .foregroundStyle(DS.Colors.warmAccent)
                     }
                 }
-                ToolbarItem(placement: .secondaryAction) {
+                ToolbarItem(placement: Self.todayPlacement) {
                     Button("Heute") {
                         withAnimation(DS.animation) { selectedDate = .now }
                     }
@@ -80,6 +83,21 @@ struct CalendarView: View {
             }
         }
     }
+
+    #if os(iOS)
+    private static let todayPlacement = ToolbarItemPlacement.topBarLeading
+
+    /// Mostly horizontal and long enough, so scrolling the day never changes it.
+    private var daySwipe: some Gesture {
+        DragGesture(minimumDistance: 40).onEnded { value in
+            guard abs(value.translation.width) > 80,
+                  abs(value.translation.width) > 2 * abs(value.translation.height) else { return }
+            withAnimation(DS.animation) { selectedDate = shift(by: value.translation.width < 0 ? 1 : -1) }
+        }
+    }
+    #else
+    private static let todayPlacement = ToolbarItemPlacement.secondaryAction
+    #endif
 
     // MARK: - Navigation Header
 
@@ -168,6 +186,7 @@ struct CalendarView: View {
 
 private struct WeekView: View {
     let weekStart: Date
+    var onSelectDay: (Date) -> Void = { _ in }
 
     @Query private var allEvents: [CalendarEvent]
     @Query private var allOccurrences: [RoutineOccurrence]
@@ -184,7 +203,8 @@ private struct WeekView: View {
                     WeekDayRow(day: day,
                                events: eventsOn(day),
                                occurrences: occurrencesOn(day),
-                               onEventTap: { selectedEvent = $0 })
+                               onEventTap: { selectedEvent = $0 },
+                               onDayTap: { onSelectDay(day) })
                     Rectangle()
                         .fill(DS.Colors.separator)
                         .frame(height: 1)
@@ -193,19 +213,19 @@ private struct WeekView: View {
         }
         .scrollIndicators(.hidden)
         .sheet(item: $selectedEvent) { event in
-            NavigationStack { EventDetailView(event: event) }
+            EventDetailView(event: event)
         }
     }
 
     private func eventsOn(_ day: Date) -> [CalendarEvent] {
         allEvents
-            .filter { Calendar.current.isDate($0.startTime, inSameDayAs: day) }
+            .filter { $0.occurs(on: day) }
             .sorted { $0.startTime < $1.startTime }
     }
 
     private func occurrencesOn(_ day: Date) -> [RoutineOccurrence] {
         allOccurrences
-            .filter { Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
+            .filter { $0.routine != nil && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
 }
@@ -215,6 +235,7 @@ private struct WeekDayRow: View {
     let events: [CalendarEvent]
     let occurrences: [RoutineOccurrence]
     let onEventTap: (CalendarEvent) -> Void
+    let onDayTap: () -> Void
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
@@ -223,20 +244,23 @@ private struct WeekDayRow: View {
             Text(day, format: .dateTime.weekday(.wide).day().month(.abbreviated))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(isToday ? DS.Colors.warmAccent : DS.Colors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onDayTap)
 
-            if events.isEmpty && occurrences.isEmpty {
-                Text("No events")
-                    .font(.caption)
-                    .foregroundStyle(DS.Colors.textTertiary)
-            } else {
+            if !events.isEmpty || !occurrences.isEmpty {
                 ForEach(events) { event in
                     HStack(spacing: 6) {
                         Circle().fill(DS.Colors.warmAccent).frame(width: 6, height: 6)
                         Text(event.title).font(.caption).foregroundStyle(DS.Colors.textPrimary)
                         Spacer()
-                        Text(event.startTime, format: .dateTime.hour().minute())
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(DS.Colors.textSecondary)
+                        if event.isAnnual || event.spansWholeDay {
+                            Text("ganztägig").font(.caption2).foregroundStyle(DS.Colors.textTertiary)
+                        } else {
+                            Text(event.startTime, format: .dateTime.hour().minute())
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(DS.Colors.textSecondary)
+                        }
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { onEventTap(event) }
@@ -249,6 +273,12 @@ private struct WeekDayRow: View {
                         Text(occ.routine?.title ?? "Routine")
                             .font(.caption)
                             .foregroundStyle(DS.Colors.textPrimary)
+                        Spacer()
+                        if NotificationPlanner.hasTime(occ) {
+                            Text(occ.scheduledDate, format: .dateTime.hour().minute())
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(DS.Colors.textTertiary)
+                        }
                     }
                 }
             }
@@ -329,7 +359,7 @@ private struct MonthView: View {
 
     private func hasActivity(on day: Date) -> Bool {
         let cal = Calendar.current
-        return allEvents.contains { cal.isDate($0.startTime, inSameDayAs: day) }
+        return allEvents.contains { $0.occurs(on: day) }
             || allOccurrences.contains { cal.isDate($0.scheduledDate, inSameDayAs: day) }
     }
 }

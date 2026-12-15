@@ -98,7 +98,7 @@ final class ConflictDetector {
         // The sleep window is a daily rhythm: the most recently set protected window
         // applies to every night (it used to be compared with its absolute dates, so it
         // only ever protected the one night it was created on).
-        if let window = sleepWindows.filter({ $0.isProtected }).max(by: { $0.date < $1.date }),
+        if let window = sleepWindows.max(by: { $0.date < $1.date }), window.isProtected,
            intersectsDailySleepWindow(start: start, end: end, window: window) {
             found.append(.sleepWindowBlocked(window))
         }

@@ -2,249 +2,194 @@ import SwiftUI
 import SwiftData
 
 struct RoutineListView: View {
-    @Query private var allOccurrences: [RoutineOccurrence]
+    @Query private var occurrences: [RoutineOccurrence]
+    @Query(sort: \Routine.title) private var routines: [Routine]
     @Environment(\.modelContext) private var modelContext
-    @State private var showingCreationSheet = false
+    @State private var isCreating = false
 
-    private var todayOccurrences: [RoutineOccurrence] {
-        allOccurrences
-            .filter { Calendar.current.isDate($0.scheduledDate, inSameDayAs: .now) }
+    private var today: [RoutineOccurrence] {
+        occurrences
+            .filter { $0.routine != nil && Calendar.current.isDateInToday($0.scheduledDate) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
-
-    private var scheduled:  [RoutineOccurrence] { todayOccurrences.filter { $0.status == .scheduled } }
-    private var completed:  [RoutineOccurrence] { todayOccurrences.filter { $0.status == .completed } }
-    private var skipped:    [RoutineOccurrence] { todayOccurrences.filter { $0.status == .skipped || $0.status == .rescheduled } }
 
     var body: some View {
         NavigationStack {
             Group {
-                if todayOccurrences.isEmpty {
-                    VStack {
-                        Spacer()
-                        VStack(spacing: DS.Spacing.vertical) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.largeTitle)
-                                .foregroundStyle(DS.Colors.warmAccent)
-                            Text("Keine Routinen heute")
-                                .font(DS.Typography.subheading)
-                                .foregroundStyle(DS.Colors.textPrimary)
-                            Text("Routinen helfen langfristig. Soll ich dir ein paar vorschlagen? Frag mich im DONNA-Tab.")
-                                .font(DS.Typography.caption)
-                                .foregroundStyle(DS.Colors.textSecondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(DS.Spacing.section)
-                        .background(DS.Colors.appBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DS.Radius.card)
-                                .stroke(DS.Colors.separator, lineWidth: 1)
-                        )
-                        .padding(.horizontal, DS.Spacing.horizontal)
-                        Spacer()
-                    }
-                    .background(DS.Colors.appBackground)
+                if routines.isEmpty {
+                    emptyState
                 } else {
                     List {
-                        if !scheduled.isEmpty {
-                            Section {
-                                ForEach(scheduled) { occ in occurrenceRow(occ) }
-                            } header: {
-                                sectionHeader("Scheduled")
+                        daySection("Heute", today.filter { $0.status == .scheduled })
+                        daySection("Erledigt", today.filter { $0.status == .completed })
+                        daySection("Heute ausgelassen", today.filter { $0.status == .skipped || $0.status == .rescheduled })
+                        // Every routine stays reachable, whether or not it is due today.
+                        Section {
+                            ForEach(routines) { routine in
+                                // Invisible link behind the card: the system arrow would sit outside of it.
+                                RoutineRow(routine: routine)
+                                    .background { NavigationLink("") { RoutineDetailView(routine: routine) }.opacity(0) }
+                                    .donnaListRow()
                             }
-                        }
-                        if !completed.isEmpty {
-                            Section {
-                                ForEach(completed) { occ in occurrenceRow(occ) }
-                            } header: {
-                                sectionHeader("Completed")
-                            }
-                        }
-                        if !skipped.isEmpty {
-                            Section {
-                                ForEach(skipped) { occ in occurrenceRow(occ) }
-                            } header: {
-                                sectionHeader("Skipped")
-                            }
+                        } header: {
+                            DonnaSectionHeader("Alle Routinen")
                         }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
-                    .background(DS.Colors.appBackground)
                 }
             }
-            .navigationTitle("Routinen")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(DS.Colors.appBackground)
-            #if os(iOS)
-            .toolbarBackground(DS.Colors.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
+            .donnaTitle("Routinen")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showingCreationSheet = true } label: {
-                        Image(systemName: "plus")
-                            .foregroundStyle(DS.Colors.accent)
-                    }
+                    Button { isCreating = true } label: { Label("Neue Routine", systemImage: "plus") }
+                        .tint(DS.Colors.warmAccent)
                 }
             }
-            .sheet(isPresented: $showingCreationSheet) {
-                RoutineCreationSheet()
-            }
+            .sheet(isPresented: $isCreating) { RoutineEditorSheet() }
         }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: DS.Spacing.vertical) {
+            Image(systemName: "arrow.clockwise").font(.largeTitle).foregroundStyle(DS.Colors.warmAccent)
+            Text("Noch keine Routinen").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
+            Text("Eine Routine ist etwas, das regelmäßig wiederkommt, zum Beispiel Sport oder Lernen.")
+                .font(DS.Typography.caption)
+                .foregroundStyle(DS.Colors.textSecondary)
+                .multilineTextAlignment(.center)
+            ChoiceChip(label: "Routine anlegen", isOn: true) { isCreating = true }
+        }
+        .padding(DS.Spacing.section)
     }
 
     @ViewBuilder
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(DS.Colors.textTertiary)
-            .textCase(nil)
-    }
-
-    @ViewBuilder
-    private func occurrenceRow(_ occ: RoutineOccurrence) -> some View {
-        if let routine = occ.routine {
-            NavigationLink {
-                RoutineDetailView(routine: routine)
-            } label: {
-                OccurrenceRowContent(occurrence: occ, streak: streak(for: routine))
-            }
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 4, leading: DS.Spacing.horizontal, bottom: 4, trailing: DS.Spacing.horizontal))
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                // Recovery-day routines are "optional": skipped, but still completable.
-                if occ.status == .scheduled || occ.skippedReason == CommandHandler.recoverySkipReason {
-                    Button {
-                        withAnimation(DS.animation) {
-                            _ = CommandHandler(modelContext: modelContext)
-                                .execute(.completeOccurrence(id: occ.id))
-                        }
-                    } label: {
-                        Label("Erledigt", systemImage: "checkmark")
-                    }
-                    .tint(DS.Colors.success)
+    private func daySection(_ title: String, _ items: [RoutineOccurrence]) -> some View {
+        if !items.isEmpty {
+            Section {
+                ForEach(items) { occ in
+                    OccurrenceRow(occurrence: occ).donnaListRow()
                 }
+            } header: {
+                DonnaSectionHeader(title)
             }
-            .swipeActions(edge: .trailing) {
-                if occ.status == .scheduled {
-                    Button {
-                        withAnimation(DS.animation) {
-                            _ = CommandHandler(modelContext: modelContext)
-                                .execute(.skipOccurrence(id: occ.id, reason: nil))
-                        }
-                    } label: {
-                        Label("Überspringen", systemImage: "xmark")
-                    }
-                    .tint(DS.Colors.textTertiary)
-                }
-            }
-        } else {
-            OccurrenceRowContent(occurrence: occ, streak: 0)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
         }
-    }
-
-    private func streak(for routine: Routine) -> Int {
-        let cal = Calendar.current
-        let completedDays = Set(
-            routine.occurrences
-                .filter { $0.status == .completed }
-                .map { cal.startOfDay(for: $0.scheduledDate) }
-        )
-        var count = 0
-        var day = cal.startOfDay(for: .now)
-        if !completedDays.contains(day) {
-            day = cal.date(byAdding: .day, value: -1, to: day) ?? day
-        }
-        while completedDays.contains(day) {
-            count += 1
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
-        }
-        return count
     }
 }
 
-// MARK: - Row Content
+// MARK: - Rows
 
-private struct OccurrenceRowContent: View {
-    let occurrence: RoutineOccurrence
-    let streak: Int
+struct DonnaSectionHeader: View {
+    let title: String
+    init(_ title: String) { self.title = title }
 
-    private var categoryColor: Color {
-        guard let cat = occurrence.routine?.category else { return DS.Colors.textSecondary }
-        return DS.Colors.category(cat)
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DS.Colors.warmAccent)
+            .textCase(nil)
     }
+}
+
+extension View {
+    func donnaListRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: DS.Spacing.horizontal, bottom: 4, trailing: DS.Spacing.horizontal))
+    }
+}
+
+/// Today's entry: tap the circle to settle it, tap again to undo that.
+struct OccurrenceRow: View {
+    let occurrence: RoutineOccurrence
+    @Environment(\.modelContext) private var modelContext
+
+    private var isSettled: Bool { occurrence.status != .scheduled }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            CheckCircle(isDone: occurrence.status == .completed, label: occurrence.routine?.title ?? "Routine") {
+                run(occurrence.status == .completed ? .reopenOccurrence(id: occurrence.id) : .completeOccurrence(id: occurrence.id))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(occurrence.routine?.title ?? "Routine")
+                    .foregroundStyle(isSettled ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                HStack(spacing: 8) {
+                    if NotificationPlanner.hasTime(occurrence) {
+                        Text(occurrence.scheduledDate, format: .dateTime.hour().minute())
+                    }
+                    if let minutes = occurrence.routine?.durationMinutes { Text("\(minutes) Min") }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(DS.Colors.textTertiary)
+            }
+            Spacer()
+            Menu {
+                if isSettled {
+                    Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
+                } else {
+                    Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
+                    Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
+                    Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
+                        .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later))
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(DS.Colors.textTertiary)
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Mehr Aktionen")
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
+        #if os(iOS)
+        .swipeActions(edge: .trailing) {
+            if !isSettled {
+                Button("Auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
+            }
+        }
+        #endif
+    }
+
+    private var later: Date { max(occurrence.scheduledDate, .now).addingTimeInterval(3600) }
+
+    private func run(_ command: DONNACommand) {
+        withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(command) }
+    }
+}
+
+private struct RoutineRow: View {
+    let routine: Routine
 
     var body: some View {
         HStack(spacing: 12) {
-            // Category color dot
-            Circle()
-                .fill(categoryColor)
-                .frame(width: 8, height: 8)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(occurrence.routine?.title ?? "Routine")
-                    .font(DS.Typography.body)
-                    .foregroundStyle(statusTextColor)
-
+            Image(systemName: routine.category.icon)
+                .foregroundStyle(routine.isActive ? DS.Colors.category(routine.category) : DS.Colors.textTertiary)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(routine.title).foregroundStyle(routine.isActive ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                 HStack(spacing: 8) {
-                    if let time = occurrence.routine?.preferredTimeOfDay {
+                    Text(routine.isActive ? routine.frequencyLabel : "Pausiert")
+                    if routine.isActive, let time = routine.preferredTimeOfDay {
                         Text(time, format: .dateTime.hour().minute())
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(DS.Colors.textSecondary)
                     }
-                    if let dur = occurrence.routine?.durationMinutes {
-                        Text("\(dur) min")
-                            .font(DS.Typography.caption)
-                            .foregroundStyle(DS.Colors.textTertiary)
-                    }
-                    // No streak count here on purpose — Fundament: streaks create guilt.
                 }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(DS.Colors.textTertiary)
             }
-
             Spacer()
-
-            Image(systemName: statusIcon)
-                .foregroundStyle(statusIconColor)
-                .font(.body)
-                .animation(DS.animation, value: occurrence.status)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(DS.Colors.textTertiary)
         }
         .padding(.horizontal, DS.Spacing.horizontal)
         .padding(.vertical, DS.Spacing.vertical)
-        .background(DS.Colors.backgroundSecondary)
-        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
+        .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
     }
-
-    private var statusIcon: String {
-        switch occurrence.status {
-        case .completed:   return "checkmark.circle.fill"
-        case .skipped:     return "xmark.circle"
-        case .rescheduled: return "clock.arrow.circlepath"
-        case .scheduled:   return "circle"
-        }
-    }
-
-    private var statusIconColor: Color {
-        switch occurrence.status {
-        case .completed:   return DS.Colors.success
-        case .skipped:     return DS.Colors.textTertiary
-        case .rescheduled: return DS.Colors.accent
-        case .scheduled:   return DS.Colors.textTertiary
-        }
-    }
-
-    private var statusTextColor: Color {
-        occurrence.status == .completed ? DS.Colors.textSecondary : DS.Colors.textPrimary
-    }
-}
-
-#Preview {
-    let schema = Schema([Routine.self, RoutineOccurrence.self])
-    let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: schema, configurations: [config])
-    return RoutineListView().modelContainer(container)
 }

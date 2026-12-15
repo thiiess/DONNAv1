@@ -38,6 +38,8 @@ struct RoutineDefinition {
     var category: RoutineCategory
     var colorHex: String
     var maxSkipsBeforeWarning: Int
+    /// Calendar weekdays (1 = Sunday), only for `.custom`.
+    var weekdays: [Int]
 
     init(
         title: String,
@@ -47,7 +49,8 @@ struct RoutineDefinition {
         priority: Priority = .none,
         category: RoutineCategory = .custom,
         colorHex: String = "#FFFFFF",
-        maxSkipsBeforeWarning: Int = 2
+        maxSkipsBeforeWarning: Int = 2,
+        weekdays: [Int] = []
     ) {
         self.title = title
         self.frequency = frequency
@@ -57,6 +60,7 @@ struct RoutineDefinition {
         self.category = category
         self.colorHex = colorHex
         self.maxSkipsBeforeWarning = maxSkipsBeforeWarning
+        self.weekdays = weekdays
     }
 }
 
@@ -64,9 +68,11 @@ struct RoutineDefinition {
 
 enum DONNACommand {
     // Tasks
-    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil)
+    /// `dueTimeIncluded` = `dueDate` carries a real time of day, so there is a reminder for it.
+    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil, dueTimeIncluded: Bool = false)
     case updateTask(id: UUID, changes: TaskChanges)
     case completeTask(id: UUID)
+    case reopenTask(id: UUID)
     case deleteTask(id: UUID)
 
     // Calendar
@@ -85,9 +91,13 @@ enum DONNACommand {
 
     // Routines
     case createRoutine(definition: RoutineDefinition)
-    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil)
+    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil)
+    /// Pausing keeps the history and drops the planned days; resuming plans them again.
+    case setRoutineActive(id: UUID, active: Bool)
     case deleteRoutine(id: UUID)
     case completeOccurrence(id: UUID)
+    /// Back to open after a completion or skip by mistake.
+    case reopenOccurrence(id: UUID)
     case skipOccurrence(id: UUID, reason: String?)
     case rescheduleOccurrence(id: UUID, newDate: Date)
     /// Deletes occurrences whose routine no longer exists (leftovers from before the
@@ -100,7 +110,8 @@ enum DONNACommand {
     case startRecoveryDay(date: Date)
 
     // Sleep
-    case setSleepWindow(bedtime: Date, wakeTime: Date)
+    /// Every night from now on. `isProtected: false` switches the protection off.
+    case setSleepWindow(bedtime: Date, wakeTime: Date, isProtected: Bool = true)
 
     // Preferences & Profile
     case confirmPreference(key: String, value: String)
@@ -128,6 +139,10 @@ enum DONNACommand {
     case clearChatHistory
     /// Collapses/dismisses a pinned briefing card without deleting the message.
     case dismissBriefing(id: UUID)
+
+    // Backup
+    /// Not undoable: a safety copy is written first (see BackupStore).
+    case importBackup(DONNABackup, replace: Bool)
 
     // Undo
     case undo
@@ -228,6 +243,7 @@ final class CommandHandler {
         case .createTask:               return "Aufgabe erstellt"
         case .updateTask:               return "Aufgabe geändert"
         case .completeTask:             return "Aufgabe erledigt"
+        case .reopenTask:               return "Aufgabe wieder offen"
         case .deleteTask:               return "Aufgabe gelöscht"
         case .createEvent:              return "Termin erstellt"
         case .updateEvent:              return "Termin geändert"
@@ -236,8 +252,10 @@ final class CommandHandler {
         case .deleteEventSeries:        return "Terminserie gelöscht"
         case .createRoutine:            return "Routine erstellt"
         case .updateRoutine:            return "Routine geändert"
+        case .setRoutineActive(_, let active): return active ? "Routine fortgesetzt" : "Routine pausiert"
         case .deleteRoutine:            return "Routine gelöscht"
         case .completeOccurrence:       return "Routine erledigt"
+        case .reopenOccurrence:         return "Routine wieder offen"
         case .skipOccurrence:           return "Routine übersprungen"
         case .rescheduleOccurrence:     return "Routine verschoben"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
@@ -248,7 +266,7 @@ final class CommandHandler {
         case .activateContextMode:      return "Kontextmodus aktiviert"
         case .deactivateContextMode:    return "Kontextmodus beendet"
         case .purgeOrphanedOccurrences, .extendEventSeries, .extendRoutineOccurrences,
-             .rememberNotes, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
+             .rememberNotes, .importBackup, .postUserMessage, .postAssistantMessage, .markAssistantMessagesRead,
              .clearChatHistory, .dismissBriefing, .undo:
             return nil
         }
@@ -258,7 +276,7 @@ final class CommandHandler {
     /// "delete the new object", registered from `createdObject` after dispatch.
     private func captureSnapshot(for command: DONNACommand) -> DONNASnapshot? {
         switch command {
-        case let .updateTask(id, _), let .completeTask(id), let .deleteTask(id):
+        case let .updateTask(id, _), let .completeTask(id), let .reopenTask(id), let .deleteTask(id):
             return fetchAll(DONNATask.self).first { $0.id == id }.map { .task($0.snapshot()) }
 
         case let .updateEvent(id, _), let .deleteEvent(id):
@@ -268,7 +286,7 @@ final class CommandHandler {
             // Whole series: deleted instances come back and the survivors get their recurrence back.
             return .calendarEvents(fetchAll(CalendarEvent.self).filter { $0.seriesID == seriesID }.map { $0.snapshot() })
 
-        case let .updateRoutine(id, _, _, _, _), let .deleteRoutine(id):
+        case let .updateRoutine(id, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
             return .routine(routine.snapshot(), occurrences: routine.occurrences.map { $0.snapshot() })
 
@@ -279,7 +297,7 @@ final class CommandHandler {
             let siblings = occ.routine.map { r in all.filter { $0.routine?.id == r.id } } ?? [occ]
             return .occurrences(siblings.map { $0.snapshot() })
 
-        case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _):
+        case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
 
         case let .confirmPreference(key, _), let .setExplicitPreference(key, _), let .deleteLearnedItem(key):
@@ -311,12 +329,14 @@ final class CommandHandler {
 
     private func dispatch(_ command: DONNACommand) -> CommandResult {
         switch command {
-        case let .createTask(title, dueDate, priority, notes):
-            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes)
+        case let .createTask(title, dueDate, priority, notes, dueTimeIncluded):
+            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded)
         case let .updateTask(id, changes):
             return handleUpdateTask(id: id, changes: changes)
         case let .completeTask(id):
             return handleCompleteTask(id: id)
+        case let .reopenTask(id):
+            return handleUpdateTask(id: id, changes: TaskChanges(status: .set(.open)))
         case let .deleteTask(id):
             return handleDeleteTask(id: id)
 
@@ -337,12 +357,17 @@ final class CommandHandler {
 
         case let .createRoutine(definition):
             return handleCreateRoutine(definition: definition)
-        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes):
-            return handleUpdateRoutine(id: id, title: title, frequency: frequency, preferredTimeOfDay: preferredTimeOfDay, durationMinutes: durationMinutes)
+        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays):
+            return handleUpdateRoutine(id: id, title: title, frequency: frequency, preferredTimeOfDay: preferredTimeOfDay,
+                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays)
+        case let .setRoutineActive(id, active):
+            return handleSetRoutineActive(id: id, active: active)
         case let .deleteRoutine(id):
             return handleDeleteRoutine(id: id)
         case let .completeOccurrence(id):
             return handleCompleteOccurrence(id: id)
+        case let .reopenOccurrence(id):
+            return handleReopenOccurrence(id: id)
         case let .skipOccurrence(id, reason):
             return handleSkipOccurrence(id: id, reason: reason)
         case let .rescheduleOccurrence(id, newDate):
@@ -350,8 +375,8 @@ final class CommandHandler {
         case .purgeOrphanedOccurrences:
             return handlePurgeOrphanedOccurrences()
 
-        case let .setSleepWindow(bedtime, wakeTime):
-            return handleSetSleepWindow(bedtime: bedtime, wakeTime: wakeTime)
+        case let .setSleepWindow(bedtime, wakeTime, isProtected):
+            return handleSetSleepWindow(bedtime: bedtime, wakeTime: wakeTime, isProtected: isProtected)
         case let .startRecoveryDay(date):
             return handleStartRecoveryDay(date: date)
 
@@ -380,6 +405,8 @@ final class CommandHandler {
         case let .dismissBriefing(id):
             return handleDismissBriefing(id: id)
 
+        case let .importBackup(backup, replace):
+            return handleImportBackup(backup, replace: replace)
         case .undo:
             return handleUndo()
         }
@@ -404,8 +431,8 @@ final class CommandHandler {
 
     // MARK: - Task Handlers
 
-    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?) -> CommandResult {
-        let task = DONNATask(title: title, notes: notes, dueDate: dueDate, priority: priority)
+    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?, dueTimeIncluded: Bool) -> CommandResult {
+        let task = DONNATask(title: title, notes: notes, dueDate: dueDate, dueTimeIncluded: dueTimeIncluded && dueDate != nil, priority: priority)
         modelContext.insert(task)
         createdObject = (.task, task.id)
         return persist()
@@ -422,10 +449,13 @@ final class CommandHandler {
         case .clear:      task.notes = nil
         case .unchanged:  break
         }
-        if case .set(let v) = changes.status { task.status = v }
+        if case .set(let v) = changes.status {
+            task.status = v
+            if v == .open { task.completedAt = nil }
+        }
         switch changes.dueDate {
         case .set(let v): task.dueDate = v
-        case .clear:      task.dueDate = nil
+        case .clear:      task.dueDate = nil; task.dueTimeIncluded = false
         case .unchanged:  break
         }
         if case .set(let v) = changes.dueTimeIncluded { task.dueTimeIncluded = v }
@@ -685,24 +715,30 @@ final class CommandHandler {
             priority: definition.priority,
             category: definition.category,
             colorHex: definition.colorHex,
-            maxSkipsBeforeWarning: definition.maxSkipsBeforeWarning
+            maxSkipsBeforeWarning: definition.maxSkipsBeforeWarning,
+            weekdays: definition.weekdays
         )
         modelContext.insert(routine)
         createdObject = (.routine, routine.id)
         let now = Date()
         let end = Calendar.current.date(byAdding: .day, value: 30, to: now) ?? now
         for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: end) {
+            // A time that has already passed today starts tomorrow, not as "missed".
+            if routine.preferredTimeOfDay != nil, occ.scheduledDate < now { continue }
             modelContext.insert(occ)
         }
         return persist()
     }
 
-    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil) -> CommandResult {
+    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<Routine>()),
               let routine = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
         }
-        let frequencyChanged = routine.frequency != frequency
+        let newMask = weekdays.map(Routine.mask) ?? routine.weekdayMask
+        let frequencyChanged = routine.frequency != frequency || (frequency == .custom && routine.weekdayMask != newMask)
+        routine.weekdayMask = newMask
+        if let category { routine.category = category }
         routine.title = title
         routine.frequency = frequency
         routine.preferredTimeOfDay = preferredTimeOfDay
@@ -720,15 +756,21 @@ final class CommandHandler {
                     occ.scheduledDate = moved
                 }
             }
+        } else {
+            // "No fixed time" is stored as midnight (see NotificationPlanner.hasTime).
+            for occ in routine.occurrences where occ.status == .scheduled {
+                occ.scheduledDate = Calendar.current.startOfDay(for: occ.scheduledDate)
+            }
         }
         if frequencyChanged { realignOccurrences(of: routine) }
         return persist()
     }
 
     /// After a frequency change: drops pending future days that no longer apply and adds the
-    /// missing ones. Past and settled occurrences stay. `.custom` has no day rule to apply.
+    /// missing ones. Past and settled occurrences stay. A `.custom`
+    /// routine without chosen days is left alone.
     private func realignOccurrences(of routine: Routine, now: Date = Date()) {
-        guard routine.frequency != .custom,
+        guard routine.isActive, routine.frequency != .custom || routine.weekdayMask != 0,
               let horizon = Calendar.current.date(byAdding: .day, value: 30, to: now) else { return }
         let existing = Set(routine.occurrences.map { Calendar.current.startOfDay(for: $0.scheduledDate) })
         for occ in routine.occurrences
@@ -739,6 +781,32 @@ final class CommandHandler {
         where occ.scheduledDate > now {
             modelContext.insert(occ)
         }
+    }
+
+    private func handleSetRoutineActive(id: UUID, active: Bool) -> CommandResult {
+        guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else {
+            return .failure(.notFound(id: id))
+        }
+        routine.isActive = active
+        if active {
+            realignOccurrences(of: routine)
+        } else {
+            let today = Calendar.current.startOfDay(for: Date())
+            for occ in routine.occurrences where occ.status == .scheduled && occ.scheduledDate >= today {
+                modelContext.delete(occ)
+            }
+        }
+        return persist()
+    }
+
+    private func handleReopenOccurrence(id: UUID) -> CommandResult {
+        guard let occ = fetchAll(RoutineOccurrence.self).first(where: { $0.id == id }) else {
+            return .failure(.notFound(id: id))
+        }
+        occ.status = .scheduled
+        occ.completedAt = nil
+        occ.skippedReason = nil
+        return persist()
     }
 
     private func handleDeleteRoutine(id: UUID) -> CommandResult {
@@ -794,8 +862,9 @@ final class CommandHandler {
               let occ = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
         }
+        // Still open, just later — as `.rescheduled` it lost its reminder and its place in „Heute".
         occ.scheduledDate = newDate
-        occ.status = .rescheduled
+        occ.status = .scheduled
         return persist()
     }
 
@@ -842,9 +911,9 @@ final class CommandHandler {
 
     // MARK: - Sleep Handler
 
-    private func handleSetSleepWindow(bedtime: Date, wakeTime: Date) -> CommandResult {
-        let today = Calendar.current.startOfDay(for: Date())
-        let window = SleepWindow(date: today, bedtime: bedtime, wakeTime: wakeTime)
+    private func handleSetSleepWindow(bedtime: Date, wakeTime: Date, isProtected: Bool) -> CommandResult {
+        // The exact moment, not the day: the newest window counts, also after two changes in one day.
+        let window = SleepWindow(date: Date(), bedtime: bedtime, wakeTime: wakeTime, isProtected: isProtected)
         modelContext.insert(window)
         createdObject = (.sleepWindow, window.id)
         return persist()
@@ -963,6 +1032,23 @@ final class CommandHandler {
         }
         message.isBriefingDismissed = true
         return persist()
+    }
+
+    // MARK: - Backup
+
+    private func handleImportBackup(_ backup: DONNABackup, replace: Bool) -> CommandResult {
+        do {
+            try undoManager.importBackup(backup, replace: replace, context: modelContext)
+        } catch {
+            modelContext.rollback()
+            return .failure(.validationFailed(reason: "Die Sicherung konnte nicht eingelesen werden."))
+        }
+        let result = persist()
+        if case .success = result {
+            NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
+            WidgetBridge.refresh(modelContext: modelContext)
+        }
+        return result
     }
 
     // MARK: - Undo

@@ -60,10 +60,13 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 erscheinungsbildSection
+                SleepSettingsSection()
+                BackupSettingsSection()
                 learnedProfileSection
                 wissenschaftSection
                 kontextmodusSection
                 datenschutzSection
+                NotificationStatusSection()
                 morgenbriefingSection
                 abendUndRoutinenSection
                 wochenrueckblickSection
@@ -77,11 +80,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .background(DS.Colors.appBackground)
-            .navigationTitle("Einstellungen")
-            #if os(iOS)
-            .toolbarBackground(DS.Colors.appBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
+            .donnaTitle("Einstellungen")
         }
         .onAppear(perform: refreshMaskedKey)
     }

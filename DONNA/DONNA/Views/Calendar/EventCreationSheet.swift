@@ -58,6 +58,9 @@ struct EventCreationSheet: View {
             footer
         }
         .background(DS.Colors.backgroundPrimary)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 440, minHeight: 520, idealHeight: 620)
+        #endif
     }
 
     // MARK: - Header

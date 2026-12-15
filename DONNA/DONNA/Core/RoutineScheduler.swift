@@ -68,8 +68,7 @@ final class RoutineScheduler {
         case .weekly:
             return calendar.component(.weekday, from: day) == referenceWeekday
         case .custom:
-            // Custom days require caller-supplied configuration; not scheduled here.
-            return false
+            return routine.weekdays.contains(calendar.component(.weekday, from: day))
         }
     }
 

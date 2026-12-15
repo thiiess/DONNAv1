@@ -6,4 +6,16 @@ enum TestEnvironment {
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         || ProcessInfo.processInfo.environment["XCTestBundlePath"] != nil
         || NSClassFromString("XCTestCase") != nil
+
+    /// See DemoData. Always false in release builds.
+    static let isDemo: Bool = {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "donna_demo")
+        #else
+        false
+        #endif
+    }()
+
+    /// Nothing outside the app's memory may change.
+    static var isIsolated: Bool { isRunningTests || isDemo }
 }

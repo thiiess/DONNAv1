@@ -6,258 +6,112 @@ struct RoutineDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @State private var isEditing = false
+    @State private var confirmsDelete = false
 
-    @State private var showingEditSheet = false
-    @State private var showingDeleteConfirmation = false
+    /// The last settled or past days — no future list and no streak (Fundament).
+    private var history: [RoutineOccurrence] {
+        let today = Calendar.current.startOfDay(for: .now)
+        return Array(routine.occurrences
+            .filter { $0.scheduledDate < today || $0.status != .scheduled }
+            .sorted { $0.scheduledDate > $1.scheduledDate }
+            .prefix(14))
+    }
 
     var body: some View {
-        List {
-            Section {
-                streakRow
-                infoRow(label: "Frequency", icon: "repeat",  value: frequencyLabel)
-                if let time = routine.preferredTimeOfDay {
-                    infoRow(label: "Time", icon: "clock",
-                            value: time.formatted(.dateTime.hour().minute()))
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.Spacing.section) {
+                VStack(spacing: 0) {
+                    row("Rhythmus", "repeat", routine.frequencyLabel)
+                    divider
+                    row("Uhrzeit", "clock", routine.preferredTimeOfDay?.formatted(
+                        Date.FormatStyle(locale: Locale(identifier: "de_DE")).hour().minute()) ?? "Ohne feste Uhrzeit")
+                    divider
+                    row("Dauer", "timer", "\(routine.durationMinutes) Minuten")
+                    divider
+                    row("Bereich", routine.category.icon, routine.category.label)
                 }
-                infoRow(label: "Duration", icon: "timer",
-                        value: "\(routine.durationMinutes) min")
-                infoRow(label: "Category", icon: categoryIcon,
-                        value: routine.category.rawValue.capitalized)
-            }
+                .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
 
-            Section("History") {
-                if sortedOccurrences.isEmpty {
-                    Text("No occurrences yet.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(sortedOccurrences) { occ in
-                        occurrenceRow(occ)
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Routine ist aktiv", isOn: Binding(
+                        get: { routine.isActive },
+                        set: { _ = CommandHandler(modelContext: modelContext).execute(.setRoutineActive(id: routine.id, active: $0)) }
+                    ))
+                    .tint(DS.Colors.warmAccent)
+                    Text("Pausieren, zum Beispiel in der Prüfungszeit. Was du geschafft hast, bleibt erhalten.")
+                        .font(.caption)
+                        .foregroundStyle(DS.Colors.textTertiary)
+                }
+                .padding(DS.Spacing.horizontal)
+                .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
+
+                if !history.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Zuletzt").font(.caption).foregroundStyle(DS.Colors.textTertiary)
+                        VStack(spacing: 0) {
+                            ForEach(history) { occ in
+                                historyRow(occ)
+                                if occ.id != history.last?.id { divider }
+                            }
+                        }
+                        .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
                     }
                 }
-            }
 
-            Section {
-                Button("Delete Routine", role: .destructive) {
-                    showingDeleteConfirmation = true
-                }
+                Button("Routine löschen") { confirmsDelete = true }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(DS.Colors.destructive)
+                    .frame(maxWidth: .infinity)
             }
+            .foregroundStyle(DS.Colors.textPrimary)
+            .padding(DS.Spacing.horizontal)
         }
-        .navigationTitle(routine.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
-        #endif
+        .background(DS.Colors.appBackground)
+        .donnaTitle(routine.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Edit") { showingEditSheet = true }
+                Button("Bearbeiten") { isEditing = true }
             }
         }
-        .sheet(isPresented: $showingEditSheet) {
-            RoutineEditSheet(routine: routine)
-        }
-        .confirmationDialog("Delete \"\(routine.title)\"?",
-                            isPresented: $showingDeleteConfirmation,
-                            titleVisibility: .visible) {
-            Button("Delete Routine", role: .destructive) {
-                _ = CommandHandler(modelContext: modelContext).execute(.deleteRoutine(id: routine.id))
+        .sheet(isPresented: $isEditing) { RoutineEditorSheet(routine: routine) }
+        .confirmationDialog("„\(routine.title)“ löschen?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                let id = routine.id
                 dismiss()
+                _ = CommandHandler(modelContext: modelContext).execute(.deleteRoutine(id: id))
             }
         }
     }
 
-    // MARK: - Sub-views
-
-    private var streakRow: some View {
-        HStack {
-            Label("Streak", systemImage: "flame.fill")
-                .foregroundStyle(.orange)
-            Spacer()
-            Text(streak == 0 ? "–" : "\(streak) day\(streak == 1 ? "" : "s")")
-                .font(.headline)
-                .foregroundStyle(streak > 0 ? .orange : .secondary)
-        }
+    private var divider: some View {
+        Rectangle().fill(DS.Colors.separator).frame(height: 1).padding(.leading, DS.Spacing.horizontal)
     }
 
-    private func infoRow(label: String, icon: String, value: String) -> some View {
+    private func row(_ label: String, _ icon: String, _ value: String) -> some View {
         HStack {
-            Label(label, systemImage: icon)
+            Image(systemName: icon).frame(width: 24).foregroundStyle(DS.Colors.warmAccent)
+            Text(label)
             Spacer()
-            Text(value).foregroundStyle(.secondary)
+            Text(value).foregroundStyle(DS.Colors.textSecondary)
         }
+        .padding(.horizontal, DS.Spacing.horizontal)
+        .padding(.vertical, 12)
     }
 
-    private func occurrenceRow(_ occ: RoutineOccurrence) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: historyIcon(occ.status))
-                .foregroundStyle(historyColor(occ.status))
-                .frame(width: 20)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(occ.scheduledDate,
-                     format: .dateTime.weekday(.wide).day().month(.abbreviated))
-                    .font(.subheadline)
-
-                if let completedAt = occ.completedAt {
-                    Text("Completed \(completedAt.formatted(.dateTime.hour().minute()))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if occ.status == .skipped, let reason = occ.skippedReason {
-                    Text(reason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+    private func historyRow(_ occ: RoutineOccurrence) -> some View {
+        HStack(spacing: 4) {
+            CheckCircle(isDone: occ.status == .completed, label: routine.title) {
+                _ = CommandHandler(modelContext: modelContext).execute(
+                    occ.status == .completed ? .reopenOccurrence(id: occ.id) : .completeOccurrence(id: occ.id))
             }
-
+            Text(occ.scheduledDate, format: .dateTime.weekday(.wide).day().month(.wide))
             Spacer()
-
-            Text(occ.status.rawValue.capitalized)
+            Text(occ.status == .completed ? "Erledigt" : occ.status == .skipped ? "Ausgelassen" : "Offen")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DS.Colors.textTertiary)
         }
-        .padding(.vertical, 2)
+        .padding(.trailing, DS.Spacing.horizontal)
+        .padding(.leading, 4)
     }
-
-    // MARK: - Computed
-
-    private var sortedOccurrences: [RoutineOccurrence] {
-        routine.occurrences.sorted { $0.scheduledDate > $1.scheduledDate }
-    }
-
-    private var streak: Int {
-        let cal = Calendar.current
-        let completedDays = Set(
-            routine.occurrences
-                .filter { $0.status == .completed }
-                .map { cal.startOfDay(for: $0.scheduledDate) }
-        )
-        var count = 0
-        var day = cal.startOfDay(for: .now)
-        if !completedDays.contains(day) {
-            day = cal.date(byAdding: .day, value: -1, to: day) ?? day
-        }
-        while completedDays.contains(day) {
-            count += 1
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
-        }
-        return count
-    }
-
-    private var frequencyLabel: String {
-        switch routine.frequency {
-        case .daily:    return "Daily"
-        case .weekdays: return "Weekdays"
-        case .weekly:   return "Weekly"
-        case .custom:   return "Custom"
-        }
-    }
-
-    private var categoryIcon: String {
-        switch routine.category {
-        case .sleep:     return "moon.fill"
-        case .sport:     return "figure.run"
-        case .learning:  return "book.fill"
-        case .skincare:  return "sparkles"
-        case .nutrition: return "fork.knife"
-        case .custom:    return "star.fill"
-        }
-    }
-
-    private func historyIcon(_ status: OccurrenceStatus) -> String {
-        switch status {
-        case .completed:   return "checkmark.circle.fill"
-        case .skipped:     return "xmark.circle"
-        case .rescheduled: return "clock.arrow.circlepath"
-        case .scheduled:   return "circle.dotted"
-        }
-    }
-
-    private func historyColor(_ status: OccurrenceStatus) -> Color {
-        switch status {
-        case .completed:   return .green
-        case .skipped:     return .secondary
-        case .rescheduled: return .blue
-        case .scheduled:   return .secondary
-        }
-    }
-}
-
-// MARK: - Edit Sheet
-
-struct RoutineEditSheet: View {
-    let routine: Routine
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
-
-    @State private var title: String
-    @State private var frequency: RoutineFrequency
-    @State private var hasPreferredTime: Bool
-    @State private var preferredTime: Date
-
-    init(routine: Routine) {
-        self.routine = routine
-        _title            = State(initialValue: routine.title)
-        _frequency        = State(initialValue: routine.frequency)
-        _hasPreferredTime = State(initialValue: routine.preferredTimeOfDay != nil)
-        _preferredTime    = State(initialValue: routine.preferredTimeOfDay ?? .now)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Title", text: $title)
-                }
-
-                Section("Schedule") {
-                    Picker("Frequency", selection: $frequency) {
-                        Text("Daily").tag(RoutineFrequency.daily)
-                        Text("Weekdays").tag(RoutineFrequency.weekdays)
-                        Text("Weekly").tag(RoutineFrequency.weekly)
-                    }
-                    Toggle("Preferred time", isOn: $hasPreferredTime)
-                    if hasPreferredTime {
-                        DatePicker("Time", selection: $preferredTime,
-                                   displayedComponents: .hourAndMinute)
-                    }
-                }
-            }
-            .navigationTitle("Edit Routine")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { save() }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
-    }
-
-    private func save() {
-        let trimmed = title.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        _ = CommandHandler(modelContext: modelContext).execute(.updateRoutine(
-            id: routine.id,
-            title: trimmed,
-            frequency: frequency,
-            preferredTimeOfDay: hasPreferredTime ? preferredTime : nil
-        ))
-        dismiss()
-    }
-}
-
-#Preview {
-    let schema = Schema([Routine.self, RoutineOccurrence.self])
-    let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-    let container = try! ModelContainer(for: schema, configurations: [config])
-    let routine = Routine(title: "Morning Run", frequency: .daily, durationMinutes: 30,
-                          category: .sport)
-    return NavigationStack {
-        RoutineDetailView(routine: routine)
-    }.modelContainer(container)
 }

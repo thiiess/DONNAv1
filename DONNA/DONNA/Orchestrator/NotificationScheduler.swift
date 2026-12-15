@@ -29,6 +29,23 @@ final class NotificationScheduler: @unchecked Sendable {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    // MARK: - Status
+
+    func isAuthorized() async -> Bool {
+        let status = await center.notificationSettings().authorizationStatus
+        return status == .authorized || status == .provisional
+    }
+
+    /// Lets the user see for themselves that notifications arrive.
+    func sendTest() {
+        let content = UNMutableNotificationContent()
+        content.title = "DONNA"
+        content.body = "Mitteilungen kommen an."
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "test_notification", content: content,
+                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)))
+    }
+
     // MARK: - Weekly summary (repeating Sunday nudge)
 
     private static let weeklySummaryID = "weekly_summary"
@@ -70,7 +87,7 @@ final class NotificationScheduler: @unchecked Sendable {
     @MainActor
     func rescheduleAll(modelContext: ModelContext, now: Date = Date()) {
         // Unit tests run inside the real app: never replace the user's actual reminders.
-        guard !TestEnvironment.isRunningTests else { return }
+        guard !TestEnvironment.isIsolated else { return }
 
         let defaults = UserDefaults.standard
         let old = defaults.stringArray(forKey: Self.reminderIDsKey) ?? []
@@ -87,6 +104,9 @@ final class NotificationScheduler: @unchecked Sendable {
             if let id = item.occurrenceID {
                 content.categoryIdentifier = NotificationActionHandler.category
                 content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
+            } else if let id = item.taskID {
+                content.categoryIdentifier = NotificationActionHandler.taskCategory
+                content.userInfo = [NotificationActionHandler.taskKey: id.uuidString]
             }
             schedule(identifier: item.id, content: content, at: item.date)
         }
@@ -109,7 +129,7 @@ final class NotificationScheduler: @unchecked Sendable {
     }
 
     /// Identifiers NotificationPlanner creates. `morning_briefing` (legacy) is included.
-    private static let plannedPrefixes = ["task_reminder_", "routine_reminder_", "routine_followup_", "event_reminder_", "morning_", "evening_"]
+    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "event_reminder_", "morning_", "evening_"]
 
     /// Clears „Wie lief es?" from the notification centre once the routine was settled in the app.
     @MainActor

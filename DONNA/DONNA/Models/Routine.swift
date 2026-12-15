@@ -13,9 +13,11 @@ import SwiftData
     var colorHex: String
     var maxSkipsBeforeWarning: Int
     var createdAt: Date
+    /// Chosen weekdays for `.custom`, one bit per Calendar weekday (1 = Sunday … 7 = Saturday).
+    var weekdayMask: Int = 0
     @Relationship(deleteRule: .cascade, inverse: \RoutineOccurrence.routine) var occurrences: [RoutineOccurrence] = []
 
-    init(id: UUID = UUID(), title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date? = nil, durationMinutes: Int, priority: Priority = .none, isActive: Bool = true, category: RoutineCategory = .custom, colorHex: String = "#FFFFFF", maxSkipsBeforeWarning: Int = 2, createdAt: Date = Date()) {
+    init(id: UUID = UUID(), title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date? = nil, durationMinutes: Int, priority: Priority = .none, isActive: Bool = true, category: RoutineCategory = .custom, colorHex: String = "#FFFFFF", maxSkipsBeforeWarning: Int = 2, createdAt: Date = Date(), weekdays: [Int] = []) {
         self.id = id
         self.title = title
         self.frequency = frequency
@@ -27,5 +29,51 @@ import SwiftData
         self.colorHex = colorHex
         self.maxSkipsBeforeWarning = maxSkipsBeforeWarning
         self.createdAt = createdAt
+        self.weekdayMask = Routine.mask(weekdays)
+    }
+
+    static func mask(_ weekdays: [Int]) -> Int { weekdays.reduce(0) { $0 | (1 << $1) } }
+
+    var weekdays: [Int] { (1...7).filter { weekdayMask & (1 << $0) != 0 } }
+
+    /// Monday first, whatever the device's region says.
+    static let weekdayOrder = [2, 3, 4, 5, 6, 7, 1]
+    static let weekdayShort = [1: "So", 2: "Mo", 3: "Di", 4: "Mi", 5: "Do", 6: "Fr", 7: "Sa"]
+
+    var frequencyLabel: String {
+        switch frequency {
+        case .daily:    return "Täglich"
+        case .weekdays: return "Mo–Fr"
+        case .weekly:
+            return "Jeden " + (Self.weekdayShort[Calendar.current.component(.weekday, from: createdAt)] ?? "")
+        case .custom:
+            let days = Self.weekdayOrder.filter { weekdays.contains($0) }.compactMap { Self.weekdayShort[$0] }
+            if days.count == 7 { return "Täglich" }
+            return days.isEmpty ? "Keine festen Tage" : days.joined(separator: ", ")
+        }
+    }
+}
+
+extension RoutineCategory {
+    var label: String {
+        switch self {
+        case .sleep: return "Schlaf"
+        case .sport: return "Sport"
+        case .learning: return "Lernen"
+        case .skincare: return "Pflege"
+        case .nutrition: return "Ernährung"
+        case .custom: return "Sonstiges"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .sleep: return "moon.fill"
+        case .sport: return "figure.run"
+        case .learning: return "book.fill"
+        case .skincare: return "sparkles"
+        case .nutrition: return "fork.knife"
+        case .custom: return "star.fill"
+        }
     }
 }

@@ -10,6 +10,8 @@ struct PlannedNotification: Equatable {
     let body: String
     /// Set only on routine follow-ups: enables the „Erledigt" / „Heute nicht" buttons.
     var occurrenceID: UUID? = nil
+    /// Set on task reminders: enables the „Erledigt" button.
+    var taskID: UUID? = nil
 }
 
 // MARK: - Settings
@@ -80,10 +82,18 @@ enum NotificationPlanner {
 
         var reminders: [PlannedNotification] = []
 
-        for task in tasks where task.dueTimeIncluded {
+        for task in tasks {
             guard let due = task.dueDate else { continue }
+            guard task.dueTimeIncluded else {
+                // Without a time: once in the morning of that day, unless the briefing says it anyway.
+                if settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: due) {
+                    reminders.append(.init(id: "task_due_\(task.id.uuidString)", date: nine,
+                                           title: "Heute fällig", body: task.title, taskID: task.id))
+                }
+                continue
+            }
             reminders.append(.init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),
-                                   title: "In 30 Minuten fällig", body: task.title))
+                                   title: "In 30 Minuten fällig", body: task.title, taskID: task.id))
         }
         for occ in occurrences {
             guard let routine = occ.routine else { continue }
@@ -106,6 +116,11 @@ enum NotificationPlanner {
         var daily: [PlannedNotification] = []
         for offset in 0...horizonDays {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
+            if settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: day) {
+                for event in events where event.isAnnual && event.occurs(on: day) {
+                    reminders.append(.init(id: "event_reminder_\(event.id.uuidString)", date: nine, title: "Heute", body: event.title))
+                }
+            }
             if let time = settings.morning, let fire = at(time, on: day) {
                 daily.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
                                    body: overview(of: day, label: "Heute", events: events, tasks: tasks)
@@ -160,7 +175,7 @@ enum NotificationPlanner {
 
     static func overview(of day: Date, label: String, events: [CalendarEvent], tasks: [DONNATask]) -> String {
         let cal = Calendar.current
-        let today = events.filter { cal.isDate($0.startTime, inSameDayAs: day) }
+        let today = events.filter { $0.occurs(on: day) }
         let timed = today.filter { !$0.isAnnual && !$0.spansWholeDay }
         let dueCount = tasks.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } ?? false }.count
 
