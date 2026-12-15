@@ -26,6 +26,9 @@ struct ProposalDraft {
     var end: Date
     /// Events stored as whole-day markers (all-day or annual) only edit the day.
     private(set) var isWholeDay: Bool
+    /// Whole-day events over several days: the last one. Keeps its distance when the day moves.
+    private var extraDays = 0
+    private var lastDay: Date { Calendar.current.date(byAdding: .day, value: extraDays, to: date) ?? date }
     /// Routines: length in minutes.
     var durationMinutes: Int
     /// Timed events: preparation time before the event (0 = none).
@@ -59,6 +62,9 @@ struct ProposalDraft {
             end = time("endHour", "endMinute", default: 10, on: day)
             isWholeDay = (dict["isAllDay"] as? Bool ?? false) || (dict["isAnnual"] as? Bool ?? false)
             prepMinutes = dict["prepMinutes"] as? Int ?? 0
+            if isWholeDay, dict["isAnnual"] as? Bool != true, let last = (dict["endDate"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }) {
+                extraDays = max(0, cal.dateComponents([.day], from: day, to: last).day ?? 0)
+            }
 
         case "createTask", "updateTask":
             kind = .task
@@ -110,6 +116,7 @@ struct ProposalDraft {
         case .event:
             if !trimmed.isEmpty { out["title"] = trimmed }
             out["date"] = DateFormatter.isoDate.string(from: date)
+            if extraDays > 0 { out["endDate"] = DateFormatter.isoDate.string(from: lastDay) }
             if !isWholeDay {
                 let (s, e) = normalizedEventTimes
                 put(s, hour: "startHour", minute: "startMinute")
@@ -177,6 +184,7 @@ struct ProposalDraft {
         switch kind {
         case .event:
             let day = Self.dayFormatter.string(from: date)
+            if extraDays > 0 { return "Termin „\(name)“ vom \(day) bis \(Self.dayFormatter.string(from: lastDay)), ganztägig." }
             if isWholeDay { return "Termin „\(name)“ am \(day), ganztägig." }
             let (s, e) = normalizedEventTimes
             if let rec = (raw["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) {

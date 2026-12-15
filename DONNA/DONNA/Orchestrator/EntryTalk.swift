@@ -138,14 +138,21 @@ enum EntryTalk {
             let s = cal.dateComponents([.hour, .minute], from: start)
             // An event ends on the day it starts (see EventEditorSheet).
             let e = cal.isDate(end, inSameDayAs: start) ? cal.dateComponents([.hour, .minute], from: end) : DateComponents(hour: 23, minute: 59)
-            let json: [String: Any] = [
+            var json: [String: Any] = [
                 "type": "updateEvent", "eventID": event.id.uuidString, "title": title,
                 "date": DateFormatter.isoDate.string(from: start), "isAllDay": wholeDay, "isAnnual": event.isAnnual,
                 "startHour": s.hour ?? 0, "startMinute": s.minute ?? 0, "endHour": e.hour ?? 23, "endMinute": e.minute ?? 59,
                 "prepMinutes": event.prepTimeMinutes ?? 0,
             ]
+            var until = ""
+            if wholeDay, event.isMultiDay {
+                let days = cal.dateComponents([.day], from: event.startTime, to: cal.startOfDay(for: event.endTime)).day ?? 0
+                let last = cal.date(byAdding: .day, value: days, to: start) ?? start
+                json["endDate"] = DateFormatter.isoDate.string(from: last)
+                until = " bis \(day(last))"
+            }
             if c.action == .rename { return make("„\(event.title)“ in „\(title)“ umbenennen?", json) }
-            let when = wholeDay ? day(start) : "\(day(start)), \(clock(start))–\(String(format: "%02d:%02d", e.hour ?? 23, e.minute ?? 59)) Uhr"
+            let when = wholeDay ? day(start) + until : "\(day(start)), \(clock(start))–\(String(format: "%02d:%02d", e.hour ?? 23, e.minute ?? 59)) Uhr"
             let fixed = event.isLocked && !event.isAnnual ? " Er ist als fest markiert." : ""
             return make("„\(title)“ verschieben auf \(when)?\(fixed)\(series)", json)
         }

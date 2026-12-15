@@ -15,6 +15,10 @@ final class ModelEvalTests: XCTestCase {
         DateFormatter.isoDate.string(from: cal.date(byAdding: .day, value: days, to: Date())!)
     }
 
+    private func germanDay(_ days: Int) -> String {
+        cal.date(byAdding: .day, value: days, to: Date())!.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).day().month(.wide))
+    }
+
     private struct ChatCase { let text: String; let type: String?; var expect: [String: AnyHashable] = [:] }
 
     func testChatProposals() async throws {
@@ -28,6 +32,8 @@ final class ModelEvalTests: XCTestCase {
             .init(text: "Ich will jeden Tag um 7 Uhr 10 Minuten meditieren, leg eine Routine an", type: "createRoutine", expect: ["frequency": "daily", "preferredTimeHour": 7, "durationMinutes": 10]),
             .init(text: "Jeden Dienstag von 18 bis 20 Uhr Fußballtraining", type: "createEvent", expect: ["recurrence": "weekly", "startHour": 18, "endHour": 20]),
             .init(text: "Lea hat am 3. März Geburtstag", type: "createEvent", expect: ["isAnnual": true]),
+            .init(text: "Urlaub von morgen bis \(germanDay(5))", type: "createEvent", expect: ["date": iso(1), "endDate": iso(5), "isAllDay": true]),
+            .init(text: "Festival vom \(germanDay(20)) bis \(germanDay(22))", type: "createEvent", expect: ["date": iso(20), "endDate": iso(22), "isAllDay": true]),
             .init(text: "Wie wird das Wetter morgen?", type: nil),
             .init(text: "Danke dir", type: nil),
         ]

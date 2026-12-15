@@ -53,6 +53,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Sätze wie „auf Freitag 14 Uhr", „eine halbe Stunde später", „sag das ab"; Verneinungen ändern nichts
 - Ablauf im Chat bis zur Bestätigung, Undo, Titel geht nie an das Modell
 
+## `SeriesAndMultiDayTests.swift` (16.12.2026)
+- Serie ab einem Termin ändern, Wochentag verschieben, Undo, Schlafenszeit blockiert ganz oder gar nicht
+- Mehrtägige Termine: an jedem Tag sichtbar, per Chat verschieben, Vorschlag ändern
+
 ## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)
 ```bash
 TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -scheme DONNA -destination 'platform=macOS' -only-testing:DONNATests/ModelEvalTests

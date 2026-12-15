@@ -41,7 +41,7 @@ struct TaskEditorSheet: View {
             onSave: save,
             deleteLabel: task == nil ? nil : "Aufgabe löschen",
             deleteActions: task.map { task in
-                [EditorDelete("Löschen") { _ = CommandHandler(modelContext: modelContext).execute(.deleteTask(id: task.id)) }]
+                [EditorChoice("Löschen") { _ = CommandHandler(modelContext: modelContext).execute(.deleteTask(id: task.id)) }]
             } ?? [],
             subject: task.map { ChatSubject(kind: .task, id: $0.id, title: $0.title) }
         ) {

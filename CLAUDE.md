@@ -61,7 +61,7 @@ User input → InteractionOrchestrator → CommandHandler → SwiftData models
 5. **Raw API errors shown to user** — FIXED. 503/429/401 mapped to German strings. Retry logic (3 attempts, 2s delay). Debug labels in DEBUG builds only: `[Debug: 503 Gemini]`, `[Debug: parse error — missingTypeTag]`.
 
 ### ⚠️ Known remaining issues
-- **Multi-day events** and „change the whole series" do not exist yet (each instance is edited on its own).
+- An existing single event cannot be turned into a series; timed events end on the day they start.
 - **No sync** between Mac and iPhone (needs the paid developer account). Export/import in the settings is the manual way.
 - **Proposal edit by voice** ("lieber 30 Minuten später" as a chat reply) is not supported — the card's „Ändern" editor covers the manual case.
 
@@ -124,6 +124,11 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Navigation goes through `AppRouter.shared` (tab, chat subject, tapped notification).
 - `BackupStore` writes one backup per day (14 kept). A new model field must also go into the snapshot structs in `UndoManager.swift` as an optional, otherwise it gets lost on undo **and** import.
 - Looking at the app without touching real data: `-donna_demo YES` (in-memory example data), plus `-donna_tab tasks`, `-donna_sheet event`, `-donna_say "…"`.
+
+### Series and several days
+- `updateEventSeries(from:changes:)` changes an instance and all later ones; a new day moves every instance by the same number of days. All or nothing: one instance in the sleep window blocks the change.
+- Holidays etc. are whole-day events whose `endTime` is 23:59 of the last day (`isMultiDay`). No extra field. They never conflict with timed events. In proposals the last day is `endDate`.
+- A proposal without data is asked for once more in `InternalAssistantClient.send`, then turned into a question. Never show a card that cannot be confirmed.
 
 ### Sky widget (B3)
 - Target `DONNAWidget` (iOS + macOS). Code for both targets lives in `Shared/`; the widget never opens the database, it reads `sky.json` from the app group, written by `WidgetBridge`.

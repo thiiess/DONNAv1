@@ -83,6 +83,8 @@ enum DONNACommand {
     case createEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence)
     /// Deletes the series instances starting on or after `from` and ends the series there.
     case deleteEventSeries(seriesID: UUID, from: Date)
+    /// Applies the new values of the instance `id` to it and every later one of its series.
+    case updateEventSeries(from: UUID, changes: EventChanges)
     /// Housekeeping on app start: tops running series up to the horizon. Not undoable.
     case extendEventSeries
     /// Housekeeping on app start: keeps every active routine scheduled 30 days ahead
@@ -250,6 +252,7 @@ final class CommandHandler {
         case .deleteEvent:              return "Termin gelöscht"
         case .createEventSeries:        return "Terminserie erstellt"
         case .deleteEventSeries:        return "Terminserie gelöscht"
+        case .updateEventSeries:        return "Terminserie geändert"
         case .createRoutine:            return "Routine erstellt"
         case .updateRoutine:            return "Routine geändert"
         case .setRoutineActive(_, let active): return active ? "Routine fortgesetzt" : "Routine pausiert"
@@ -285,6 +288,11 @@ final class CommandHandler {
         case let .deleteEventSeries(seriesID, _):
             // Whole series: deleted instances come back and the survivors get their recurrence back.
             return .calendarEvents(fetchAll(CalendarEvent.self).filter { $0.seriesID == seriesID }.map { $0.snapshot() })
+
+        case let .updateEventSeries(id, _):
+            let all = fetchAll(CalendarEvent.self)
+            guard let seriesID = all.first(where: { $0.id == id })?.seriesID else { return nil }
+            return .calendarEvents(all.filter { $0.seriesID == seriesID }.map { $0.snapshot() })
 
         case let .updateRoutine(id, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
@@ -350,6 +358,8 @@ final class CommandHandler {
             return handleCreateEventSeries(title: title, start: start, end: end, locked: locked, notes: notes, recurrence: recurrence)
         case let .deleteEventSeries(seriesID, from):
             return handleDeleteEventSeries(seriesID: seriesID, from: from)
+        case let .updateEventSeries(id, changes):
+            return handleUpdateEventSeries(from: id, changes: changes)
         case .extendEventSeries:
             return handleExtendEventSeries()
         case .extendRoutineOccurrences:
@@ -581,7 +591,7 @@ final class CommandHandler {
     /// Returns (created, skipped, overlapping).
     private func materializeSeries(
         seriesID: UUID, title: String, first: Date, duration: TimeInterval, locked: Bool,
-        notes: String?, recurrence: EventRecurrence, horizon: Date
+        notes: String?, recurrence: EventRecurrence, horizon: Date, prepMinutes: Int? = nil
     ) -> (created: Int, skipped: Int, overlaps: Int) {
         let cal = Calendar.current
         var created = 0, skipped = 0, overlaps = 0
@@ -598,6 +608,7 @@ final class CommandHandler {
                 let event = CalendarEvent(title: title, startTime: start, endTime: end, isLocked: locked, notes: notes)
                 event.seriesID = seriesID
                 event.recurrenceRaw = recurrence.rawValue
+                event.prepTimeMinutes = prepMinutes
                 modelContext.insert(event)
                 created += 1
             }
@@ -657,6 +668,63 @@ final class CommandHandler {
         return persist()
     }
 
+    private func handleUpdateEventSeries(from id: UUID, changes: EventChanges) -> CommandResult {
+        let cal = Calendar.current
+        let all = fetchEvents()
+        guard let edited = all.first(where: { $0.id == id }), let seriesID = edited.seriesID else { return .failure(.notFound(id: id)) }
+        var start = edited.startTime, end = edited.endTime
+        if case .set(let v) = changes.startTime { start = v }
+        if case .set(let v) = changes.endTime { end = v }
+        guard end > start else { return .failure(.validationFailed(reason: "Ende liegt vor dem Beginn.")) }
+
+        // „From Tuesday to Thursday" moves every instance by the same number of days.
+        let dayShift = cal.dateComponents([.day], from: cal.startOfDay(for: edited.startTime), to: cal.startOfDay(for: start)).day ?? 0
+        let clock = cal.dateComponents([.hour, .minute], from: start)
+        let length = end.timeIntervalSince(start)
+        let moves = start != edited.startTime || end != edited.endTime
+        let others = all.filter { $0.seriesID != seriesID }
+        let sleep = fetchSleepWindows()
+        let cutoff = edited.startTime
+
+        var overlaps = 0
+        for event in all where event.seriesID == seriesID && event.startTime >= cutoff {
+            if moves {
+                guard let day = cal.date(byAdding: .day, value: dayShift, to: event.startTime),
+                      let newStart = cal.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: day) else { continue }
+                let newEnd = newStart.addingTimeInterval(length)
+                let check = conflictDetector.checkTimedEvent(start: newStart, end: newEnd, against: others, sleepWindows: sleep)
+                if let reason = check.blockReason {
+                    modelContext.rollback()
+                    return .blocked(reason: reason)
+                }
+                if check.overlapWarning != nil { overlaps += 1 }
+                event.startTime = newStart
+                event.endTime = newEnd
+            }
+            if case .set(let v) = changes.title { event.title = v }
+            if case .set(let v) = changes.isLocked { event.isLocked = v }
+            switch changes.prepTimeMinutes {
+            case .set(let v): event.prepTimeMinutes = v > 0 ? v : nil
+            case .clear:      event.prepTimeMinutes = nil
+            case .unchanged:  break
+            }
+            switch changes.notes {
+            case .set(let v): event.notes = v
+            case .clear:      event.notes = nil
+            case .unchanged:  break
+            }
+        }
+        let key = Self.seriesGeneratedUntilKey(seriesID)
+        if dayShift != 0, let until = UserDefaults.standard.object(forKey: key) as? Double,
+           let shifted = cal.date(byAdding: .day, value: dayShift, to: Date(timeIntervalSince1970: until)) {
+            UserDefaults.standard.set(shifted.timeIntervalSince1970, forKey: key)
+        }
+        let warning = overlaps == 0 ? nil : overlaps == 1
+            ? "Ein Termin der Serie überschneidet sich mit einem anderen Termin."
+            : "\(overlaps) Termine der Serie überschneiden sich mit anderen Terminen."
+        return persist(warning: warning)
+    }
+
     private func handleExtendEventSeries() -> CommandResult {
         let running = fetchEvents().filter { $0.seriesID != nil && $0.recurrence != nil }
         let groups = Dictionary(grouping: running) { $0.seriesID! }
@@ -670,14 +738,20 @@ final class CommandHandler {
             // deleted single occurrence at the end of the series is not re-created.
             let stored = UserDefaults.standard.object(forKey: Self.seriesGeneratedUntilKey(seriesID)) as? Double
             let anchor = max(latest.startTime, stored.map { Date(timeIntervalSince1970: $0) } ?? latest.startTime)
-            guard let next = cal.date(byAdding: .weekOfYear, value: recurrence.intervalWeeks, to: anchor),
-                  next <= horizon else { continue }
+            // Step in whole intervals from an existing instance: the stored date can be a few
+            // days off after a moved series was undone, the weekday must not follow it.
+            var next = latest.startTime
+            repeat {
+                guard let later = cal.date(byAdding: .weekOfYear, value: recurrence.intervalWeeks, to: next) else { break }
+                next = later
+            } while cal.startOfDay(for: next) <= cal.startOfDay(for: anchor)
+            guard next > latest.startTime, next <= horizon else { continue }
             let result = materializeSeries(
                 seriesID: seriesID, title: latest.title,
                 first: cal.date(bySettingHour: cal.component(.hour, from: latest.startTime),
                                 minute: cal.component(.minute, from: latest.startTime), second: 0, of: next) ?? next,
                 duration: latest.endTime.timeIntervalSince(latest.startTime),
-                locked: latest.isLocked, notes: latest.notes, recurrence: recurrence, horizon: horizon
+                locked: latest.isLocked, notes: latest.notes, recurrence: recurrence, horizon: horizon, prepMinutes: latest.prepTimeMinutes
             )
             changed = changed || result.created > 0
         }

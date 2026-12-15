@@ -210,6 +210,11 @@ struct DayView: View {
                             .foregroundStyle(DS.Colors.textPrimary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
+                        if event.isMultiDay {
+                            Text("bis \(event.endTime, format: .dateTime.day().month(.abbreviated))")
+                                .font(.caption)
+                                .foregroundStyle(DS.Colors.textSecondary)
+                        }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)

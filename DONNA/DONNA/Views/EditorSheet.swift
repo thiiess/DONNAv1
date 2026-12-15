@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One answer in the question before deleting.
-struct EditorDelete: Identifiable {
+/// One answer in the question before deleting or saving.
+struct EditorChoice: Identifiable {
     let id = UUID()
     let label: String
     let run: () -> Void
@@ -73,12 +73,16 @@ struct EditorSheet<Content: View>: View {
     var deleteLabel: String? = nil
     /// The question before deleting; nil = deleteLabel as a question.
     var deleteQuestion: String? = nil
-    var deleteActions: [EditorDelete] = []
+    var deleteActions: [EditorChoice] = []
+    /// Asked before saving, when saving can mean more than one thing (a series).
+    var saveQuestion = ""
+    var saveChoices: [EditorChoice] = []
     /// Shows „DONNA fragen": closes the editor and opens the chat about this entry.
     var subject: ChatSubject? = nil
     @ViewBuilder let content: Content
 
     @State private var confirmsDelete = false
+    @State private var asksHowToSave = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -115,8 +119,12 @@ struct EditorSheet<Content: View>: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(saveLabel) {
-                    onSave()
-                    dismiss()
+                    if saveChoices.isEmpty {
+                        onSave()
+                        dismiss()
+                    } else {
+                        asksHowToSave = true
+                    }
                 }
                 .buttonStyle(.donna)
                 .disabled(!canSave)
@@ -129,6 +137,14 @@ struct EditorSheet<Content: View>: View {
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 440, minHeight: 520, idealHeight: 620)
         #endif
+        .confirmationDialog(saveQuestion, isPresented: $asksHowToSave, titleVisibility: .visible) {
+            ForEach(saveChoices) { choice in
+                Button(choice.label) {
+                    choice.run()
+                    dismiss()
+                }
+            }
+        }
         .confirmationDialog(deleteQuestion ?? "\(deleteLabel ?? "Löschen")?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             ForEach(deleteActions) { action in
                 Button(action.label, role: .destructive) {

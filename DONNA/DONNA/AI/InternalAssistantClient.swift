@@ -68,7 +68,7 @@ final class InternalAssistantClient {
     Auch nach einer Klärungsantwort: IMMER zuerst die kurze Beschreibung, niemals direkt mit [PROPOSAL_DATA] beginnen.
 
     UNTERSTÜTZTE TYPEN:
-    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null"}
+    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null"}
     createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
     createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
@@ -98,6 +98,7 @@ final class InternalAssistantClient {
 
     EXTRAKTION — TERMINDETAILS:
     "ganztägig", "den ganzen Tag", "ganzer Tag" → isAllDay: true (startHour/endHour ignoriert)
+    Über mehrere Tage ("Urlaub vom 20. bis 27. Dezember", "Samstag und Sonntag bei Oma", "drei Tage Festival ab Freitag") → isAllDay: true, date = erster Tag, endDate = letzter Tag, keine Uhrzeit erfragen. Sonst endDate: null.
     "gesperrt", "nicht verschiebbar", "fix" → isLocked: true
     "Geburtstag", "Jahrestag", "jedes Jahr am" → isAnnual: true (isAllDay + isLocked automatisch true)
     Enduhrzeit explizit genannt → direkt übernehmen, nie nachfragen
@@ -156,6 +157,10 @@ final class InternalAssistantClient {
     → [PROPOSAL] Serientermin "Fußballtraining" jeden Dienstag von 18:00 bis 20:00 Uhr.
     [PROPOSAL_DATA]{"type":"createEvent","title":"Fußballtraining","date":"NAECHSTER-DIENSTAG-DATUM","startHour":18,"startMinute":0,"endHour":20,"endMinute":0,"isAllDay":false,"isLocked":false,"isAnnual":false,"recurrence":"weekly","notes":null}[/PROPOSAL_DATA]
 
+    Nutzer: "Urlaub vom 20. bis 27. Dezember"
+    → [PROPOSAL] Urlaub vom 20. bis 27. Dezember, ganztägig.
+    [PROPOSAL_DATA]{"type":"createEvent","title":"Urlaub","date":"ERSTER-TAG-DATUM","endDate":"LETZTER-TAG-DATUM","startHour":0,"startMinute":0,"endHour":23,"endMinute":59,"isAllDay":true,"isLocked":false,"isAnnual":false,"recurrence":"none","notes":null}[/PROPOSAL_DATA]
+
     Nutzer: "Erinnere mich an Hausaufgaben bis Freitag"
     → [PROPOSAL] Aufgabe "Hausaufgaben" mit Fälligkeit Freitag.
     [PROPOSAL_DATA]{"type":"createTask","title":"Hausaufgaben","dueDate":"FREITAG-DATUM","dueHour":null,"dueMinute":null,"priority":"none"}[/PROPOSAL_DATA]
@@ -173,6 +178,8 @@ final class InternalAssistantClient {
     - Nur eine kurze Beschreibung vor dem [PROPOSAL_DATA] Block.
     - Nenne keine Namen, Orte oder IDs aus dem Kontext.
     """
+
+    var model: AssistantModel = ModelChoice.chat
 
     /// Sends the anonymised context JSON and the user message to Gemini and returns
     /// the raw text response. Throws `AssistantError` on any failure.
@@ -204,8 +211,19 @@ final class InternalAssistantClient {
         // The [PROPOSAL] format is enforced by the instruction above, never by a trailing
         // model turn: Gemini rejects that with HTTP 400.
         turns.append(.init(isUser: true, text: currentUserText))
-        var rawText = try await ModelChoice.chat.answer(
+        var rawText = try await model.answer(
             ModelRequest(system: Self.systemPrompt, turns: turns, schema: Self.responseSchema))
+        // Now and then the model describes a proposal and leaves its data out. The card would
+        // look fine and fail on „Bestätigen", so it is asked once more; after that the user is.
+        if Self.isProposalWithoutData(rawText) {
+            turns.append(.init(isUser: false, text: rawText))
+            turns.append(.init(isUser: true, text: "Das Feld proposal war leer. Gib dieselbe Antwort noch einmal, mit vollständig ausgefülltem proposal."))
+            rawText = try await model.answer(
+                ModelRequest(system: Self.systemPrompt, turns: turns, schema: Self.responseSchema))
+            if Self.isProposalWithoutData(rawText) {
+                return "[CLARIFICATION] Das habe ich nicht ganz verstanden. Sag mir bitte noch einmal, was ich eintragen soll und wann."
+            }
+        }
         // Map the structured JSON answer to the tagged format ResponseParser expects.
         // If the model ever returns non-JSON text, it is passed on unchanged.
         if let tagged = Self.taggedText(fromStructuredJSON: rawText) {
@@ -265,7 +283,7 @@ final class InternalAssistantClient {
                 "createEvent", "createTask", "createRoutine", "skipRoutine",
                 "updateRoutine", "setSleepWindow", "startRecoveryDay"
             ]],
-            "title": nullable("string"), "date": nullable("string"),
+            "title": nullable("string"), "date": nullable("string"), "endDate": nullable("string"),
             "startHour": nullable("integer"), "startMinute": nullable("integer"),
             "endHour": nullable("integer"), "endMinute": nullable("integer"),
             "isAllDay": nullable("boolean"), "isLocked": nullable("boolean"),
@@ -297,6 +315,12 @@ final class InternalAssistantClient {
             "required": ["type", "text", "proposal"]
         ]
     }()
+
+    static func isProposalWithoutData(_ raw: String) -> Bool {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              obj["type"] as? String == "proposal" else { return false }
+        return (obj["proposal"] as? [String: Any])?["type"] as? String == nil
+    }
 
     /// Maps a structured JSON answer to the tagged text format ResponseParser expects:
     /// `[TAG] text`, plus `\n[PROPOSAL_DATA]{…}[/PROPOSAL_DATA]` for proposals.

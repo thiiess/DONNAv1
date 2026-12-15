@@ -33,9 +33,18 @@ import SwiftData
 
     var recurrence: EventRecurrence? { recurrenceRaw.flatMap(EventRecurrence.init(rawValue:)) }
 
+    /// Holidays: whole days, more than one. Stored as 00:00 of the first to 23:59 of the last.
+    var isMultiDay: Bool { !isAnnual && spansWholeDay && !Calendar.current.isDate(startTime, inSameDayAs: endTime) }
+
+    /// End of a whole-day entry that lasts until `day`.
+    static func endOfDay(_ day: Date) -> Date {
+        Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day
+    }
+
     /// Whether the event shows up on `day`. Annual ones are stored once and return every year.
     func occurs(on day: Date, calendar cal: Calendar = .current) -> Bool {
         if cal.isDate(startTime, inSameDayAs: day) { return true }
+        if !isAnnual { return isMultiDay && day >= startTime && day <= endTime }
         guard isAnnual, day > startTime else { return false }
         let a = cal.dateComponents([.month, .day], from: startTime)
         let b = cal.dateComponents([.month, .day], from: day)

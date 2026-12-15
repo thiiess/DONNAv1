@@ -66,4 +66,23 @@ final class StructuredOutputTests: XCTestCase {
         XCTAssertFalse(GeminiModel.isRetryable(.apiError(400, "")))
         XCTAssertFalse(GeminiModel.isRetryable(.missingAPIKey))
     }
+
+    private final class Scripted: AssistantModel, @unchecked Sendable {
+        let name = "Test"
+        var answers: [String]
+        init(_ answers: [String]) { self.answers = answers }
+        func answer(_ request: ModelRequest) async throws -> String { answers.removeFirst() }
+    }
+
+    func testProposalWithoutDataIsAskedForOnceMore() async throws {
+        let empty = #"{"type":"proposal","text":"Urlaub","proposal":null}"#
+        let full = #"{"type":"proposal","text":"Urlaub","proposal":{"type":"createEvent","title":"Urlaub","date":"2027-03-01"}}"#
+        var client = InternalAssistantClient()
+        client.model = Scripted([empty, full])
+        let second = try await client.send(contextJSON: "{}", userMessage: "Urlaub")
+        XCTAssertTrue(second.contains("[PROPOSAL_DATA]"), second)
+        client.model = Scripted([empty, empty])
+        let gaveUp = try await client.send(contextJSON: "{}", userMessage: "Urlaub")
+        XCTAssertTrue(gaveUp.hasPrefix("[CLARIFICATION]"), gaveUp)
+    }
 }

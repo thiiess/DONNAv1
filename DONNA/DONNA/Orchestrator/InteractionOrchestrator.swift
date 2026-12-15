@@ -416,7 +416,7 @@ final class InteractionOrchestrator {
             let end: Date
             if isAllDay || isAnnual {
                 start = cal.startOfDay(for: base)
-                end   = cal.date(bySettingHour: 23, minute: 59, second: 0, of: base) ?? base
+                end   = CalendarEvent.endOfDay(isAnnual ? base : lastDay(data, from: base))
             } else {
                 let startHour = data["startHour"]   as? Int ?? 9
                 let startMin  = data["startMinute"] as? Int ?? 0
@@ -497,7 +497,7 @@ final class InteractionOrchestrator {
             var changes = EventChanges(title: (data["title"] as? String).map { .set($0) } ?? .unchanged)
             if data["isAllDay"] as? Bool == true {
                 changes.startTime = .set(cal.startOfDay(for: base))
-                changes.endTime = .set(cal.date(bySettingHour: 23, minute: 59, second: 0, of: base) ?? base)
+                changes.endTime = .set(CalendarEvent.endOfDay(lastDay(data, from: base)))
             } else {
                 guard let s = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base),
                       let e = cal.date(bySettingHour: data["endHour"] as? Int ?? 10, minute: data["endMinute"] as? Int ?? 0, second: 0, of: base) else { return nil }
@@ -539,6 +539,13 @@ final class InteractionOrchestrator {
         default:
             return nil
         }
+    }
+
+    /// Last day of a whole-day entry; anything missing, earlier or longer than a year = one day.
+    private func lastDay(_ data: [String: Any], from first: Date) -> Date {
+        guard let last = (data["endDate"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),
+              last > first, last.timeIntervalSince(first) < 366 * 86_400 else { return first }
+        return last
     }
 
     /// „15 Uhr" without a day means today, or tomorrow if that has passed.

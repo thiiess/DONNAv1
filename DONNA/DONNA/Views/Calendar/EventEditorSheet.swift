@@ -26,6 +26,8 @@ struct EventEditorSheet: View {
     @State private var title: String
     @State private var notes: String
     @State private var day: Date
+    /// Last day of a whole-day entry.
+    @State private var lastDay: Date
     @State private var start: Date
     @State private var end: Date
     @State private var isAllDay: Bool
@@ -41,6 +43,7 @@ struct EventEditorSheet: View {
         _title = State(initialValue: event?.title ?? "")
         _notes = State(initialValue: event?.notes ?? "")
         _day = State(initialValue: start)
+        _lastDay = State(initialValue: event?.isMultiDay == true ? event!.endTime : start)
         _isLocked = State(initialValue: event?.isLocked ?? false)
         _rhythm = State(initialValue: event?.isAnnual == true ? .yearly : .never)
         _prepMinutes = State(initialValue: event?.prepTimeMinutes ?? 0)
@@ -60,7 +63,7 @@ struct EventEditorSheet: View {
     private var times: (start: Date, end: Date) {
         let cal = Calendar.current
         if wholeDay {
-            return (cal.startOfDay(for: day), cal.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day)
+            return (cal.startOfDay(for: day), CalendarEvent.endOfDay(isYearly ? day : max(day, lastDay)))
         }
         func onDay(_ time: Date) -> Date {
             let c = cal.dateComponents([.hour, .minute], from: time)
@@ -75,17 +78,28 @@ struct EventEditorSheet: View {
                                                   sleepWindows: sleepWindows, excludingEventId: event?.id)
     }
 
-    private var canSave: Bool { !trimmedTitle.isEmpty && times.end > times.start && conflict.blockReason == nil }
+    private var canSave: Bool {
+        let daysAreValid = !isAllDay || isYearly || Calendar.current.startOfDay(for: lastDay) >= Calendar.current.startOfDay(for: day)
+        return daysAreValid && !trimmedTitle.isEmpty && times.end > times.start && conflict.blockReason == nil
+    }
 
-    private var deleteActions: [EditorDelete] {
+    private var saveChoices: [EditorChoice] {
+        guard let event, event.seriesID != nil, !wholeDay else { return [] }
+        return [
+            EditorChoice("Nur diesen Termin") { save() },
+            EditorChoice("Diesen und alle folgenden") { save(wholeSeries: true) },
+        ]
+    }
+
+    private var deleteActions: [EditorChoice] {
         guard let event else { return [] }
         let handler = CommandHandler(modelContext: modelContext)
         guard let seriesID = event.seriesID else {
-            return [EditorDelete("Löschen") { _ = handler.execute(.deleteEvent(id: event.id)) }]
+            return [EditorChoice("Löschen") { _ = handler.execute(.deleteEvent(id: event.id)) }]
         }
         return [
-            EditorDelete("Nur diesen Termin") { _ = handler.execute(.deleteEvent(id: event.id)) },
-            EditorDelete("Diesen und alle folgenden") { _ = handler.execute(.deleteEventSeries(seriesID: seriesID, from: event.startTime)) },
+            EditorChoice("Nur diesen Termin") { _ = handler.execute(.deleteEvent(id: event.id)) },
+            EditorChoice("Diesen und alle folgenden") { _ = handler.execute(.deleteEventSeries(seriesID: seriesID, from: event.startTime)) },
         ]
     }
 
@@ -94,16 +108,29 @@ struct EventEditorSheet: View {
             title: event == nil ? "Neuer Termin" : "Termin bearbeiten",
             saveLabel: event == nil ? "Hinzufügen" : "Speichern",
             canSave: canSave,
-            onSave: save,
+            onSave: { save() },
             deleteLabel: event == nil ? nil : "Termin löschen",
             deleteQuestion: event?.isLocked == true && event?.isAnnual == false ? "Fester Termin. Trotzdem löschen?" : nil,
             deleteActions: deleteActions,
+            saveQuestion: "Für welche Termine der Serie?",
+            saveChoices: saveChoices,
             subject: event.map { ChatSubject(kind: .event, id: $0.id, title: $0.title) }
         ) {
             EditorTitleField(prompt: "Was steht an?", text: $title)
 
             EditorSection("Wann") {
-                DatePicker("Tag", selection: $day, displayedComponents: .date)
+                DatePicker(isAllDay && !isYearly ? "Erster Tag" : "Tag", selection: $day, displayedComponents: .date)
+                    .onChange(of: day) { old, new in
+                        // Moving the first day keeps the number of days.
+                        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: old), to: Calendar.current.startOfDay(for: new)).day ?? 0
+                        lastDay = max(new, Calendar.current.date(byAdding: .day, value: days, to: lastDay) ?? new)
+                    }
+                if isAllDay && !isYearly {
+                    DatePicker("Letzter Tag", selection: $lastDay, displayedComponents: .date)
+                    if Calendar.current.startOfDay(for: lastDay) < Calendar.current.startOfDay(for: day) {
+                        ConflictWarningBanner(message: "Der letzte Tag liegt vor dem ersten.", isBlocking: true, icon: "calendar.badge.exclamationmark")
+                    }
+                }
                 Toggle("Ganztägig", isOn: Binding(get: { wholeDay }, set: {
                     isAllDay = $0
                     if $0, case .series = rhythm { rhythm = .never }
@@ -128,7 +155,7 @@ struct EventEditorSheet: View {
 
             EditorSection("Wiederholen") {
                 if event?.seriesID != nil {
-                    Text("Teil einer Serie. Änderungen gelten nur für diesen Termin.")
+                    Text("\(event?.recurrence == nil ? "Teil einer beendeten Serie" : "Serie, " + event!.recurrence!.label). Beim Speichern wählst du, ob es für alle folgenden gilt.")
                         .font(.callout)
                         .foregroundStyle(DS.Colors.textSecondary)
                 } else {
@@ -156,7 +183,7 @@ struct EventEditorSheet: View {
     }
     private var prepOptions: [Int] { Array(Set([0, 15, 30, 60, prepMinutes])).sorted() }
 
-    private func save() {
+    private func save(wholeSeries: Bool = false) {
         guard canSave else { return }
         let handler = CommandHandler(modelContext: modelContext)
         let text = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -171,7 +198,7 @@ struct EventEditorSheet: View {
             changes.isAnnual = .set(isYearly)
             changes.prepTimeMinutes = prep.map { .set($0) } ?? .clear
             changes.notes = text.isEmpty ? .clear : .set(text)
-            _ = handler.execute(.updateEvent(id: event.id, changes: changes))
+            _ = handler.execute(wholeSeries ? .updateEventSeries(from: event.id, changes: changes) : .updateEvent(id: event.id, changes: changes))
         } else if case .series(let recurrence) = rhythm {
             _ = handler.execute(.createEventSeries(title: trimmedTitle, start: from, end: to, locked: isLocked,
                                                    notes: text.isEmpty ? nil : text, recurrence: recurrence))
