@@ -16,7 +16,7 @@ struct DayView: View {
     /// Starts at 6:00, or earlier if something happens earlier that day.
     private var startHour: Int {
         let cal = Calendar.current
-        let hours = timedEvents.map { cal.component(.hour, from: $0.startTime) }
+        let hours = timedEvents.map { cal.component(.hour, from: visibleTimes($0).start) }
             + timedOccurrences.map { cal.component(.hour, from: $0.scheduledDate) }
         return min(6, hours.min() ?? 6)
     }
@@ -30,7 +30,7 @@ struct DayView: View {
 
     private var dayEvents: [CalendarEvent] {
         allEvents
-            .filter { $0.occurs(on: date) }
+            .filter { $0.occurs(on: date) || $0.carriesOver(into: date) }
             .sorted { $0.startTime < $1.startTime }
     }
 
@@ -42,6 +42,14 @@ struct DayView: View {
 
     private var timedEvents: [CalendarEvent] {
         dayEvents.filter { !$0.isAnnual && !$0.spansWholeDay }
+    }
+
+    /// The part of an event that lies on this day.
+    private func visibleTimes(_ event: CalendarEvent) -> (start: Date, end: Date) {
+        let cal = Calendar.current
+        let midnight = cal.startOfDay(for: date)
+        let next = cal.date(byAdding: .day, value: 1, to: midnight) ?? event.endTime
+        return (max(event.startTime, midnight), min(event.endTime, next))
     }
 
     /// Occurrences whose routine was deleted (`routine == nil`) are leftovers and would
@@ -71,7 +79,7 @@ struct DayView: View {
     /// Side-by-side lanes for everything drawn on the grid, events and routines together.
     private var slots: [TimelineID: DayTimelineLayout.Slot] {
         var items = timedEvents.map {
-            DayTimelineLayout.Input(id: TimelineID.event($0.id), start: $0.startTime, end: $0.endTime)
+            DayTimelineLayout.Input(id: TimelineID.event($0.id), start: visibleTimes($0).start, end: visibleTimes($0).end)
         }
         items += timedOccurrences.map {
             DayTimelineLayout.Input(
@@ -89,7 +97,7 @@ struct DayView: View {
     private var focusHour: Int {
         let cal = Calendar.current
         if cal.isDateInToday(date) { return max(startHour, cal.component(.hour, from: .now) - 1) }
-        let first = (timedEvents.map(\.startTime) + timedOccurrences.map(\.scheduledDate)).min()
+        let first = (timedEvents.map { visibleTimes($0).start } + timedOccurrences.map(\.scheduledDate)).min()
         return max(startHour, (first.map { cal.component(.hour, from: $0) } ?? 8) - 1)
     }
 
@@ -286,7 +294,7 @@ struct DayView: View {
 
     /// One look for everything on the grid: quiet surface, coloured edge. Events carry
     /// the accent, routines the colour of their area.
-    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, height: CGFloat) -> some View {
+    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, isEnd: Bool = false, height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             DS.Colors.backgroundTertiary
             Rectangle().fill(color).frame(width: 3).frame(maxHeight: .infinity)
@@ -299,7 +307,7 @@ struct DayView: View {
                         .lineLimit(height > 60 ? 2 : 1)
                 }
                 if height > 40 {
-                    Text(start, format: .dateTime.hour().minute())
+                    Text(isEnd ? "bis \(start, format: .dateTime.hour().minute())" : "\(start, format: .dateTime.hour().minute())")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(DS.Colors.textSecondary)
                 }
@@ -314,10 +322,12 @@ struct DayView: View {
     @ViewBuilder
     private func eventOverlays(width: CGFloat, slots: [TimelineID: DayTimelineLayout.Slot]) -> some View {
         ForEach(timedEvents) { event in
-            let yOff = yOffset(for: event.startTime)
-            let h = max(24, eventHeight(start: event.startTime, end: event.endTime))
+            let part = visibleTimes(event)
+            let isCarriedOver = event.carriesOver(into: date)
+            let yOff = yOffset(for: part.start)
+            let h = max(24, eventHeight(start: part.start, end: part.end))
             let lane = laneFrame(slots[.event(event.id)], width: width)
-            if let prep = event.prepTimeMinutes, prep > 0 {
+            if let prep = event.prepTimeMinutes, prep > 0, !isCarriedOver {
                 // Preparation time: a quiet dashed block right above the event.
                 let prepStart = event.startTime.addingTimeInterval(TimeInterval(-prep * 60))
                 let prepHeight = CGFloat(prep) / 60.0 * hourHeight
@@ -338,7 +348,7 @@ struct DayView: View {
                     .allowsHitTesting(false)
             }
             block(color: DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
-                  title: event.title, start: event.startTime, height: h)
+                  title: event.title, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, height: h)
             .frame(width: lane.width, height: h)
             .contentShape(Rectangle())
             .offset(x: lane.x, y: yOff)

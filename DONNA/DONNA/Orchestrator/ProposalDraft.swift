@@ -116,6 +116,7 @@ struct ProposalDraft {
         case .event:
             if !trimmed.isEmpty { out["title"] = trimmed }
             out["date"] = DateFormatter.isoDate.string(from: date)
+            out.removeValue(forKey: "allowSleepHours")   // was given for the old time
             if extraDays > 0 { out["endDate"] = DateFormatter.isoDate.string(from: lastDay) }
             if !isWholeDay {
                 let (s, e) = normalizedEventTimes
@@ -160,13 +161,20 @@ struct ProposalDraft {
         let e = cal.dateComponents([.hour, .minute], from: end)
         let startMin = (s.hour ?? 0) * 60 + (s.minute ?? 0)
         var endMin = (e.hour ?? 0) * 60 + (e.minute ?? 0)
-        if endMin <= startMin {
+        if endMin < startMin, Self.isOvernight(raw) || endMin <= 6 * 60 {
+            endMin += 24 * 60   // „22 bis 2 Uhr"
+        } else if endMin <= startMin {
             let original = Self.originalLength(raw) ?? 60
             endMin = min(startMin + original, 23 * 60 + 59)
         }
         let day = cal.startOfDay(for: date)
         return (day.addingTimeInterval(TimeInterval(startMin * 60)),
                 day.addingTimeInterval(TimeInterval(endMin * 60)))
+    }
+
+    private static func isOvernight(_ raw: [String: Any]) -> Bool {
+        guard let sh = raw["startHour"] as? Int, let eh = raw["endHour"] as? Int else { return false }
+        return eh * 60 + (raw["endMinute"] as? Int ?? 0) < sh * 60 + (raw["startMinute"] as? Int ?? 0)
     }
 
     private static func originalLength(_ raw: [String: Any]) -> Int? {

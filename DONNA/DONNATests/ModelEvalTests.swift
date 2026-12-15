@@ -34,6 +34,7 @@ final class ModelEvalTests: XCTestCase {
             .init(text: "Lea hat am 3. März Geburtstag", type: "createEvent", expect: ["isAnnual": true]),
             .init(text: "Urlaub von morgen bis \(germanDay(5))", type: "createEvent", expect: ["date": iso(1), "endDate": iso(5), "isAllDay": true]),
             .init(text: "Festival vom \(germanDay(20)) bis \(germanDay(22))", type: "createEvent", expect: ["date": iso(20), "endDate": iso(22), "isAllDay": true]),
+            .init(text: "Morgen Party von 22 bis 2 Uhr", type: "createEvent", expect: ["date": iso(1), "startHour": 22, "endHour": 2]),
             .init(text: "Wie wird das Wetter morgen?", type: nil),
             .init(text: "Danke dir", type: nil),
         ]

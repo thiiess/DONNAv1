@@ -102,6 +102,7 @@ final class InternalAssistantClient {
     "gesperrt", "nicht verschiebbar", "fix" → isLocked: true
     "Geburtstag", "Jahrestag", "jedes Jahr am" → isAnnual: true (isAllDay + isLocked automatisch true)
     Enduhrzeit explizit genannt → direkt übernehmen, nie nachfragen
+    Geht es über Mitternacht ("Party von 22 bis 2 Uhr") → date = Tag des Beginns, endHour darf kleiner als startHour sein
     Dauer genannt ("2 Stunden", "90 Minuten") → Endzeit berechnen
     Zusatzkontext / Beschreibung → als notes übergeben
     "jeden Dienstag", "immer dienstags", "wöchentlich", "jede Woche" → recurrence: "weekly"

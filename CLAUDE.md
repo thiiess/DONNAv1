@@ -61,7 +61,6 @@ User input → InteractionOrchestrator → CommandHandler → SwiftData models
 5. **Raw API errors shown to user** — FIXED. 503/429/401 mapped to German strings. Retry logic (3 attempts, 2s delay). Debug labels in DEBUG builds only: `[Debug: 503 Gemini]`, `[Debug: parse error — missingTypeTag]`.
 
 ### ⚠️ Known remaining issues
-- An existing single event cannot be turned into a series; timed events end on the day they start.
 - **No sync** between Mac and iPhone (needs the paid developer account). Export/import in the settings is the manual way.
 - **Proposal edit by voice** ("lieber 30 Minuten später" as a chat reply) is not supported — the card's „Ändern" editor covers the manual case.
 
@@ -128,6 +127,9 @@ Check every file you touch — missing guards cause build failures on macOS.
 ### Series and several days
 - `updateEventSeries(from:changes:)` changes an instance and all later ones; a new day moves every instance by the same number of days. All or nothing: one instance in the sleep window blocks the change.
 - Holidays etc. are whole-day events whose `endTime` is 23:59 of the last day (`isMultiDay`). No extra field. They never conflict with timed events. In proposals the last day is `endDate`.
+- Timed events may end the next day (end before start = +1 day, in the editor, `buildCommand`, `ProposalDraft`). They belong to their first day; only `DayView` also draws the rest via `carriesOver(into:)`.
+- Sleep hours: DONNA never plans into them on her own (`.blocked`), but the user may: the editor asks once for a new time, the chat turns the block into „Trotzdem eintragen?" (`allowSleepHours`). Never refuse the user's own party.
+- `repeatEvent` turns a single event into a series; its undo restores the original first, then deletes the rest.
 - A proposal without data is asked for once more in `InternalAssistantClient.send`, then turned into a question. Never show a card that cannot be confirmed.
 
 ### Sky widget (B3)

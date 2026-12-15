@@ -56,7 +56,7 @@ struct ConflictResult {
     var blockReason: String? {
         guard let window = blockedBySleepWindows.first else { return nil }
         let range = ConflictResult.timeRange(window.bedtime, window.wakeTime)
-        return "Liegt im Schlafschutzfenster (\(range))."
+        return "Liegt in deiner Schlafzeit (\(range))."
     }
 
     private static func timeRange(_ start: Date, _ end: Date) -> String {

@@ -136,8 +136,8 @@ enum EntryTalk {
             let end = start.addingTimeInterval(TimeInterval((c.durationMinutes ?? length) * 60))
             let title = c.title ?? event.title
             let s = cal.dateComponents([.hour, .minute], from: start)
-            // An event ends on the day it starts (see EventEditorSheet).
-            let e = cal.isDate(end, inSameDayAs: start) ? cal.dateComponents([.hour, .minute], from: end) : DateComponents(hour: 23, minute: 59)
+            // An end before the start means the next day (see buildCommand).
+            let e = cal.dateComponents([.hour, .minute], from: end)
             var json: [String: Any] = [
                 "type": "updateEvent", "eventID": event.id.uuidString, "title": title,
                 "date": DateFormatter.isoDate.string(from: start), "isAllDay": wholeDay, "isAnnual": event.isAnnual,

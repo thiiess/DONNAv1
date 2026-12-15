@@ -20,6 +20,7 @@ enum DemoData {
         _ = h.execute(.createEvent(title: "Zahnarzt", start: at(1, 9, 30), end: at(1, 10, 15), locked: false, notes: nil, prepMinutes: 30))
         _ = h.execute(.createEvent(title: "Geburtstag Oma", start: at(0, 0), end: at(0, 23, 59), locked: true, notes: nil, isAnnual: true))
         _ = h.execute(.createEvent(title: "Urlaub", start: cal.startOfDay(for: at(5, 0)), end: CalendarEvent.endOfDay(at(9, 0)), locked: false, notes: nil))
+        _ = h.execute(.createEvent(title: "Party bei Lea", start: at(3, 21), end: at(4, 2), locked: false, notes: nil, allowsSleepHours: true))
         _ = h.execute(.createEventSeries(title: "Fußball", start: at(2, 18), end: at(2, 20), locked: false, notes: nil, recurrence: .weekly))
         _ = h.execute(.createTask(title: "Folien abgeben", dueDate: at(0, 18), priority: .high, dueTimeIncluded: true))
         _ = h.execute(.createTask(title: "Paket zur Post bringen", dueDate: cal.startOfDay(for: .now), priority: .none))
@@ -63,6 +64,7 @@ struct DemoSheet: ViewModifier {
             case "eventEdit": DemoPick<CalendarEvent> { EventEditorSheet(event: $0) } match: { $0.title == "Zahnarzt" }
             case "seriesEdit": DemoPick<CalendarEvent> { EventEditorSheet(event: $0) } match: { $0.seriesID != nil }
             case "multiEdit": DemoPick<CalendarEvent> { EventEditorSheet(event: $0) } match: { $0.isMultiDay }
+            case "partyEdit": DemoPick<CalendarEvent> { EventEditorSheet(event: $0) } match: { $0.title.hasPrefix("Party") }
             case "taskEdit": DemoPick<DONNATask> { TaskEditorSheet(task: $0) } match: { $0.title == "Folien abgeben" }
             case "routineEdit": DemoPick<Routine> { RoutineEditorSheet(routine: $0) } match: { $0.title == "Gym" }
             case "routineDetail": NavigationStack { DemoPick<Routine> { RoutineDetailView(routine: $0) } match: { $0.title == "Sport" } }

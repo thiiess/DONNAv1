@@ -24,6 +24,8 @@ struct EventChanges {
     var startTime: FieldChange<Date> = .unchanged
     var endTime: FieldChange<Date> = .unchanged
     var isLocked: FieldChange<Bool> = .unchanged
+    /// The user was told that the time is in the sleep hours and wants it anyway.
+    var allowsSleepHours = false
     var isAnnual: FieldChange<Bool> = .unchanged
     var notes: FieldChange<String> = .unchanged
     var prepTimeMinutes: FieldChange<Int> = .unchanged
@@ -76,11 +78,13 @@ enum DONNACommand {
     case deleteTask(id: UUID)
 
     // Calendar
-    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil)
+    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false)
     case updateEvent(id: UUID, changes: EventChanges)
     case deleteEvent(id: UUID)
     /// Creates a recurring series: one CalendarEvent per occurrence, `eventSeriesHorizonWeeks` ahead.
-    case createEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence)
+    case createEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false)
+    /// Saves `changes` and turns the single event into the first one of a series.
+    case repeatEvent(id: UUID, changes: EventChanges, recurrence: EventRecurrence)
     /// Deletes the series instances starting on or after `from` and ends the series there.
     case deleteEventSeries(seriesID: UUID, from: Date)
     /// Applies the new values of the instance `id` to it and every later one of its series.
@@ -227,7 +231,8 @@ final class CommandHandler {
 
         if case .success = result, let label {
             if let seriesID = createdSeries {
-                undoManager.register(.createdSeries(seriesID), label: label)
+                // Restoring the original first takes it out of the series again.
+                undoManager.register(before.map { .multiple([$0, .createdSeries(seriesID)]) } ?? .createdSeries(seriesID), label: label)
             } else if let (kind, id) = createdObject {
                 undoManager.register(.created(kind, id: id), label: label)
             } else if let before {
@@ -250,7 +255,7 @@ final class CommandHandler {
         case .createEvent:              return "Termin erstellt"
         case .updateEvent:              return "Termin geändert"
         case .deleteEvent:              return "Termin gelöscht"
-        case .createEventSeries:        return "Terminserie erstellt"
+        case .createEventSeries, .repeatEvent: return "Terminserie erstellt"
         case .deleteEventSeries:        return "Terminserie gelöscht"
         case .updateEventSeries:        return "Terminserie geändert"
         case .createRoutine:            return "Routine erstellt"
@@ -282,7 +287,7 @@ final class CommandHandler {
         case let .updateTask(id, _), let .completeTask(id), let .reopenTask(id), let .deleteTask(id):
             return fetchAll(DONNATask.self).first { $0.id == id }.map { .task($0.snapshot()) }
 
-        case let .updateEvent(id, _), let .deleteEvent(id):
+        case let .updateEvent(id, _), let .deleteEvent(id), let .repeatEvent(id, _, _):
             return fetchAll(CalendarEvent.self).first { $0.id == id }.map { .calendarEvent($0.snapshot()) }
 
         case let .deleteEventSeries(seriesID, _):
@@ -348,14 +353,16 @@ final class CommandHandler {
         case let .deleteTask(id):
             return handleDeleteTask(id: id)
 
-        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes):
-            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes)
+        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes, allowsSleepHours):
+            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes, allowsSleepHours: allowsSleepHours)
         case let .updateEvent(id, changes):
             return handleUpdateEvent(id: id, changes: changes)
         case let .deleteEvent(id):
             return handleDeleteEvent(id: id)
-        case let .createEventSeries(title, start, end, locked, notes, recurrence):
-            return handleCreateEventSeries(title: title, start: start, end: end, locked: locked, notes: notes, recurrence: recurrence)
+        case let .createEventSeries(title, start, end, locked, notes, recurrence, allowsSleepHours):
+            return handleCreateEventSeries(title: title, start: start, end: end, locked: locked, notes: notes, recurrence: recurrence, allowsSleepHours: allowsSleepHours)
+        case let .repeatEvent(id, changes, recurrence):
+            return handleRepeatEvent(id: id, changes: changes, recurrence: recurrence)
         case let .deleteEventSeries(seriesID, from):
             return handleDeleteEventSeries(seriesID: seriesID, from: from)
         case let .updateEventSeries(id, changes):
@@ -502,7 +509,7 @@ final class CommandHandler {
         (try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []
     }
 
-    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil) -> CommandResult {
+    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false) -> CommandResult {
         let cal = Calendar.current
         let actualLocked = locked || isAnnual
         let actualStart: Date
@@ -518,7 +525,7 @@ final class CommandHandler {
             start: actualStart,
             end: actualEnd,
             against: fetchEvents(),
-            sleepWindows: fetchSleepWindows()
+            sleepWindows: allowsSleepHours ? [] : fetchSleepWindows()
         )
         if let reason = conflicts.blockReason { return .blocked(reason: reason) }
 
@@ -549,7 +556,7 @@ final class CommandHandler {
                 start: newStart,
                 end: newEnd,
                 against: all,
-                sleepWindows: fetchSleepWindows(),
+                sleepWindows: changes.allowsSleepHours ? [] : fetchSleepWindows(),
                 excludingEventId: event.id
             )
             if let reason = conflicts.blockReason { return .blocked(reason: reason) }
@@ -591,16 +598,18 @@ final class CommandHandler {
     /// Returns (created, skipped, overlapping).
     private func materializeSeries(
         seriesID: UUID, title: String, first: Date, duration: TimeInterval, locked: Bool,
-        notes: String?, recurrence: EventRecurrence, horizon: Date, prepMinutes: Int? = nil
+        notes: String?, recurrence: EventRecurrence, horizon: Date, prepMinutes: Int? = nil, allowsSleepHours: Bool = false
     ) -> (created: Int, skipped: Int, overlaps: Int) {
         let cal = Calendar.current
         var created = 0, skipped = 0, overlaps = 0
         var start = first
         var lastGenerated: Date?
-        let sleep = fetchSleepWindows()
+        let sleep = allowsSleepHours ? [] : fetchSleepWindows()
+        // Once, not per instance: the new ones are weeks apart and cannot overlap each other.
+        let existing = fetchEvents()
         while start <= horizon {
             let end = start.addingTimeInterval(duration)
-            let check = conflictDetector.checkTimedEvent(start: start, end: end, against: fetchEvents(), sleepWindows: sleep)
+            let check = conflictDetector.checkTimedEvent(start: start, end: end, against: existing, sleepWindows: sleep)
             if check.blockReason != nil {
                 skipped += 1
             } else {
@@ -626,13 +635,13 @@ final class CommandHandler {
         Calendar.current.date(byAdding: .weekOfYear, value: Self.eventSeriesHorizonWeeks, to: date) ?? date
     }
 
-    private func handleCreateEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence) -> CommandResult {
+    private func handleCreateEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false) -> CommandResult {
         guard end > start else { return .failure(.validationFailed(reason: "Ende liegt vor dem Beginn.")) }
         let seriesID = UUID()
         let result = materializeSeries(
             seriesID: seriesID, title: title, first: start, duration: end.timeIntervalSince(start),
             locked: locked, notes: notes, recurrence: recurrence,
-            horizon: max(seriesHorizon(), start)
+            horizon: max(seriesHorizon(), start), allowsSleepHours: allowsSleepHours
         )
         guard result.created > 0 else {
             modelContext.rollback()
@@ -652,6 +661,30 @@ final class CommandHandler {
                 : "\(result.skipped) Termine lagen im Schlaffenster und wurden ausgelassen.")
         }
         return persist(warning: hints.isEmpty ? nil : hints.joined(separator: " "))
+    }
+
+    private func handleRepeatEvent(id: UUID, changes: EventChanges, recurrence: EventRecurrence) -> CommandResult {
+        let updated = handleUpdateEvent(id: id, changes: changes)
+        guard case .success(let warning) = updated else { return updated }
+        guard let event = fetchEvents().first(where: { $0.id == id }), event.seriesID == nil, !event.isAnnual, !event.spansWholeDay else {
+            return .failure(.validationFailed(reason: "Dieser Termin kann keine Serie werden."))
+        }
+        let seriesID = UUID()
+        event.seriesID = seriesID
+        event.recurrenceRaw = recurrence.rawValue
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var next = event.startTime
+        repeat {
+            guard let later = cal.date(byAdding: .weekOfYear, value: recurrence.intervalWeeks, to: next) else { break }
+            next = later
+        } while next < today
+        _ = materializeSeries(
+            seriesID: seriesID, title: event.title, first: next, duration: event.endTime.timeIntervalSince(event.startTime),
+            locked: event.isLocked, notes: event.notes, recurrence: recurrence, horizon: max(seriesHorizon(), next),
+            prepMinutes: event.prepTimeMinutes, allowsSleepHours: changes.allowsSleepHours)
+        createdSeries = seriesID
+        return persist(warning: warning)
     }
 
     private func handleDeleteEventSeries(seriesID: UUID, from: Date) -> CommandResult {
@@ -683,7 +716,7 @@ final class CommandHandler {
         let length = end.timeIntervalSince(start)
         let moves = start != edited.startTime || end != edited.endTime
         let others = all.filter { $0.seriesID != seriesID }
-        let sleep = fetchSleepWindows()
+        let sleep = changes.allowsSleepHours ? [] : fetchSleepWindows()
         let cutoff = edited.startTime
 
         var overlaps = 0
@@ -751,7 +784,9 @@ final class CommandHandler {
                 first: cal.date(bySettingHour: cal.component(.hour, from: latest.startTime),
                                 minute: cal.component(.minute, from: latest.startTime), second: 0, of: next) ?? next,
                 duration: latest.endTime.timeIntervalSince(latest.startTime),
-                locked: latest.isLocked, notes: latest.notes, recurrence: recurrence, horizon: horizon, prepMinutes: latest.prepTimeMinutes
+                locked: latest.isLocked, notes: latest.notes, recurrence: recurrence, horizon: horizon, prepMinutes: latest.prepTimeMinutes,
+                // Whoever put the series there wanted that time.
+                allowsSleepHours: conflictDetector.checkTimedEvent(start: latest.startTime, end: latest.endTime, against: [], sleepWindows: fetchSleepWindows()).isBlocked
             )
             changed = changed || result.created > 0
         }

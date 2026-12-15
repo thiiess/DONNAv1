@@ -253,6 +253,14 @@ final class InteractionOrchestrator {
                 persistSystemMessage("Erledigt.")
             }
         case .blocked(let reason):
+            // Sleep hours are the user's own rule: ask once more instead of refusing.
+            if let again = allowingSleepHours(jsonStr) {
+                pendingProposalJSON = again
+                currentProposal = reason + " Trotzdem eintragen?"
+                persistSystemMessage(currentProposal ?? "")
+                phase = .awaitingConsent
+                return
+            }
             currentExplanation = reason
             phase = .blocked
             return
@@ -262,6 +270,15 @@ final class InteractionOrchestrator {
         }
         phase = .idle
         continueCheckIn(accepted: succeeded)
+    }
+
+    /// The same proposal with the user's permission for the sleep hours. nil if it is not an
+    /// event or was already allowed.
+    private func allowingSleepHours(_ json: String) -> String? {
+        guard var data = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              ["createEvent", "updateEvent"].contains(data["type"] as? String ?? ""), data["allowSleepHours"] == nil else { return nil }
+        data["allowSleepHours"] = true
+        return (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
     }
 
     // MARK: - Existing entries
@@ -426,14 +443,16 @@ final class InteractionOrchestrator {
                       let e = cal.date(bySettingHour: endHour,   minute: endMin,   second: 0, of: base)
                 else { return nil }
                 start = s
-                end   = e
+                // „22 bis 2 Uhr" ends the next day.
+                end   = e <= s ? cal.date(byAdding: .day, value: 1, to: e) ?? e : e
             }
             if !(isAllDay || isAnnual),
                let recurrence = (data["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) {
-                return .createEventSeries(title: title, start: start, end: end, locked: isLocked, notes: notes, recurrence: recurrence)
+                return .createEventSeries(title: title, start: start, end: end, locked: isLocked, notes: notes, recurrence: recurrence, allowsSleepHours: data["allowSleepHours"] as? Bool ?? false)
             }
             let prep = (data["prepMinutes"] as? Int).flatMap { $0 > 0 ? $0 : nil }
-            return .createEvent(title: title, start: start, end: end, locked: isLocked, notes: notes, isAnnual: isAnnual, prepMinutes: prep)
+            return .createEvent(title: title, start: start, end: end, locked: isLocked, notes: notes, isAnnual: isAnnual, prepMinutes: prep,
+                                allowsSleepHours: data["allowSleepHours"] as? Bool ?? false)
 
         case "createTask":
             let title      = data["title"]    as? String ?? "Aufgabe"
@@ -502,9 +521,10 @@ final class InteractionOrchestrator {
                 guard let s = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base),
                       let e = cal.date(bySettingHour: data["endHour"] as? Int ?? 10, minute: data["endMinute"] as? Int ?? 0, second: 0, of: base) else { return nil }
                 changes.startTime = .set(s)
-                changes.endTime = .set(e)
+                changes.endTime = .set(e <= s ? cal.date(byAdding: .day, value: 1, to: e) ?? e : e)
                 if let prep = data["prepMinutes"] as? Int { changes.prepTimeMinutes = prep > 0 ? .set(prep) : .clear }
             }
+            changes.allowsSleepHours = data["allowSleepHours"] as? Bool ?? false
             return .updateEvent(id: id, changes: changes)
         case "deleteEvent":        return id("eventID").map { .deleteEvent(id: $0) }
         case "completeTask":       return id("taskID").map { .completeTask(id: $0) }

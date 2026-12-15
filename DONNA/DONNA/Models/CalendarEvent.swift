@@ -36,6 +36,13 @@ import SwiftData
     /// Holidays: whole days, more than one. Stored as 00:00 of the first to 23:59 of the last.
     var isMultiDay: Bool { !isAnnual && spansWholeDay && !Calendar.current.isDate(startTime, inSameDayAs: endTime) }
 
+    /// A timed event that began the day before and is still going on `day` („Party" until 2:00).
+    /// Only the day view draws it twice; everywhere else it belongs to the day it starts.
+    func carriesOver(into day: Date, calendar cal: Calendar = .current) -> Bool {
+        let midnight = cal.startOfDay(for: day)
+        return !isAnnual && !spansWholeDay && startTime < midnight && endTime > midnight
+    }
+
     /// End of a whole-day entry that lasts until `day`.
     static func endOfDay(_ day: Date) -> Date {
         Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day

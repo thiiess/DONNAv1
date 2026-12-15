@@ -69,7 +69,9 @@ struct EventEditorSheet: View {
             let c = cal.dateComponents([.hour, .minute], from: time)
             return cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: day) ?? time
         }
-        return (onDay(start), onDay(end))
+        let from = onDay(start), to = onDay(end)
+        // „22:00 bis 2:00" ends the next day.
+        return (from, to < from ? cal.date(byAdding: .day, value: 1, to: to) ?? to : to)
     }
 
     private var conflict: ConflictResult {
@@ -80,15 +82,30 @@ struct EventEditorSheet: View {
 
     private var canSave: Bool {
         let daysAreValid = !isAllDay || isYearly || Calendar.current.startOfDay(for: lastDay) >= Calendar.current.startOfDay(for: day)
-        return daysAreValid && !trimmedTitle.isEmpty && times.end > times.start && conflict.blockReason == nil
+        return daysAreValid && !trimmedTitle.isEmpty && times.end > times.start
     }
 
+    /// Sleep hours are the user's own rule, so the user may break it, but not by accident.
+    /// Asked about a new time only, not again when just the title of a party changes.
+    private var isInSleepHours: Bool {
+        let isNewTime = event.map { $0.startTime != times.start || $0.endTime != times.end } ?? true
+        return isNewTime && conflict.blockReason != nil
+    }
+
+    private var saveQuestion: String {
+        let sleep = isInSleepHours ? (conflict.blockReason ?? "") + " " : ""
+        return sleep + (isEditingSeries ? "Für welche Termine der Serie?" : "Trotzdem eintragen?")
+    }
+    private var isEditingSeries: Bool { event?.seriesID != nil && !wholeDay }
+
     private var saveChoices: [EditorChoice] {
-        guard let event, event.seriesID != nil, !wholeDay else { return [] }
-        return [
-            EditorChoice("Nur diesen Termin") { save() },
-            EditorChoice("Diesen und alle folgenden") { save(wholeSeries: true) },
-        ]
+        if isEditingSeries {
+            return [
+                EditorChoice("Nur diesen Termin") { save() },
+                EditorChoice("Diesen und alle folgenden") { save(wholeSeries: true) },
+            ]
+        }
+        return isInSleepHours ? [EditorChoice("Trotzdem eintragen") { save() }] : []
     }
 
     private var deleteActions: [EditorChoice] {
@@ -112,7 +129,7 @@ struct EventEditorSheet: View {
             deleteLabel: event == nil ? nil : "Termin löschen",
             deleteQuestion: event?.isLocked == true && event?.isAnnual == false ? "Fester Termin. Trotzdem löschen?" : nil,
             deleteActions: deleteActions,
-            saveQuestion: "Für welche Termine der Serie?",
+            saveQuestion: saveQuestion,
             saveChoices: saveChoices,
             subject: event.map { ChatSubject(kind: .event, id: $0.id, title: $0.title) }
         ) {
@@ -145,10 +162,18 @@ struct EventEditorSheet: View {
                     DatePicker("Bis", selection: $end, displayedComponents: .hourAndMinute)
                 }
                 if !wholeDay && times.end <= times.start {
-                    ConflictWarningBanner(message: "Das Ende liegt vor dem Anfang. Ein Termin geht höchstens bis Mitternacht.", isBlocking: true, icon: "clock.badge.exclamationmark")
-                } else if let reason = conflict.blockReason {
-                    ConflictWarningBanner(message: reason, isBlocking: true)
-                } else if let warning = conflict.overlapWarning {
+                    ConflictWarningBanner(message: "Anfang und Ende sind gleich.", isBlocking: true, icon: "clock.badge.exclamationmark")
+                } else {
+                    if !wholeDay && !Calendar.current.isDate(times.start, inSameDayAs: times.end) {
+                        Text("Endet am \(times.end.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).weekday(.wide).day().month(.wide))).")
+                            .font(.caption)
+                            .foregroundStyle(DS.Colors.textSecondary)
+                    }
+                    if let reason = conflict.blockReason {
+                        ConflictWarningBanner(message: reason, isBlocking: false, icon: "moon.zzz")
+                    }
+                }
+                if let warning = conflict.overlapWarning {
                     ConflictWarningBanner(message: warning, isBlocking: false)
                 }
             }
@@ -177,9 +202,9 @@ struct EventEditorSheet: View {
         }
     }
 
-    /// Neither an existing single event nor a whole-day one can become a series yet.
+    /// Whole-day events cannot be a series.
     private var rhythms: [Repeat] {
-        event == nil && !isAllDay ? [.never, .series(.weekly), .series(.biweekly), .yearly] : [.never, .yearly]
+        !isAllDay ? [.never, .series(.weekly), .series(.biweekly), .yearly] : [.never, .yearly]
     }
     private var prepOptions: [Int] { Array(Set([0, 15, 30, 60, prepMinutes])).sorted() }
 
@@ -198,13 +223,18 @@ struct EventEditorSheet: View {
             changes.isAnnual = .set(isYearly)
             changes.prepTimeMinutes = prep.map { .set($0) } ?? .clear
             changes.notes = text.isEmpty ? .clear : .set(text)
+            changes.allowsSleepHours = true
+            if case .series(let recurrence) = rhythm {
+                _ = handler.execute(.repeatEvent(id: event.id, changes: changes, recurrence: recurrence))
+                return
+            }
             _ = handler.execute(wholeSeries ? .updateEventSeries(from: event.id, changes: changes) : .updateEvent(id: event.id, changes: changes))
         } else if case .series(let recurrence) = rhythm {
             _ = handler.execute(.createEventSeries(title: trimmedTitle, start: from, end: to, locked: isLocked,
-                                                   notes: text.isEmpty ? nil : text, recurrence: recurrence))
+                                                   notes: text.isEmpty ? nil : text, recurrence: recurrence, allowsSleepHours: true))
         } else {
             _ = handler.execute(.createEvent(title: trimmedTitle, start: from, end: to, locked: isLocked || isYearly,
-                                             notes: text.isEmpty ? nil : text, isAnnual: isYearly, prepMinutes: prep))
+                                             notes: text.isEmpty ? nil : text, isAnnual: isYearly, prepMinutes: prep, allowsSleepHours: true))
         }
     }
 }

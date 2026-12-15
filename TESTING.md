@@ -57,6 +57,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Serie ab einem Termin ändern, Wochentag verschieben, Undo, Schlafenszeit blockiert ganz oder gar nicht
 - Mehrtägige Termine: an jedem Tag sichtbar, per Chat verschieben, Vorschlag ändern
 
+## `OvernightTests.swift` (16.12.2026)
+- Termine über Mitternacht, Schlafzeit nur nach Rückfrage, Einzeltermin wird Serie und zurück
+- Belastungstest mit einem halben Jahr Daten (1260 Routine-Einträge, 500 Termine, 300 Aufgaben)
+
 ## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)
 ```bash
 TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -scheme DONNA -destination 'platform=macOS' -only-testing:DONNATests/ModelEvalTests
