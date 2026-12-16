@@ -67,6 +67,8 @@ struct LearnBar: View {
                         Text(Self.status(session, at: context.date)).font(.caption).foregroundStyle(DS.Colors.textSecondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    Button { board.apply(.finish, to: session.id) } label: { Image(systemName: "checkmark") }
+                        .buttonStyle(.donna(.secondary)).accessibilityLabel("Fertig für heute").help("Fertig für heute")
                     Button(session.isPaused ? "Weiter" : "Pause") { board.apply(session.isPaused ? .resume : .pause, to: session.id) }.buttonStyle(.donna)
                 }
                 .padding(12)
@@ -103,6 +105,11 @@ struct LearnSheet: View {
                         dismiss()
                     }
                     .buttonStyle(.donna(.primary, fillsWidth: true))
+                    Button("Fertig für heute") {
+                        board.apply(.finish, to: id)
+                        dismiss()
+                    }
+                    .buttonStyle(.donna(.secondary, fillsWidth: true))
                 }
                 Toggle("An Pausen erinnern", isOn: Binding(get: { !session.isQuiet }, set: { board.apply(.quiet(!$0), to: id) })).tint(DS.Colors.warmAccent)
             }
@@ -113,9 +120,9 @@ struct LearnSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Colors.backgroundPrimary)
         #if os(macOS)
-        .frame(width: 420, height: 340)
+        .frame(width: 420, height: 390)
         #else
-        .presentationDetents([.height(360), .large])
+        .presentationDetents([.height(420), .large])
         #endif
     }
 }

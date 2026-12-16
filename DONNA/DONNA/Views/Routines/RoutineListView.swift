@@ -119,7 +119,7 @@ struct OccurrenceRow: View {
                     } else if !isSettled, occurrence.routine?.isFlexible == true {
                         Text("Uhrzeit offen")
                     }
-                    Text("\(occurrence.minutes) Min")
+                    Text("\(occurrence.status == .completed ? occurrence.doneMinutes : occurrence.minutes) Min")
                     if let place = occurrence.place { Text(place).lineLimit(1) }
                 }
                 .font(.caption.monospacedDigit())
@@ -131,6 +131,7 @@ struct OccurrenceRow: View {
                     Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
                 } else {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
+                    if occurrence.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occurrence.id, minutes: 10)) } }
                     Button("Uhrzeit und Ort für heute …") { picksTime = true }
                     Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
                     Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }

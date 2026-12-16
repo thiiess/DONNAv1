@@ -48,6 +48,7 @@ final class ProactiveMonitor {
         detectCalendarConflicts(modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
+        if let hint = PlanFit.hint(modelContext: modelContext), post(hint, modelContext: modelContext) { PlanFit.markAsked(hint.key) }
         if let hint = Preparation.hint(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
         for hint in DayAdvisor.hints(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
         detectSomedayStack(modelContext: modelContext)

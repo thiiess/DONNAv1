@@ -73,7 +73,7 @@ final class EveningRecapTests: XCTestCase {
         add("Sport", at: at(-2, 9), .skipped, reason: CommandHandler.recoverySkipReason)
         let start = WeeklyCheckIn.start(modelContext: context)
         let next = WeeklyCheckIn.answer("Feste Zeiten", state: start.state!, modelContext: context)
-        XCTAssertTrue(next.text.contains("Sport hat 1 von 5 Mal stattgefunden. Notiert hast du: Keine Zeit (2-mal), Vergessen."), next.text)
+        XCTAssertTrue(next.text.contains("Sport war einmal dran, geplant war öfter. Notiert hast du: Keine Zeit (2-mal), Vergessen."), next.text)
         XCTAssertEqual(next.quickReplies.first, "Keine Zeit")
         XCTAssertEqual(next.quickReplies.filter { $0 == "Vergessen" }.count, 1)
         XCTAssertEqual(WeeklyCheckIn.reason(in: "Keine Zeit"), .time)
@@ -87,6 +87,8 @@ final class EveningRecapTests: XCTestCase {
         add("Sport", at: weekday(0), .completed); add("Sport", at: weekday(1), .completed)
         add("Sport", at: weekday(2), .skipped, reason: "Keine Kraft"); add("Sport", at: weekday(3), .skipped, reason: "Keine Kraft")
         let text = ProactiveMonitor().buildWeeklySummaryText(modelContext: context, referenceDate: weekday(6))
-        XCTAssertTrue(text.contains("Sport 2 von 4. Das sind 2 Sterne am Himmel. Dazwischen kam am häufigsten: Keine Kraft."), text)
+        XCTAssertTrue(text.contains("Geschafft: Sport 2-mal, zusammen"), text)
+        XCTAssertTrue(text.contains("Das sind 2 Sterne am Himmel. Dazwischen kam am häufigsten: Keine Kraft."), text)
+        XCTAssertFalse(text.contains("von 4"), text)
     }
 }

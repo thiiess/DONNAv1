@@ -78,7 +78,7 @@ enum DemoData {
         }
         #endif
         if UserDefaults.standard.bool(forKey: "donna_finds") {
-            for (index, kind) in [SkyFind.Kind.moon, .comet, .ringPlanet, .nebula, .galaxy, .blackHole, .gasGiant].enumerated() {
+            for (index, kind) in [SkyFind.Kind.moon, .comet, .bigDipper, .nebula, .tent, .campfire, .balloon, .station, .fox, .starWhale, .orion, .pines, .lighthouse, .lavaPlanet, .observatory].enumerated() {
                 let find = SkyFind(week: "2026-W\(10 + index)", kind: kind, seed: index * 37 + 5)
                 _ = h.execute(.keepSkyFind(key: SkyReward.keyPrefix + find.week, value: String(decoding: (try? JSONEncoder().encode(find)) ?? Data(), as: UTF8.self)))
             }
@@ -197,9 +197,9 @@ struct DemoWidgets: View {
 private struct DemoFinds: View {
     var body: some View {
         VStack {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5)) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 9)) {
                 ForEach(Array(SkyFind.Kind.allCases.enumerated()), id: \.offset) { index, kind in
-                    VStack { SkyFindView(find: .init(week: kind.rawValue, kind: kind, seed: index * 91 + 3)).frame(width: 150, height: 130); Text(kind.title).font(.caption) }
+                    VStack { SkyFindView(find: .init(week: kind.rawValue, kind: kind, seed: index * 91 + 3)).frame(width: 104, height: 96); Text(kind.title).font(.caption2) }
                 }
             }
             Canvas { context, _ in
@@ -209,7 +209,7 @@ private struct DemoFinds: View {
             }
             .frame(height: 120)
         }
-        .padding().background(Color(skyHex: "#0A0E1C")).frame(width: 800, height: 660)
+        .padding().background(Color(skyHex: "#0A0E1C")).frame(width: 1060, height: 980)
     }
 }
 #endif

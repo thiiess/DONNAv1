@@ -15,13 +15,23 @@ struct SkyFind: Codable, Equatable, Identifiable {
         case comet, gasGiant, ringPlanet, redGiant
         case galaxy, nebula, meteors
         case blackHole, aurora, supernova
+        case bigDipper, littleDipper, cassiopeia, swan, lyre, crown
+        case orion, eagle, lion, twins, bull, dolphin, scorpion, pegasus
+        case asteroids, whiteDwarf, moons
+        case icePlanet, lavaPlanet, oceanPlanet, globular, planetaryNebula, bloodMoon
+        case pulsar, twinGalaxies, eclipse, greatComet, quasar, wormhole
+        case satellite, probe, rocket, telescope, station, astronaut
+        case tent, campfire, pines, hut, fireflies, windmill, lighthouse, fox, observatory
+        case balloon, starWhale
 
         var rarity: Rarity {
             switch self {
-            case .moon, .doubleStar, .cluster, .blueStar, .rockPlanet: .common
-            case .comet, .gasGiant, .ringPlanet, .redGiant: .rare
-            case .galaxy, .nebula, .meteors: .epic
-            case .blackHole, .aurora, .supernova: .legendary
+            case .moon, .doubleStar, .cluster, .blueStar, .rockPlanet, .bigDipper, .littleDipper, .cassiopeia, .swan, .lyre, .crown,
+                 .asteroids, .whiteDwarf, .moons, .satellite, .tent, .campfire, .pines, .hut, .fireflies: .common
+            case .comet, .gasGiant, .ringPlanet, .redGiant, .orion, .eagle, .lion, .twins, .bull, .dolphin, .icePlanet, .lavaPlanet, .oceanPlanet,
+                 .globular, .planetaryNebula, .bloodMoon, .probe, .rocket, .windmill, .lighthouse, .fox, .balloon: .rare
+            case .galaxy, .nebula, .meteors, .scorpion, .pegasus, .pulsar, .twinGalaxies, .eclipse, .greatComet, .telescope, .station, .observatory: .epic
+            case .blackHole, .aurora, .supernova, .quasar, .wormhole, .astronaut, .starWhale: .legendary
             }
         }
         var title: String {
@@ -41,6 +51,52 @@ struct SkyFind: Codable, Equatable, Identifiable {
             case .blackHole: "Schwarzes Loch"
             case .aurora: "Polarlicht"
             case .supernova: "Supernova"
+            case .bigDipper: "Großer Wagen"
+            case .littleDipper: "Kleiner Wagen"
+            case .cassiopeia: "Kassiopeia"
+            case .swan: "Schwan"
+            case .lyre: "Leier"
+            case .crown: "Nördliche Krone"
+            case .orion: "Orion"
+            case .eagle: "Adler"
+            case .lion: "Löwe"
+            case .twins: "Zwillinge"
+            case .bull: "Stier"
+            case .dolphin: "Delfin"
+            case .scorpion: "Skorpion"
+            case .pegasus: "Pegasus"
+            case .asteroids: "Asteroiden"
+            case .whiteDwarf: "Weißer Zwerg"
+            case .moons: "Planet mit Monden"
+            case .icePlanet: "Eisplanet"
+            case .lavaPlanet: "Lavaplanet"
+            case .oceanPlanet: "Wasserwelt"
+            case .globular: "Kugelsternhaufen"
+            case .planetaryNebula: "Planetarischer Nebel"
+            case .bloodMoon: "Roter Mond"
+            case .pulsar: "Pulsar"
+            case .twinGalaxies: "Zwei Galaxien"
+            case .eclipse: "Sonnenfinsternis"
+            case .greatComet: "Großer Komet"
+            case .quasar: "Quasar"
+            case .wormhole: "Wurmloch"
+            case .satellite: "Satellit"
+            case .probe: "Raumsonde"
+            case .rocket: "Rakete"
+            case .telescope: "Weltraumteleskop"
+            case .station: "Raumstation"
+            case .astronaut: "Astronautin"
+            case .tent: "Zelt"
+            case .campfire: "Lagerfeuer"
+            case .pines: "Tannen"
+            case .hut: "Hütte"
+            case .fireflies: "Glühwürmchen"
+            case .windmill: "Windrad"
+            case .lighthouse: "Leuchtturm"
+            case .fox: "Fuchs"
+            case .observatory: "Sternwarte"
+            case .balloon: "Heißluftballon"
+            case .starWhale: "Sternenwal"
             }
         }
         var fact: String {
@@ -60,63 +116,135 @@ struct SkyFind: Codable, Equatable, Identifiable {
             case .blackHole: "Aus seinem Inneren kommt nicht einmal Licht heraus."
             case .aurora: "Teilchen von der Sonne bringen die obere Luft zum Leuchten."
             case .supernova: "Eine Sternexplosion, die kurz heller sein kann als eine ganze Galaxie."
+            case .bigDipper: "Sieben helle Sterne, ein Teil des Sternbilds Großer Bär."
+            case .littleDipper: "An seiner Deichsel sitzt der Polarstern, der fast genau im Norden steht."
+            case .cassiopeia: "Das Himmels-W. In Deutschland ist es in jeder klaren Nacht zu sehen."
+            case .swan: "Er fliegt im Sommer die Milchstraße entlang."
+            case .lyre: "Zu ihr gehört Wega, einer der hellsten Sterne am Sommerhimmel."
+            case .crown: "Ein kleiner Halbkreis aus Sternen, am besten im Frühling und Sommer zu sehen."
+            case .orion: "Seine drei Gürtelsterne sind das Zeichen des Winterhimmels."
+            case .eagle: "Sein hellster Stern Altair ist knapp 17 Lichtjahre entfernt."
+            case .lion: "Ein Frühlingssternbild. Sein hellster Stern heißt Regulus."
+            case .twins: "Castor und Pollux, zwei helle Sterne nebeneinander."
+            case .bull: "Sein rotes Auge ist der Riesenstern Aldebaran."
+            case .dolphin: "Klein und leicht zu übersehen, am Sommerhimmel neben dem Adler."
+            case .scorpion: "In Deutschland steht er im Sommer tief am Südhorizont und ist nie ganz zu sehen."
+            case .pegasus: "Vier Sterne bilden das große Herbstviereck. Einer davon gehört heute zu Andromeda."
+            case .asteroids: "Gesteinsbrocken, die bei der Entstehung der Planeten übrig blieben."
+            case .whiteDwarf: "Der heiße Rest eines Sterns, etwa so groß wie die Erde."
+            case .moons: "Jupiter und Saturn haben jeweils Dutzende davon."
+            case .icePlanet: "Weit weg von seinem Stern ist es so kalt, dass fast alles gefriert."
+            case .lavaPlanet: "Manche Planeten kreisen so nah um ihren Stern, dass Gestein schmelzen kann."
+            case .oceanPlanet: "Wie die Erde: Auf ihr bedeckt Wasser mehr als zwei Drittel der Oberfläche."
+            case .globular: "Hunderttausende sehr alte Sterne, dicht beieinander."
+            case .planetaryNebula: "Die abgestoßene Hülle eines sterbenden Sterns. Mit Planeten hat er nichts zu tun."
+            case .bloodMoon: "Bei einer Mondfinsternis färbt Licht aus der Erdatmosphäre den Mond rot."
+            case .pulsar: "Ein Sternrest, der sich dreht und dabei wie ein Leuchtturm blinkt."
+            case .twinGalaxies: "Wenn Galaxien sich treffen, stoßen ihre Sterne fast nie zusammen."
+            case .eclipse: "Der Mond verdeckt die Sonne, und ihre äußere Hülle wird sichtbar."
+            case .greatComet: "Kometen haben oft zwei Schweife: einen aus Staub und einen aus Gas."
+            case .quasar: "Das helle Zentrum einer Galaxie, angetrieben von einem Schwarzen Loch."
+            case .wormhole: "Eine Abkürzung durch den Raum. Bisher gibt es sie nur in der Theorie."
+            case .satellite: "Manche sieht man abends als wandernden Lichtpunkt."
+            case .probe: "Voyager 1 ist weiter von der Erde entfernt als alles andere, was Menschen gebaut haben."
+            case .rocket: "Um in eine Umlaufbahn zu kommen, muss sie fast 8 Kilometer pro Sekunde schnell werden."
+            case .telescope: "Außerhalb der Atmosphäre ist der Blick ins All viel klarer."
+            case .station: "Die ISS umrundet die Erde etwa alle 90 Minuten."
+            case .astronaut: "In der Umlaufbahn sieht man etwa 16 Sonnenaufgänge am Tag."
+            case .tent: "Ein guter Platz, um nach oben zu schauen."
+            case .campfire: "Nach dem Blick ins Feuer brauchen die Augen eine Weile, bis sie wieder viele Sterne sehen."
+            case .pines: "Sie stehen einfach da. Manchmal reicht das."
+            case .hut: "Weit weg von der Stadt sieht man am meisten Sterne."
+            case .fireflies: "Sie leuchten fast ohne Wärme zu verlieren."
+            case .windmill: "Nachts dreht es sich weiter."
+            case .lighthouse: "Jeder hat sein eigenes Blinkmuster, damit man ihn erkennt."
+            case .fox: "Er ist meist in der Dämmerung und nachts unterwegs."
+            case .observatory: "Ihre Kuppel dreht sich mit dem Teleskop über den Himmel."
+            case .balloon: "Er steigt, weil warme Luft leichter ist als kalte."
+            case .starWhale: "Den gibt es nur hier."
             }
         }
         /// Spread over the whole sky, behind everything else.
         var isBackdrop: Bool { self == .aurora || self == .nebula }
+        /// Where it stands on the hills, 0…1 from the left; nil = in the sky.
+        var ground: Double? {
+            switch self {
+            case .lighthouse: 0.06
+            case .pines: 0.17
+            case .fox: 0.28
+            case .tent: 0.38
+            case .campfire: 0.47
+            case .hut: 0.58
+            case .fireflies: 0.68
+            case .observatory: 0.79
+            case .windmill: 0.92
+            default: nil
+            }
+        }
     }
 
-    /// „2026-W51"
+    /// „2026-W51", with „-2" for a second one in the same week.
     var week: String
     var kind: Kind
     var seed: Int
+    /// How much of the light it took; nil = found before there was one.
+    var cost: Double? = nil
+    var found: Date? = nil
     var id: String { week }
 
     // MARK: Finding
 
-    /// Fewer stars in a week simply stay stars.
-    static let minimumStars = 3
-
-    /// Chances in percent, common first. More stars make the rare ones likelier.
-    static func chances(stars: Int) -> [Double] {
-        switch stars {
-        case ..<7:   [72, 22, 5, 1]
-        case ..<14:  [54, 32, 11, 3]
-        default:     [40, 36, 18, 6]
-        }
-    }
+    /// In percent, common first. The same for everyone: how much someone plans must not matter.
+    static let chances: [Double] = [58, 28, 11, 3]
 
     /// `roll` and `pick` are 0..<1. Every fourth find is at least rare, every twelfth at
-    /// least epic, however long the pause before it was. What is already there comes last.
-    static func draw(week: String, stars: Int, owned: [SkyFind], roll: Double, pick: Double, seed: Int) -> SkyFind {
+    /// least epic. Nothing comes twice as long as anything is missing: if a level is
+    /// complete, the next one up is used, then the ones below.
+    static func draw(week: String, owned: [SkyFind], roll: Double, pick: Double, seed: Int, now: Date = Date()) -> SkyFind {
         var rarity = Rarity.legendary
         var left = roll * 100
-        for (index, chance) in chances(stars: stars).enumerated() {
+        for (index, chance) in chances.enumerated() {
             if left < chance { rarity = Rarity(rawValue: index) ?? .common; break }
             left -= chance
         }
         let number = owned.count + 1
         if number.isMultiple(of: 12) { rarity = max(rarity, .epic) } else if number.isMultiple(of: 4) { rarity = max(rarity, .rare) }
-        let all = Kind.allCases.filter { $0.rarity == rarity }
-        let new = all.filter { kind in !owned.contains { $0.kind == kind } }
-        let pool = new.isEmpty ? all : new
-        return SkyFind(week: week, kind: pool[min(pool.count - 1, Int(pick * Double(pool.count)))], seed: seed)
+        let have = Set(owned.map(\.kind))
+        let levels = Rarity.allCases.filter { $0 >= rarity } + Rarity.allCases.filter { $0 < rarity }.reversed()
+        let pool = levels.lazy.map { level in Kind.allCases.filter { $0.rarity == level && !have.contains($0) } }.first { !$0.isEmpty }
+            ?? Kind.allCases.filter { $0.rarity == rarity }
+        return SkyFind(week: week, kind: pool[min(pool.count - 1, Int(pick * Double(pool.count)))], seed: seed, cost: 1, found: now)
     }
 
     // MARK: Place in the sky
 
+    static let perSky = 7
     private static let places: [(Double, Double)] = [(0.15, 0.15), (0.63, 0.21), (0.40, 0.11), (0.10, 0.70), (0.56, 0.73), (0.90, 0.69), (0.32, 0.23)]
 
     /// In the order they were found, so each keeps its place. Once all places are taken,
     /// the rarer one is shown, then the newer one.
     static func placed(_ finds: [SkyFind]) -> [(find: SkyFind, x: Double, y: Double)] {
         var result: [Int: SkyFind] = [:]
-        for (index, find) in finds.filter({ !$0.kind.isBackdrop }).enumerated() {
+        for (index, find) in finds.filter({ !$0.kind.isBackdrop && $0.kind.ground == nil }).enumerated() {
             let place = index % places.count
             if let there = result[place], there.kind.rarity > find.kind.rarity { continue }
             result[place] = find
         }
         return result.sorted { $0.key < $1.key }.map { ($0.value, places[$0.key].0, places[$0.key].1) }
+    }
+
+    /// Seven fit into one sky; the rest fills further ones. Newest sky first. What stands on
+    /// the hills is in all of them, backdrops take turns.
+    static func skies(_ finds: [SkyFind]) -> [[SkyFind]] {
+        let ground = finds.filter { $0.kind.ground != nil }, back = finds.filter { $0.kind.isBackdrop }
+        let sky = finds.filter { $0.kind.ground == nil && !$0.kind.isBackdrop }
+        // Counted from the end, so the newest sky is always full; each find keeps its place.
+        let count = max(1, (sky.count + perSky - 1) / perSky, back.count)
+        return (0..<count).map { page in
+            let end = max(0, sky.count - page * perSky)
+            let part = (max(0, end - perSky)..<end).sorted { $0 % perSky < $1 % perSky }.map { sky[$0] }
+            return part + ground + (back.isEmpty ? [] : [back[(back.count * count - 1 - page) % back.count]])
+        }
     }
 }
 
@@ -384,6 +512,8 @@ enum SkyArt {
             context.stroke(disc(c, r * 0.95 * pulse), with: .color(brush.color("#FFB27A", 0.4)), lineWidth: r * 0.07)
             context.fill(rays(c, r * 0.8, points: 4, waist: 0.2), with: .color(brush.color("#FFF6DF")))
             context.fill(disc(c, r * 0.22), with: .color(.white))
+        default:
+            SkyShapes.draw(find, context, at: c, radius: r, brush: brush)
         }
     }
 }

@@ -8,7 +8,7 @@ struct WeekFindCard: View {
     @State private var opened: SkyReward.Waiting?
 
     private var waiting: SkyReward.Waiting? {
-        SkyReward.waiting(occurrences: occurrences, finds: SkyReward.finds(in: preferences), now: Self.now)
+        SkyReward.state(occurrences: occurrences, preferences: preferences, now: Self.now).waiting
     }
     private static var now: Date {
         #if DEBUG
@@ -26,8 +26,8 @@ struct WeekFindCard: View {
                     HStack(spacing: 12) {
                         Image(systemName: "sparkles").font(.title3).foregroundStyle(DS.Colors.warmAccent)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(waiting.stars.count) Sterne warten auf dich").font(.callout.weight(.medium)).foregroundStyle(DS.Colors.textPrimary)
-                            Text("Sie bringen dir etwas für deinen Himmel.").font(.caption).foregroundStyle(DS.Colors.textSecondary)
+                            Text("Etwas Neues für deinen Himmel").font(.callout.weight(.medium)).foregroundStyle(DS.Colors.textPrimary)
+                            Text("Aus \(waiting.stars.count) Sternen gewachsen. Es wartet, bis du magst.").font(.caption).foregroundStyle(DS.Colors.textSecondary)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary)
@@ -126,7 +126,7 @@ struct WeekFindScreen: View {
             Button("An den Himmel setzen") { dismiss() }.buttonStyle(.donna(.primary, fillsWidth: true)).padding(.top, 10)
         } else if stage == .stars {
             Text("\(waiting.stars.count) Sterne").font(.system(.largeTitle, design: .serif).weight(.semibold)).foregroundStyle(.white)
-            Text(failed ? "Das hat gerade nicht geklappt. Die Sterne bleiben, versuch es später noch einmal." : "So viele Routinen hast du in dieser Woche erledigt. Aus ihnen wird etwas, das bleibt.")
+            Text(failed ? "Das hat gerade nicht geklappt. Die Sterne bleiben, versuch es später noch einmal." : "So oft hast du angefangen. Daraus wird etwas, das bleibt.")
                 .font(.callout).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
             Button("Einsammeln") { Swift.Task { await gather() } }.buttonStyle(.donna(.primary, fillsWidth: true)).padding(.top, 10)
         }
@@ -180,25 +180,35 @@ struct SkyScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var snapshot = SkySnapshot()
     @State private var selected: SkyFind?
+    @State private var state: SkyReward.State?
 
     private var finds: [SkyFind] { (snapshot.finds ?? []).sorted { ($1.kind.rarity, $1.week) < ($0.kind.rarity, $0.week) } }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
-                    SkyView(sky: Sky(snapshot: snapshot, at: context.date), accent: DS.Colors.warmAccent,
-                            time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+                let skies = SkyFind.skies(snapshot.finds ?? [])
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(skies.enumerated()), id: \.offset) { index, shown in
+                            sky(shown, light: index == 0)
+                                .containerRelativeFrame(.horizontal)
+                        }
+                    }
                 }
-                .background { SkyBackground(accent: DS.Colors.warmAccent, background: DS.Colors.backgroundPrimary) }
+                .scrollTargetBehavior(.paging)
+                .scrollIndicators(skies.count > 1 ? .visible : .hidden)
                 .frame(height: 380)
                 .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
+                if skies.count > 1 { Text("Wische nach links für ältere Himmel.").font(.caption).foregroundStyle(DS.Colors.textTertiary) }
+
+                if let state, !state.goals.isEmpty { week(state) }
 
                 if finds.isEmpty {
-                    Text("Jede erledigte Routine wird ein Stern. Ab drei Sternen in einer Woche findest du am Sonntag etwas, das dauerhaft bleibt.")
+                    Text("Jede angefangene Routine wird ein Stern und macht das Licht hinter den Hügeln heller. Ist es ganz hell, wartet am Sonntag etwas, das dauerhaft bleibt.")
                         .font(.callout).foregroundStyle(DS.Colors.textSecondary)
                 } else {
-                    DonnaSectionHeader("Gefunden")
+                    DonnaSectionHeader("Gefunden: \(Set(finds.map(\.kind)).count) von \(SkyFind.Kind.allCases.count)")
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 12) {
                         ForEach(finds) { find in
                             Button { selected = find } label: {
@@ -214,7 +224,7 @@ struct SkyScreen: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    Text("Ab drei Sternen in einer Woche kommt etwas dazu. Mehr Sterne machen Seltenes wahrscheinlicher, jeder vierte Fund ist mindestens selten. Verloren geht nichts.")
+                    Text("Jeder vierte Fund ist mindestens selten, jeder zwölfte mindestens episch. Solange dir noch etwas fehlt, kommt nichts doppelt.")
                         .font(.caption).foregroundStyle(DS.Colors.textSecondary)
                 }
                 Button("Schließen") { dismiss() }.buttonStyle(.donna(.secondary, fillsWidth: true)).keyboardShortcut(.cancelAction)
@@ -222,12 +232,55 @@ struct SkyScreen: View {
             .padding(DS.Spacing.section)
         }
         .background(DS.Colors.backgroundPrimary)
-        .onAppear { snapshot = WidgetBridge.makeSnapshot(modelContext: modelContext, previous: TestEnvironment.isIsolated ? nil : SkySnapshot.load(), now: .now) }
+        .onAppear {
+            state = SkyReward.state(modelContext: modelContext)
+            snapshot = WidgetBridge.makeSnapshot(modelContext: modelContext, previous: TestEnvironment.isIsolated ? nil : SkySnapshot.load(), now: .now)
+        }
         .alert(selected?.kind.title ?? "", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { _ in
             Button("OK", role: .cancel) {}
         } message: { Text($0.kind.fact) }
         #if os(macOS)
         .frame(width: 520, height: 680)
         #endif
+    }
+
+    private func sky(_ finds: [SkyFind], light: Bool) -> some View {
+        var part = snapshot
+        part.finds = finds
+        if !light { part.light = nil }
+        return TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
+            SkyView(sky: Sky(snapshot: part, at: context.date), accent: DS.Colors.warmAccent,
+                    time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+        }
+        .background { SkyBackground(accent: DS.Colors.warmAccent, background: DS.Colors.backgroundPrimary) }
+    }
+
+    /// Stars up to the goal of the week, one row per routine. The reserve is already taken off.
+    private func week(_ state: SkyReward.State) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DonnaSectionHeader("Das Licht für den nächsten Fund")
+            GeometryReader { geo in
+                Capsule().fill(DS.Colors.backgroundTertiary)
+                Capsule().fill(LinearGradient(colors: [DS.Colors.warmAccent.opacity(0.5), DS.Colors.warmAccent], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(10, geo.size.width * state.shown))
+            }
+            .frame(height: 10)
+            .accessibilityElement()
+            .accessibilityLabel("Das Licht ist zu \(Int(state.shown * 100)) Prozent da")
+            ForEach(state.goals) { goal in
+                HStack(spacing: 5) {
+                    Text(goal.title).font(.callout).foregroundStyle(DS.Colors.textPrimary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    ForEach(0..<max(goal.target, min(goal.done, 7)), id: \.self) { index in
+                        Image(systemName: index < goal.done ? "star.fill" : "star").font(.caption)
+                            .foregroundStyle(index < goal.done ? DS.Colors.warmAccent : DS.Colors.textTertiary)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(goal.title): \(goal.done) Sterne, das Licht braucht \(goal.target)")
+            }
+            Text("Puffer ist schon eingerechnet: Nicht jedes Mal muss klappen. Was in einer Woche fehlt, wächst in der nächsten weiter.")
+                .font(.caption).foregroundStyle(DS.Colors.textSecondary)
+        }
     }
 }

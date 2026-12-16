@@ -52,6 +52,10 @@ struct ReviewButtons: View {
     let occurrence: RoutineOccurrence
     let run: (DONNACommand) -> Void
     @State private var asksWhy = false
+    @State private var asksLength = false
+
+    /// A quarter, half and three quarters, in round minutes.
+    private var lengths: [Int] { occurrence.minutes < 20 ? [] : Array(Set([1, 2, 3].map { max(5, occurrence.minutes * $0 / 20 * 5) })).sorted() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -63,14 +67,22 @@ struct ReviewButtons: View {
                     }
                     Button("Möchte ich nicht sagen") { answer(nil) }.buttonStyle(.donna(.secondary))
                 }
+            } else if asksLength {
+                Text("Wie lange ungefähr? Es zählt genauso.").font(.callout).foregroundStyle(DS.Colors.textSecondary)
+                FlowLayout(spacing: 8) {
+                    ForEach(lengths, id: \.self) { minutes in
+                        Button(WeekGoal.length(minutes)) { asksLength = false; run(.completeOccurrence(id: occurrence.id, minutes: minutes)) }.buttonStyle(.donna(.secondary))
+                    }
+                }
             } else {
                 FlowLayout(spacing: 8) {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }.buttonStyle(.donna)
+                    if !lengths.isEmpty { Button("Kürzer gemacht") { withAnimation(DS.animation) { asksLength = true } }.buttonStyle(.donna(.secondary)) }
                     Button("Diesmal nicht") { withAnimation(DS.animation) { asksWhy = true } }.buttonStyle(.donna(.secondary))
                 }
             }
         }
-        .onChange(of: occurrence.id) { _, _ in asksWhy = false }
+        .onChange(of: occurrence.id) { _, _ in asksWhy = false; asksLength = false }
     }
 
     private func answer(_ reason: String?) {

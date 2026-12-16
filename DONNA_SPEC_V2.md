@@ -638,7 +638,17 @@ Offen:
 - Hinweise stehen im Kalender, bei den Aufgaben oder Routinen statt im Chat, mit Zahl am Tab und Lampe am Eintrag
 - Widget „Was ansteht" durchgehend deutsch, mit Namen des nächsten Eintrags
 - Sterne in verschiedenen Formen und Farben, Milchstraße wächst mit der Gesamtzahl
-- Ab drei Sternen in einer Woche ein dauerhafter Fund (gewöhnlich, selten, episch, legendär), vier Wochen lang abholbar, „Dein Himmel" im Tab Routinen
+- Dauerhafte Funde (gewöhnlich, selten, episch, legendär), „Dein Himmel" im Tab Routinen
+
+### Motivationsstrategie (16.12.2026, umgesetzt)
+Leitidee: DONNA belohnt Anfangen, Dranbleiben und Wiederkommen, nicht Perfektion. Grundlage: Garten und Umplanen aus Bloom, Reservetage (Sharif & Shu), Aussetzer schaden kaum (Lally).
+- Angefangen zählt ganz: „Fertig für heute", „Kürzer gemacht"; die echte Dauer wird gemerkt, nie bewertet
+- Wochenziel je Routine mit Puffer (1–2 alle, 3–5 eins weniger, 6–7 zwei weniger), jede Routine zählt gleich viel, Erholungstage zählen nicht
+- Das Licht hinter den Hügeln wächst mit dem Durchschnitt und wird bei 100 % zum Fund. Es sinkt nie und verfällt nie
+- 61 Funde, nichts doppelt, solange etwas fehlt; Chancen unabhängig von der Menge
+- „Heute nur klein (10 Min)"; der erste Stern nach einer Pause ist eine Sternschnuppe, ohne Kommentar
+- Der Plan passt sich an, immer als Frage: kürzer planen, etwas mehr nach drei Wochen, leichter nach zwei schweren Wochen
+- Rückblick zeigt nur, was da ist („Sport 2-mal, zusammen 3 Stunden"), nie „x von y"
 
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal

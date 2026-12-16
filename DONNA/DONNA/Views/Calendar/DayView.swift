@@ -152,6 +152,7 @@ struct DayView: View {
                             titleVisibility: .visible, presenting: selectedOccurrence) { occ in
             if occ.status == .scheduled {
                 Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }
+                if occ.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occ.id, minutes: 10)) } }
                 Button("Uhrzeit und Ort …") { timedOccurrence = occ }
                 Button("Auslassen") { run(.skipOccurrence(id: occ.id, reason: nil)) }
             } else {

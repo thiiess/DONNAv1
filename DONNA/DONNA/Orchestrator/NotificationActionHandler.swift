@@ -22,6 +22,11 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     /// Must run in App.init: iOS may launch DONNA in the background just for a button.
     @MainActor func install(container: ModelContainer) {
         self.container = container
+        LearnControl.onFinish = { id, minutes in
+            let context = container.mainContext
+            guard ((try? context.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).first(where: { $0.id == id })?.status == .scheduled else { return }
+            _ = CommandHandler(modelContext: context).execute(.completeOccurrence(id: id, minutes: minutes))
+        }
         UNUserNotificationCenter.current().delegate = self
         registerCategories(questions: [])
     }

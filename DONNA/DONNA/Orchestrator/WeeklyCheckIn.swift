@@ -111,7 +111,7 @@ enum WeeklyCheckIn {
         let recent = MemoryNote.all(in: modelContext).filter { $0.kind != .fact && now.timeIntervalSince($0.date) < 35 * 24 * 3600 }
         let changed = Set(recent.filter(\.changed).compactMap(\.routineID))
         let list = stats.prefix(4).map { stat in
-            "\(stat.routine.title) \(stat.done) von \(stat.total)" + (changed.contains(stat.routine.id) ? " (zuletzt angepasst)" : "")
+            (stat.done == 0 ? "\(stat.routine.title) noch nicht" : "\(stat.routine.title) \(stat.done)-mal") + (changed.contains(stat.routine.id) ? " (zuletzt angepasst)" : "")
         }.joined(separator: ", ")
         let helped = recent.first { $0.kind == .helped }.map { " Beim letzten Mal hat dir geholfen: \($0.answer)." } ?? ""
         let question = helped.isEmpty ? "Was hat dir geholfen?" : "Was hat dir diesmal geholfen?"
@@ -244,14 +244,13 @@ enum WeeklyCheckIn {
         // What was tapped in the evenings.
         let given = stat.reasons.map { $0.count == 1 ? $0.reason : "\($0.reason) (\($0.count)-mal)" }
         let noted = given.isEmpty ? "" : " Notiert hast du: \(given.joined(separator: ", "))."
-        return Reply(text: joined("\(stat.routine.title) hat \(stat.done) von \(stat.total) Mal stattgefunden.\(noted) Was kam \(noted.isEmpty ? "dazwischen" : "vor allem dazwischen")?"),
+        return Reply(text: joined("\(stat.routine.title) \(stat.done == 0 ? "kam nicht dazu" : stat.done == 1 ? "war einmal dran" : "war \(stat.done)-mal dran"), geplant war öfter.\(noted) Was kam \(noted.isEmpty ? "dazwischen" : "vor allem dazwischen")?"),
                      quickReplies: quickReplies(for: new, modelContext: modelContext, now: now), state: new)
     }
 
-    private static func proposal(_ a: Adjustment, routine: Routine, state: CheckInState) -> Reply {
+    /// The change as a command.
+    static func json(_ a: Adjustment, routine: Routine) -> [String: Any] {
         let cal = Calendar.current
-        var state = state
-        state.picked = a.label
         var json: [String: Any] = [
             "type": "updateRoutine",
             "routineID": routine.id.uuidString,
@@ -265,6 +264,14 @@ enum WeeklyCheckIn {
                 : routine.preferredTimeOfDay.map { cal.component(.minute, from: $0) } ?? 0
         }
         if let frequency = a.frequency { json["frequency"] = frequency.rawValue }
+        return json
+    }
+
+    private static func proposal(_ a: Adjustment, routine: Routine, state: CheckInState) -> Reply {
+        let cal = Calendar.current
+        var state = state
+        state.picked = a.label
+        let json = Self.json(a, routine: routine)
 
         let change: String
         if let h = a.hour {

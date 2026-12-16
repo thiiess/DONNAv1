@@ -10,6 +10,7 @@ enum WidgetBridge {
     static func refresh(modelContext: ModelContext, now: Date = Date()) {
         LearnBoard.shared.sync(modelContext: modelContext, now: now)
         guard !TestEnvironment.isIsolated else { return }
+        SkyReward.settle(modelContext: modelContext, now: now)
         let previous = SkySnapshot.load()
         let snapshot = makeSnapshot(modelContext: modelContext, previous: previous, now: now)
         #if DEBUG
@@ -73,6 +74,7 @@ enum WidgetBridge {
                                      accentHex: theme.accentHex, backgroundHex: theme.backgroundHex)
         let finds = SkyReward.finds(modelContext: modelContext)
         sky.finds = finds.isEmpty ? nil : finds
+        sky.light = SkyReward.state(modelContext: modelContext, now: now).shown
         return sky
     }
 }

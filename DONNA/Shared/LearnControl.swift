@@ -35,13 +35,15 @@ struct LearnAttributes: ActivityAttributes {
 /// Pausing and going on, from wherever it is tapped. Everything it needs is in the app group.
 enum LearnControl {
     static let breakCategory = "learn_break", pauseCategory = "learn_pause", entryKey = "learnID"
-    static let pauseAction = "learn_do_pause", laterAction = "learn_later", resumeAction = "learn_resume", longerAction = "learn_longer"
+    static let pauseAction = "learn_do_pause", laterAction = "learn_later", resumeAction = "learn_resume", longerAction = "learn_longer", finishAction = "learn_finish"
     static let prefix = "learn_"
     /// Demo and tests: no notifications, no Live Activity.
     nonisolated(unsafe) static var isSilent = false
+    /// Set by the app: checks off the routine behind the block, with the minutes really learned.
+    nonisolated(unsafe) static var onFinish: (@MainActor (UUID, Int) -> Void)?
 
     static func change(for action: String) -> LearnSession.Change? {
-        [pauseAction: .pause, laterAction: .later, resumeAction: .resume, longerAction: .longer][action]
+        [pauseAction: .pause, laterAction: .later, resumeAction: .resume, longerAction: .longer, finishAction: .finish][action]
     }
 
     static func apply(_ change: LearnSession.Change, to id: UUID, now: Date = Date()) async {
@@ -49,6 +51,11 @@ enum LearnControl {
         guard let index = all.firstIndex(where: { $0.id == id }) else { return }
         all[index].apply(change, at: now)
         LearnStore.save(all)
+        if change == .finish, let finished = all[index].finishedAt {
+            let minutes = all[index].focusMinutes(until: finished)
+            await MainActor.run { onFinish?(id, minutes) }
+            all = LearnStore.load()
+        }
         await announce(all, now: now)
     }
 
@@ -58,7 +65,7 @@ enum LearnControl {
 
     static func notifications(for sessions: [LearnSession], now: Date) -> [Planned] {
         sessions.flatMap { s -> [Planned] in
-            guard s.end > now else { return [] }
+            guard s.end > now, s.finishedAt == nil else { return [] }
             if s.isPaused {
                 guard let until = s.pauseUntil, until > now, until < s.end else { return [] }
                 return [Planned(id: "learn_pause_\(s.id.uuidString)", date: until, title: "Pause vorbei?",
@@ -97,9 +104,11 @@ enum LearnControl {
     static var categories: [UNNotificationCategory] {
         [UNNotificationCategory(identifier: breakCategory, actions: [
             UNNotificationAction(identifier: pauseAction, title: "Pause machen"), UNNotificationAction(identifier: laterAction, title: "In 15 Minuten"),
+            UNNotificationAction(identifier: finishAction, title: "Fertig für heute"),
         ], intentIdentifiers: []),
          UNNotificationCategory(identifier: pauseCategory, actions: [
             UNNotificationAction(identifier: resumeAction, title: "Weiter"), UNNotificationAction(identifier: longerAction, title: "Noch 10 Minuten"),
+            UNNotificationAction(identifier: finishAction, title: "Fertig für heute"),
          ], intentIdentifiers: [])]
     }
 
@@ -109,7 +118,7 @@ enum LearnControl {
     /// The block going on now, otherwise the next one within twelve hours; iOS starts that by itself.
     private static func show(_ sessions: [LearnSession], now: Date) async {
         let wanted = ActivityAuthorizationInfo().areActivitiesEnabled && (UserDefaults.standard.object(forKey: "donna_live_activity") as? Bool ?? true)
-            ? sessions.filter { $0.end > now && $0.start < now.addingTimeInterval(12 * 3600) }.min { $0.start < $1.start } : nil
+            ? sessions.filter { $0.finishedAt == nil && $0.end > now && $0.start < now.addingTimeInterval(12 * 3600) }.min { $0.start < $1.start } : nil
         var isShown = false
         for activity in Activity<LearnAttributes>.activities {
             let old = activity.content.state
@@ -161,6 +170,22 @@ struct LearnPauseIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: entryID) { await LearnControl.apply(pause ? .pause : .resume, to: id) }
+        return .result()
+    }
+}
+
+/// „Fertig" on the lock screen.
+struct LearnFinishIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Fertig für heute"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Eintrag") var entryID: String
+
+    init() {}
+    init(entryID: UUID) { self.entryID = entryID.uuidString }
+
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: entryID) { await LearnControl.apply(.finish, to: id) }
         return .result()
     }
 }

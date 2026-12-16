@@ -76,21 +76,40 @@ struct SkyView: View {
             for star in sky.week {
                 let center = point(star)
                 let radius = unit * 0.021 * star.size * (showsLandscape ? 1 : 1.9)
+                if star.isReturn {
+                    let end = CGPoint(x: center.x + radius * 8, y: center.y - radius * 5.5)
+                    context.stroke(Path { $0.move(to: center); $0.addLine(to: end) },
+                                   with: .linearGradient(Gradient(colors: [.white.opacity(0.85), .white.opacity(0)]), startPoint: center, endPoint: end),
+                                   style: StrokeStyle(lineWidth: radius * 0.9, lineCap: .round))
+                }
                 SkyArt.star(context, at: center, radius: radius, seed: star.seed, brush: brush)
             }
 
             if showsLandscape {
+                if sky.light > 0.01 {
+                    // Like a sunrise: the next find grows behind the hills.
+                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.86)
+                    let breathe = time == 0 ? 1 : 1 + 0.03 * sin(time * 0.6)
+                    SkyArt.glow(context, c, unit * (0.12 + 0.42 * sky.light) * breathe, warm.opacity(0.15 + 0.5 * sky.light))
+                    SkyArt.glow(context, c, unit * (0.06 + 0.2 * sky.light) * breathe, Color.white.opacity(0.1 + 0.5 * sky.light))
+                }
+                func wave(_ t: Double, _ seed: Double) -> Double { sin(t * 5.2 + seed) * 0.6 + sin(t * 9.1 + seed * 2) * 0.4 }
                 for (base, height, seed, opacity) in [(0.84, 0.07, 0.4, 0.55), (0.91, 0.05, 2.1, 1.0)] {
                     var hill = Path()
                     hill.move(to: CGPoint(x: 0, y: size.height))
                     for step in 0...40 {
                         let t = Double(step) / 40
-                        let wave = sin(t * 5.2 + seed) * 0.6 + sin(t * 9.1 + seed * 2) * 0.4
-                        hill.addLine(to: CGPoint(x: t * size.width, y: (base - wave * height) * size.height))
+                        hill.addLine(to: CGPoint(x: t * size.width, y: (base - wave(t, seed) * height) * size.height))
                     }
                     hill.addLine(to: CGPoint(x: size.width, y: size.height))
                     hill.closeSubpath()
                     context.fill(hill, with: .color((monochrome ? Color.white.opacity(0.18) : Color(skyHex: "#05070C")).opacity(opacity)))
+                }
+                for find in sky.finds {
+                    guard let x = find.kind.ground else { continue }
+                    let r = unit * 0.05
+                    let y = (0.91 - wave(x, 2.1) * 0.05) * size.height
+                    SkyArt.find(find, context, at: CGPoint(x: x * size.width, y: y - r * 0.9), radius: r, size: size, brush: brush)
                 }
             }
         }

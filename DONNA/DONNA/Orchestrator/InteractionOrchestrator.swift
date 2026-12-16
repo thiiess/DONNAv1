@@ -1015,7 +1015,7 @@ final class InteractionOrchestrator {
         case "completeTask":       return id("taskID").map { .completeTask(id: $0) }
         case "deleteTask":         return id("taskID").map { .deleteTask(id: $0) }
         case "deleteRoutine":      return id("routineID").map { .deleteRoutine(id: $0) }
-        case "completeOccurrence": return id("occurrenceID").map { .completeOccurrence(id: $0) }
+        case "completeOccurrence": return id("occurrenceID").map { .completeOccurrence(id: $0, minutes: data["durationMinutes"] as? Int) }
         case "skipOccurrences":
             let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
             return ids.isEmpty ? nil : .skipOccurrences(ids: ids)

@@ -116,7 +116,10 @@ enum DONNACommand {
     /// Pausing keeps the history and drops the planned days; resuming plans them again.
     case setRoutineActive(id: UUID, active: Bool)
     case deleteRoutine(id: UUID)
-    case completeOccurrence(id: UUID)
+    /// `minutes`: how long it really was; every started routine counts.
+    case completeOccurrence(id: UUID, minutes: Int? = nil)
+    /// A small version, for today only.
+    case shrinkOccurrence(id: UUID, minutes: Int)
     /// Back to open after a completion or skip by mistake.
     case reopenOccurrence(id: UUID)
     case skipOccurrence(id: UUID, reason: String?)
@@ -137,7 +140,7 @@ enum DONNACommand {
     // Preferences & Profile
     case confirmPreference(key: String, value: String)
     case setExplicitPreference(key: String, value: String)
-    /// The find of a week. Not undoable: taking it back would only mean drawing again.
+    /// A find or the light of a week. Not undoable: taking a find back would only mean drawing again.
     case keepSkyFind(key: String, value: String)
     case deleteLearnedItem(key: String)
     /// Stores what the user agreed to let DONNA remember after a check-in. Not undoable, so
@@ -299,6 +302,7 @@ final class CommandHandler {
         case .setRoutineActive(_, let active): return active ? "Routine fortgesetzt" : "Routine pausiert"
         case .deleteRoutine:            return "Routine gelöscht"
         case .completeOccurrence:       return "Routine erledigt"
+        case .shrinkOccurrence:         return "Heute klein"
         case .reopenOccurrence:         return "Routine wieder offen"
         case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
         case .rescheduleOccurrence, .moveToTomorrow: return "Routine geändert"
@@ -340,7 +344,7 @@ final class CommandHandler {
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
             return .routine(routine.snapshot(), occurrences: routine.occurrences.map { $0.snapshot() })
 
-        case let .completeOccurrence(id):
+        case let .completeOccurrence(id, _):
             // Completing also retires stale siblings — snapshot the whole routine's set.
             let all = fetchAll(RoutineOccurrence.self)
             guard let occ = all.first(where: { $0.id == id }) else { return nil }
@@ -426,8 +430,12 @@ final class CommandHandler {
             return handleSetRoutineActive(id: id, active: active)
         case let .deleteRoutine(id):
             return handleDeleteRoutine(id: id)
-        case let .completeOccurrence(id):
-            return handleCompleteOccurrence(id: id)
+        case let .shrinkOccurrence(id, minutes):
+            guard let occ = fetchAll(RoutineOccurrence.self).first(where: { $0.id == id }) else { return .failure(.notFound(id: id)) }
+            occ.minutesOverride = minutes
+            return persist()
+        case let .completeOccurrence(id, minutes):
+            return handleCompleteOccurrence(id: id, minutes: minutes)
         case let .reopenOccurrence(id):
             return handleReopenOccurrence(id: id)
         case let .skipOccurrence(id, reason):
@@ -1067,13 +1075,16 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handleCompleteOccurrence(id: UUID) -> CommandResult {
+    private func handleCompleteOccurrence(id: UUID, minutes: Int?) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>()),
               let occ = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
         }
         occ.status = .completed
         occ.completedAt = Date()
+        // Checked off while the learning block is running: the time so far.
+        let learned = LearnStore.load().first { $0.id == id && $0.isRunning(at: Date()) }?.focusMinutes(until: Date())
+        occ.actualMinutes = minutes ?? learned
 
         // Completing one occurrence means the routine has been caught up, so the other
         // past-due occurrences of the same routine are moot. Retiring them here keeps

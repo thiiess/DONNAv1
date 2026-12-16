@@ -7,11 +7,13 @@ import WidgetKit
 struct LearnLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LearnAttributes.self) { context in
-            HStack(spacing: 12) {
-                LearnText(state: context.state, isStale: context.isStale)
-                Spacer(minLength: 0)
-                LearnTimer(state: context.state, isStale: context.isStale).font(.title2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color(skyHex: context.attributes.accentHex))
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    LearnText(state: context.state, isStale: context.isStale)
+                    Spacer(minLength: 0)
+                    LearnTimer(state: context.state, isStale: context.isStale).font(.title2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color(skyHex: context.attributes.accentHex))
+                }
                 LearnButton(id: context.attributes.entryID, state: context.state, accent: Color(skyHex: context.attributes.accentHex))
             }
             .padding()
@@ -78,6 +80,7 @@ private struct LearnButton: View {
     let accent: Color
     var body: some View {
         if state.end > .now {
+            HStack(spacing: 10) {
             Button(intent: LearnPauseIntent(entryID: id, pause: !state.isPaused)) {
                 Label(state.isPaused ? "Weiter" : "Pause", systemImage: state.isPaused ? "play.fill" : "pause.fill").font(.subheadline.weight(.semibold))
             }
@@ -85,6 +88,13 @@ private struct LearnButton: View {
             .buttonBorderShape(.capsule)
             .tint(accent)
             .foregroundStyle(.black)
+            Button(intent: LearnFinishIntent(entryID: id)) {
+                Label("Fertig", systemImage: "checkmark").font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(.white)
+            }
         }
     }
 }

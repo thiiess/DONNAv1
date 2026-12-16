@@ -45,9 +45,9 @@ final class WeeklyCheckInTests: XCTestCase {
         let sport = addRoutine("Sport", done: 1)
         addRoutine("Lesen", done: 6)
         await say("Check-in")
-        XCTAssertTrue(orchestrator.currentClarification?.contains("Sport 1 von 6") == true, orchestrator.currentClarification ?? "nil")
+        XCTAssertTrue(orchestrator.currentClarification?.contains("Sport 1-mal") == true, orchestrator.currentClarification ?? "nil")
         await say("Feste Zeiten")
-        XCTAssertTrue(orchestrator.currentClarification?.contains("Sport hat 1 von 6 Mal stattgefunden") == true)
+        XCTAssertTrue(orchestrator.currentClarification?.contains("Sport war einmal dran") == true)
         await say("Falsche Uhrzeit")
         XCTAssertTrue(orchestrator.quickReplies.contains("Um 19:00"), "\(orchestrator.quickReplies)")
         await say("Um 19:00")
@@ -75,7 +75,7 @@ final class WeeklyCheckInTests: XCTestCase {
         orchestrator.reject()
         XCTAssertEqual(sport.durationMinutes, 60)
         let last = ((try? context.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []).last
-        XCTAssertTrue(last?.content.contains("Lernen hat 2 von 6") == true, last?.content ?? "nil")
+        XCTAssertTrue(last?.content.contains("Lernen war 2-mal dran") == true, last?.content ?? "nil")
         XCTAssertEqual(last?.isLocalOnly, true)
     }
 

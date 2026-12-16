@@ -11,6 +11,8 @@ struct SkySnapshot: Codable, Equatable {
     var backgroundHex = "#16120F"
     /// What stays in the sky; nil in files from before.
     var finds: [SkyFind]?
+    /// 0…1: how far the light for the next find has grown.
+    var light: Double?
 
     static let retainedDays = 14
 
@@ -73,6 +75,8 @@ struct Sky: Equatable {
         var seed: UInt64 = 0
         /// The first star of each day carries the constellation line.
         var isAnchor = false
+        /// The first one after a few quiet days comes in as a shooting star.
+        var isReturn = false
     }
 
     static let maxDistant = 120
@@ -91,6 +95,7 @@ struct Sky: Equatable {
     var finds: [SkyFind] = []
     /// 0…1: a faint band that grows with everything ever done.
     var milkyWay = 0.0
+    var light = 0.0
 
     init(snapshot: SkySnapshot, at date: Date) {
         let cal = Calendar.current
@@ -98,7 +103,10 @@ struct Sky: Equatable {
         var placed: [Int: [(u: Double, v: Double)]] = [:]
         var week: [Star] = []
         var aged = snapshot.older
+        var previous: Date?
         for moment in snapshot.recent where moment <= date {
+            let pause = previous.map { cal.dateComponents([.day], from: cal.startOfDay(for: $0), to: cal.startOfDay(for: moment)).day ?? 0 } ?? 0
+            previous = moment
             let ago = cal.dateComponents([.day], from: cal.startOfDay(for: moment), to: today).day ?? 0
             guard ago < 7 else { aged += 1; continue }
             let day = 6 - ago
@@ -121,7 +129,8 @@ struct Sky: Equatable {
                 size: size,
                 day: day,
                 seed: Self.seed(moment),
-                isAnchor: neighbours.isEmpty
+                isAnchor: neighbours.isEmpty,
+                isReturn: pause > 3
             ))
         }
         self.week = week
@@ -130,6 +139,7 @@ struct Sky: Equatable {
             return Star(x: random.next(), y: 0.04 + 0.70 * random.next(), size: 0.3 + 0.7 * random.next(), seed: UInt64(index))
         }
         finds = snapshot.finds ?? []
+        light = min(1, max(0, snapshot.light ?? 0))
         milkyWay = aged < 30 ? 0 : min(1, Double(aged) / 300)
     }
 

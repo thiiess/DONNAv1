@@ -67,6 +67,7 @@ struct OccurrenceSnapshot: Codable {
     let dataLayer: DataLayer
     var titleOverride: String?
     var minutesOverride: Int?
+    var actualMinutes: Int?
     var place: String?
 }
 
@@ -215,6 +216,7 @@ final class DONNAUndoManager {
             occ.dataLayer = s.dataLayer
             occ.titleOverride = s.titleOverride
             occ.minutesOverride = s.minutesOverride
+            occ.actualMinutes = s.actualMinutes
             occ.place = s.place
         }
         let sleep = Set(fetch(SleepWindow.self, context).map(\.id))
@@ -355,6 +357,7 @@ final class DONNAUndoManager {
         occ.dataLayer = s.dataLayer
         occ.titleOverride = s.titleOverride
         occ.minutesOverride = s.minutesOverride
+        occ.actualMinutes = s.actualMinutes
         occ.place = s.place
     }
 
@@ -445,7 +448,7 @@ extension RoutineOccurrence {
         OccurrenceSnapshot(
             id: id, routineID: routine?.id, scheduledDate: scheduledDate,
             status: status, completedAt: completedAt,
-            skippedReason: skippedReason, dataLayer: dataLayer, titleOverride: titleOverride, minutesOverride: minutesOverride, place: place
+            skippedReason: skippedReason, dataLayer: dataLayer, titleOverride: titleOverride, minutesOverride: minutesOverride, actualMinutes: actualMinutes, place: place
         )
     }
 }

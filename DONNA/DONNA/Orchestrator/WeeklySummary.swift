@@ -114,10 +114,13 @@ extension ProactiveMonitor {
             parts.append("Diese Woche gab es keine erledigten Routinen oder Aufgaben, die ich zählen konnte.")
         } else {
             if !routineStats.isEmpty {
-                let list = routineStats.prefix(4).map { "\($0.title) \($0.done) von \($0.total)" }
-                parts.append("Routinen: \(list.joined(separator: ", ")).")
-                let stars = occurrences.filter { $0.status == .completed }.count
-                if stars > 0 { parts.append(stars == 1 ? "Das ist ein Stern am Himmel." : "Das sind \(stars) Sterne am Himmel.") }
+                // Only what is there; nothing is set against the plan.
+                let done = occurrences.filter { $0.status == .completed }
+                let list = routineStats.filter { $0.done > 0 }.prefix(4).map { "\($0.title) \($0.done)-mal" }
+                if !list.isEmpty {
+                    parts.append("Geschafft: \(list.joined(separator: ", ")), zusammen \(WeekGoal.length(done.reduce(0) { $0 + $1.doneMinutes })).")
+                    parts.append(done.count == 1 ? "Das ist ein Stern am Himmel." : "Das sind \(done.count) Sterne am Himmel.")
+                }
                 if let often = SkipReason.counted(occurrences).first, often.count > 1 { parts.append("Dazwischen kam am häufigsten: \(often.reason).") }
             }
             if !completedTasks.isEmpty {

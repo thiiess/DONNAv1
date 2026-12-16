@@ -23,15 +23,17 @@ struct LearnSession: Codable, Equatable, Identifiable {
     var pauseUntil: Date?
     /// „Ohne Pausen-Tipp": no lines, no reminders; pausing by hand still works.
     var isQuiet = false
+    /// „Fertig für heute", before the planned end.
+    var finishedAt: Date?
 
     var isPaused: Bool { pauses.last.map { $0.end == nil } == true }
-    func isRunning(at now: Date) -> Bool { now >= start && now < end }
+    func isRunning(at now: Date) -> Bool { finishedAt == nil && now >= start && now < end }
     /// Start of the block, or the end of the last break.
     var focusStart: Date { pauses.last?.end ?? start }
 
     /// Suggested from here on, as if each one is taken. Empty during a break.
     var breaks: [Date] {
-        guard !isPaused, !isQuiet else { return [] }
+        guard !isPaused, !isQuiet, finishedAt == nil else { return [] }
         var result: [Date] = []
         var next = focusStart.addingTimeInterval(Self.focus)
         if let snoozedUntil, snoozedUntil > next { next = snoozedUntil }
@@ -49,7 +51,7 @@ struct LearnSession: Codable, Equatable, Identifiable {
         return Int(max(0, total - rest) / 60)
     }
 
-    enum Change: Equatable { case pause, resume, later, longer, quiet(Bool) }
+    enum Change: Equatable { case pause, resume, later, longer, finish, quiet(Bool) }
 
     mutating func apply(_ change: Change, at now: Date) {
         switch change {
@@ -64,6 +66,11 @@ struct LearnSession: Codable, Equatable, Identifiable {
             pauseUntil = nil
         case .later:  if !isPaused { snoozedUntil = now.addingTimeInterval(15 * 60) }
         case .longer: if isPaused { pauseUntil = max(now, pauseUntil ?? now).addingTimeInterval(10 * 60) }
+        case .finish:
+            guard isRunning(at: now) else { return }
+            if isPaused { pauses[pauses.count - 1].end = now }
+            pauseUntil = nil
+            finishedAt = now
         case .quiet(let value): isQuiet = value
         }
     }
