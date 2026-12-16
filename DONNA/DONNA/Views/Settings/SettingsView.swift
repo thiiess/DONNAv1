@@ -54,6 +54,7 @@ struct SettingsView: View {
     }
 
     @State private var showsSports = false
+    @AppStorage(LiveActivities.key) private var showsCountdown = true
     @AppStorage(NightDimming.key) private var dimsAtNight = true
     private static let keychainKey = "donna_gemini_api_key"
 
@@ -200,6 +201,10 @@ struct SettingsView: View {
                     NotificationScheduler.shared.scheduleWeeklySummary(at: weeklySummaryTime.wrappedValue)
                 }
             if weeklySummaryEnabled { timeRow("Sonntags um", weeklySummaryTime) }
+            #if os(iOS)
+            Toggle(isOn: $showsCountdown) { Label("Countdown vor Terminen", systemImage: "timer") }
+                .onChange(of: showsCountdown) { _, _ in WidgetBridge.refresh(modelContext: modelContext) }
+            #endif
             Toggle(isOn: $followUpEnabled) { Label("Nach Routinen fragen", systemImage: "arrow.clockwise") }
                 .onChange(of: followUpEnabled) { _, enabled in
                     handleNotificationToggle(enabled) { followUpEnabled = false }

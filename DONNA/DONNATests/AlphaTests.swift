@@ -203,6 +203,34 @@ final class AlphaTests: XCTestCase {
         XCTAssertTrue(all(RoutineOccurrence.self).contains { $0.routine?.title == "Gym" && $0.status == .scheduled && cal.isDateInTomorrow($0.scheduledDate) })
     }
 
+    // MARK: Widget, countdown, waking time
+
+    func testDayPlanForTheWidget() throws {
+        let now = cal.date(from: DateComponents(year: 2027, month: 3, day: 10, hour: 9))!
+        func add(_ title: String, _ from: Double, _ to: Double) { context.insert(CalendarEvent(title: title, startTime: now.addingTimeInterval(from * 3600), endTime: now.addingTimeInterval(to * 3600))) }
+        add("Vorbei", -2, -1); add("Läuft", -1, 1); add("Später", 5, 6); add("Morgen", 25, 26); add("Nächste Woche", 170, 171)
+        context.insert(DONNATask(title: "Miete", dueDate: cal.startOfDay(for: now)))
+        context.insert(DONNATask(title: "Irgendwann"))
+        let plan = WidgetBridge.makePlan(modelContext: context, now: now)
+        XCTAssertEqual(Set(plan.items.map(\.title)), ["Läuft", "Später", "Morgen", "Miete"])
+        XCTAssertEqual(plan.upcoming(on: now, at: now).map(\.title), ["Läuft", "Später"])
+        XCTAssertEqual(plan.upcoming(on: now, at: now.addingTimeInterval(2 * 3600)).map(\.title), ["Später"])
+        XCTAssertEqual(plan.untimed(on: now).map(\.title), ["Miete"])
+        XCTAssertTrue(plan.changes(after: now).contains(now.addingTimeInterval(3600)))
+        XCTAssertEqual(LiveActivities.candidates(in: plan, now: now).map(\.title), ["Später"])
+        let url = FileManager.default.temporaryDirectory.appending(path: "day-\(UUID()).json")
+        try plan.save(to: url)
+        XCTAssertEqual(DayPlan.load(from: url), plan)
+    }
+
+    func testBriefingWaitsUntilWaking() {
+        let window = SleepWindow(date: Date(), bedtime: at(0, 23, 30), wakeTime: at(1, 8))
+        func time(_ h: Int) -> Int? { NotificationPlanner.notBeforeWaking(DateComponents(hour: h, minute: 0), window: window).hour }
+        XCTAssertEqual(time(7), 8)
+        XCTAssertEqual(time(9), 9)
+        XCTAssertEqual(NotificationPlanner.notBeforeWaking(DateComponents(hour: 7, minute: 30), window: nil).minute, 30)
+    }
+
     // MARK: Own sports, best weekday, memory
 
     func testOwnSports() {

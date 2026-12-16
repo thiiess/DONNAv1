@@ -80,6 +80,8 @@ struct DemoSheet: ViewModifier {
             case "taskEdit": DemoPick<DONNATask> { TaskEditorSheet(task: $0) } match: { $0.title == "Folien abgeben" }
             case "routineEdit": DemoPick<Routine> { RoutineEditorSheet(routine: $0) } match: { $0.title == "Gym" }
             case "routineDetail": NavigationStack { DemoPick<Routine> { RoutineDetailView(routine: $0) } match: { $0.title == "Sport" } }
+            case "widget": DemoWidgets()
+            case "sports": SportTypesSheet()
             case "external":
                 if let event = ExternalCalendars.shared.events.first { ExternalEventSheet(event: event) }
             case "profile": NavigationStack { LearnedProfileView() }
@@ -131,6 +133,29 @@ enum DemoSnapshot {
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+}
+#endif
+
+#if DEBUG
+import SwiftUI
+
+/// The widget in its three sizes, filled from the example data.
+struct DemoWidgets: View {
+    @Environment(\.modelContext) private var modelContext
+    var body: some View {
+        let plan = WidgetBridge.makePlan(modelContext: modelContext, now: .now)
+        ScrollView {
+            VStack(spacing: 16) {
+                ForEach([(AgendaView.Size.small, 158.0, 158.0), (.medium, 338, 159), (.large, 338, 354)], id: \.2) { size, width, height in
+                    AgendaView(plan: plan, date: .now, size: size).padding(16).frame(width: width, height: height)
+                        .background(Color(skyHex: plan.backgroundHex), in: RoundedRectangle(cornerRadius: 24))
+                }
+            }
+            .padding()
+        }
+        .background(Color.gray)
+        .frame(minWidth: 380, minHeight: 720)
     }
 }
 #endif

@@ -58,7 +58,7 @@ struct TaskListView: View {
                             Section {
                                 ForEach(section.tasks) { task in
                                     TaskRow(task: task, waitsFor: task.blocker(in: allTasks)?.title, onOpen: { selectedTask = task }, onComplete: {
-                                        _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: task.id))
+                                        withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: task.id)) }
                                     })
                                     .donnaListRow()
                                     #if os(iOS)

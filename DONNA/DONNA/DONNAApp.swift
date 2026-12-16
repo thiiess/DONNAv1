@@ -76,6 +76,10 @@ struct DONNAApp: App {
                 .onChange(of: themeRaw) { _, _ in
                     WidgetBridge.refresh(modelContext: sharedModelContainer.mainContext)
                 }
+                // Tapping a widget: donna://calendar
+                .onOpenURL { url in
+                    if let tab = url.host().flatMap(AppTab.init(rawValue:)) { AppRouter.shared.tab = tab }
+                }
                 .onAppear {
                     #if DEBUG
                     if TestEnvironment.isDemo {
@@ -96,6 +100,7 @@ struct DONNAApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active, !TestEnvironment.isIsolated else { return }
                     ExternalCalendars.shared.refresh()
+                    WidgetBridge.refresh(modelContext: sharedModelContainer.mainContext)
                     guard Date().timeIntervalSince(lastRefresh) > 10 * 60 else { return }
                     runProactiveMonitor()
                 }
@@ -147,9 +152,18 @@ struct DONNAApp: App {
         NotificationScheduler.shared.rescheduleAll(modelContext: context)
         WidgetBridge.refresh(modelContext: context)
         let monitor = ProactiveMonitor()
-        monitor.run(modelContext: context)
         monitor.generateMorningBriefingIfDue(modelContext: context)
         monitor.generateWeeklySummaryIfDue(modelContext: context)
+        // Hints wait for a quiet moment (V2-S7): three seconds in, and never into a conversation.
+        Swift.Task { @MainActor in
+            try? await Swift.Task.sleep(for: .seconds(3))
+            for _ in 0..<20 where ChatSession.shared.isSending || ChatSession.shared.orchestrator?.phase == .awaitingConsent {
+                try? await Swift.Task.sleep(for: .seconds(15))
+            }
+            guard !ChatSession.shared.isSending, ChatSession.shared.orchestrator?.phase != .awaitingConsent else { return }
+            withAnimation(DS.animation) { monitor.run(modelContext: context) }
+            NotificationScheduler.shared.updateBadgeCount(modelContext: context)
+        }
         NotificationScheduler.shared.updateBadgeCount(modelContext: context)
         DataLifecycleManager.shared.runIfNeeded(modelContext: context)
         #if os(iOS)

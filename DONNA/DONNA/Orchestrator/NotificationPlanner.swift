@@ -115,6 +115,7 @@ enum NotificationPlanner {
             reminders += followUps(for: occurrences, after: now)
         }
 
+        let sleep = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
         var daily: [PlannedNotification] = []
         for offset in 0...horizonDays {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
@@ -123,7 +124,7 @@ enum NotificationPlanner {
                     reminders.append(.init(id: "event_reminder_\(event.id.uuidString)", date: nine, title: "Heute", body: event.title))
                 }
             }
-            if let time = settings.morning, let fire = at(time, on: day) {
+            if let time = settings.morning, let fire = at(notBeforeWaking(time, window: sleep), on: day) {
                 daily.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
                                    body: overview(of: day, label: "Heute", events: allEvents, tasks: tasks)
                                        + " " + pick(morningLines, day: day)))
@@ -139,6 +140,18 @@ enum NotificationPlanner {
         let due: (PlannedNotification) -> Bool = { $0.date > now && $0.date < horizon }
         return (reminders.filter(due).sorted { $0.date < $1.date }.prefix(maxReminders) + daily.filter(due))
             .sorted { $0.date < $1.date }
+    }
+
+    /// V2-S10: nobody is woken by a briefing. During the sleep hours it waits until waking time.
+    static func notBeforeWaking(_ time: DateComponents, window: SleepWindow?) -> DateComponents {
+        guard let window, window.isProtected else { return time }
+        let cal = Calendar.current
+        func minutes(_ c: DateComponents) -> Int { (c.hour ?? 0) * 60 + (c.minute ?? 0) }
+        let wake = cal.dateComponents([.hour, .minute], from: window.wakeTime), bed = cal.dateComponents([.hour, .minute], from: window.bedtime)
+        let isAsleep = minutes(bed) > minutes(wake)
+            ? minutes(time) < minutes(wake) || minutes(time) >= minutes(bed)
+            : (minutes(bed)..<minutes(wake)).contains(minutes(time))
+        return isAsleep ? wake : time
     }
 
     // MARK: Routine follow-ups

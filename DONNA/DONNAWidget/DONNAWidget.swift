@@ -86,5 +86,11 @@ struct SkyWidget: Widget {
 
 @main
 struct DONNAWidgetBundle: WidgetBundle {
-    var body: some Widget { SkyWidget() }
+    var body: some Widget {
+        DayWidget()
+        SkyWidget()
+        #if os(iOS)
+        NextUpLiveActivity()
+        #endif
+    }
 }

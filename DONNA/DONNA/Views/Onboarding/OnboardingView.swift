@@ -121,7 +121,7 @@ struct OnboardingView: View {
     @State private var productiveTime: ProductiveTime = .morning
     @State private var selectedRoutines: Set<RoutineChoice> = []
 
-    private let totalSteps = 4
+    private let totalSteps = 5
 
     var body: some View {
         NavigationStack {
@@ -171,6 +171,7 @@ struct OnboardingView: View {
             case 0: SleepStep(bedtime: $bedtime, wakeTime: $wakeTime)
             case 1: ProductiveTimeStep(selected: $productiveTime)
             case 2: RoutinesStep(selected: $selectedRoutines)
+            case 3: CalendarStep()
             default: PrivacyStep()
             }
         }
@@ -392,7 +393,39 @@ private struct RoutinesStep: View {
     }
 }
 
-// MARK: - Step 4: Privacy
+// MARK: - Step 4: Other calendars
+
+private struct CalendarStep: View {
+    @AppStorage(ExternalCalendars.enabledKey) private var isEnabled = false
+
+    var body: some View {
+        VStack(spacing: DS.Spacing.section) {
+            StepHeader(
+                icon: "calendar.badge.plus",
+                title: "Deine Kalender",
+                subtitle: "DONNA kann lesen, was du schon geplant hast,\nund plant darum herum. Dort ändert sie nichts."
+            )
+            if isEnabled {
+                Label("Wird eingelesen", systemImage: "checkmark.circle.fill")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(DS.Colors.success)
+            } else if ExternalCalendars.shared.isDenied {
+                Text("Das ist gerade nicht erlaubt. Du kannst es später in den Einstellungen nachholen.")
+                    .font(.callout)
+                    .foregroundStyle(DS.Colors.textSecondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Button("Kalender einlesen") { Swift.Task { _ = await ExternalCalendars.shared.enable() } }
+                    .buttonStyle(.donna)
+                Text("Oder einfach weiter. In den Einstellungen geht das jederzeit.")
+                    .font(.caption)
+                    .foregroundStyle(DS.Colors.textTertiary)
+            }
+        }
+    }
+}
+
+// MARK: - Step 5: Privacy
 
 private struct PrivacyStep: View {
     var body: some View {

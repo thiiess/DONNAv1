@@ -294,6 +294,10 @@ private struct ChatMessageList: View {
     let onRegenerate: (ChatMessage) -> Void
 
     private var isWaiting: Bool { orchestrator.phase == .awaitingConsent }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// New things come in from below.
+    private var arrival: AnyTransition { reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity) }
 
     /// The open proposal is shown as a card at the end, not a second time as a bubble.
     private var shown: [ChatMessage] {
@@ -323,9 +327,12 @@ private struct ChatMessageList: View {
                     ForEach(shown) { message in
                         MessageBubble(message: message, onAction: { onAction($0, message) }, tool: tool(for: message, last: last))
                             .id(message.id)
+                            .transition(arrival)
                     }
-                    if isWaiting { ProposalCard(orchestrator: orchestrator).padding(.top, 4) }
+                    if isWaiting { ProposalCard(orchestrator: orchestrator).padding(.top, 4).transition(arrival) }
                 }
+                .animation(.spring(duration: 0.35), value: messages.count)
+                .animation(.spring(duration: 0.35), value: isWaiting)
                 .padding()
                 Color.clear.frame(height: 1).id("bottom")
             }
