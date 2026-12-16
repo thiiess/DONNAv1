@@ -21,10 +21,10 @@ struct SettingsView: View {
     @AppStorage("donna_briefing_enabled") private var briefingEnabled = false
     @AppStorage("donna_briefing_time")    private var briefingTimeInterval = BriefingTime.fallback
 
-    @AppStorage(ProactiveMonitor.weeklySummaryEnabledKey) private var weeklySummaryEnabled = false
+    @AppStorage(ProactiveMonitor.weeklySummaryEnabledKey) private var weeklySummaryEnabled = true
     @AppStorage(ProactiveMonitor.weeklySummaryTimeKey) private var weeklySummaryTimeInterval: Double = ProactiveMonitor.defaultWeeklySummaryTime
 
-    @AppStorage(NotificationSettings.eveningEnabledKey) private var eveningEnabled = false
+    @AppStorage(NotificationSettings.eveningEnabledKey) private var eveningEnabled = true
     @AppStorage(NotificationSettings.eveningTimeKey) private var eveningTimeInterval: Double = NotificationSettings.defaultEveningTime
     @AppStorage(NotificationSettings.followUpEnabledKey) private var followUpEnabled = true
 
@@ -182,7 +182,7 @@ struct SettingsView: View {
                 .onChange(of: briefingEnabled) { _, enabled in handleBriefingEnabledChange(enabled) }
                 .onChange(of: briefingTimeInterval) { _, _ in handleBriefingTimeChange() }
             if briefingEnabled { timeRow("Morgens um", briefingTime) }
-            Toggle(isOn: $eveningEnabled) { Label("Abendausblick", systemImage: "moon.stars") }
+            Toggle(isOn: $eveningEnabled) { Label("Abendrückblick", systemImage: "moon.stars") }
                 .onChange(of: eveningEnabled) { _, enabled in
                     handleNotificationToggle(enabled) { eveningEnabled = false }
                 }
@@ -208,7 +208,7 @@ struct SettingsView: View {
         } header: {
             DonnaSectionHeader("Mitteilungen")
         } footer: {
-            Text("Vor Terminen, Routinen mit Uhrzeit und fälligen Aufgaben erinnert DONNA immer. Nachgefragt wird höchstens zweimal am Tag und nie zwischen 22 und 7 Uhr.")
+            Text("Vor Terminen, Routinen mit Uhrzeit und fälligen Aufgaben erinnert DONNA immer. Nach jeder Routine mit Uhrzeit wird einmal gefragt, nie zwischen 22 und 7 Uhr. Was offen bleibt, kommt im Abendrückblick.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

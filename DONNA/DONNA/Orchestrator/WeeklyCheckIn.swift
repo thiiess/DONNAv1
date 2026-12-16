@@ -193,7 +193,9 @@ enum WeeklyCheckIn {
             let first = known.map { k in standard.contains { normalized($0) == normalized(k) } ? [] : [k] } ?? []
             return first + standard + ["Weiß nicht", laterLabel]
         case .obstacle:
-            return ["Falsche Uhrzeit", "Zu lang", "Zu oft", "Keine Kraft", "Vergessen", "Passt so", laterLabel]
+            let usual = ["Falsche Uhrzeit", "Zu lang", "Zu oft", "Keine Kraft", "Vergessen"]
+            let given = weekStats(modelContext: modelContext, now: now).first { $0.routine.id == state.queue.first }?.reasons.map(\.reason) ?? []
+            return given + usual.filter { !given.contains($0) } + ["Passt so", laterLabel]
         case .adjust:
             guard let routine = current(state, modelContext) else { return [laterLabel] }
             return adjustments(for: routine, reason: state.reason, modelContext: modelContext, now: now).map(\.label)
@@ -239,7 +241,10 @@ enum WeeklyCheckIn {
         }
         new.step = .obstacle
         new.savedAt = now
-        return Reply(text: joined("\(stat.routine.title) hat \(stat.done) von \(stat.total) Mal stattgefunden. Was kam dazwischen?"),
+        // What was tapped in the evenings.
+        let given = stat.reasons.map { $0.count == 1 ? $0.reason : "\($0.reason) (\($0.count)-mal)" }
+        let noted = given.isEmpty ? "" : " Notiert hast du: \(given.joined(separator: ", "))."
+        return Reply(text: joined("\(stat.routine.title) hat \(stat.done) von \(stat.total) Mal stattgefunden.\(noted) Was kam \(noted.isEmpty ? "dazwischen" : "vor allem dazwischen")?"),
                      quickReplies: quickReplies(for: new, modelContext: modelContext, now: now), state: new)
     }
 
@@ -359,14 +364,14 @@ enum WeeklyCheckIn {
 
     // MARK: Facts
 
-    struct Stat { let routine: Routine; let done: Int; let total: Int }
+    struct Stat { let routine: Routine; let done: Int; let total: Int; var reasons: [(reason: String, count: Int)] = [] }
 
     static func weekStats(modelContext: ModelContext, now: Date) -> [Stat] {
         let from = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { $0.routine?.isActive == true && $0.scheduledDate > from && $0.scheduledDate <= now }
         return Dictionary(grouping: occurrences) { $0.routine!.id }.values
-            .map { group in Stat(routine: group[0].routine!, done: group.filter { $0.status == .completed }.count, total: group.count) }
+            .map { group in Stat(routine: group[0].routine!, done: group.filter { $0.status == .completed }.count, total: group.count, reasons: SkipReason.counted(group)) }
             .sorted { $0.total != $1.total ? $0.total > $1.total : $0.routine.title < $1.routine.title }
     }
 

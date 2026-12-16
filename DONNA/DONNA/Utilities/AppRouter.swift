@@ -83,7 +83,7 @@ final class AppRouter {
     /// Opens the place a tapped notification is about.
     func open(notification id: String) {
         let targets: [(String, AppTab)] = [
-            ("event_", .calendar), ("evening_", .calendar), ("task_", .tasks),
+            ("event_", .calendar), ("evening_", .donna), ("task_", .tasks),
             ("routine_", .routines), ("flexask_", .routines), ("morning_", .donna), ("weekly_", .donna),
         ]
         if let target = targets.first(where: { id.hasPrefix($0.0) })?.1 { tab = target }

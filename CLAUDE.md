@@ -155,7 +155,8 @@ Check every file you touch — missing guards cause build failures on macOS.
 - A sentence about one day („morgen Sport 17-19 Uhr, Fußball") is `planRoutineOnce`; it must never change the routine. „ab Donnerstag" is `intervalStart`, for every rhythm.
 - Turning a proposal down is answered in the chat, otherwise it looks accepted.
 - `CalendarEvent.location` and `RoutineOccurrence.place`: stored addresses never go to Gemini (`ContextBuilder`, history, „Angepasst" messages with a place are local). Adding one by chat is read on the device (`PlaceTalk`). Map apps are opened by universal links (`MapLink`), suggestions come from `MKLocalSearchCompleter`.
-- Settling a routine: `OpenQuestionCard` asks from the real end until the end of the next day, the follow-up notification 10 minutes after the end (on by default, arranged one-day entries first); only older ones become a chat hint.
+- Settling a routine: `OpenQuestionCard` asks from the real end until the end of the next day, the follow-up notification 10 minutes after the end of every routine with a time (on by default); only older ones become a chat hint.
+- `EveningRecap` (from the evening time, default 20:30, on by default): one star per completed routine, open ones one after another, optional `SkipReason`. Missed ones are never counted or rated there. The reasons feed the Sunday summary and `WeeklyCheckIn`, where adjustments are suggested. `-donna_recap YES` shows it in demo mode.
 - The briefing time follows the waking time (`BriefingTime`) until the user picks another one.
 - Colours come from the observed `ThemeStore`. Do not rebuild the view tree on a theme change (`.id(theme)`): it throws the user back to the top.
 

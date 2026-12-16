@@ -89,6 +89,9 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Ort an Terminen, Serien, Karte und per Chat; Links zu Apple Karten und Google Maps
 - „Fußball" als „Sport" abhaken: Karte nach dem echten Ende und am Morgen danach, Mitteilung
 
+## `EveningRecapTests.swift` (16.12.2026)
+- Abendrückblick: erledigt, offen, noch geplant; Mitteilung mit aktuellem Stand; Gründe im Wochenrückblick und Check-in
+
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.

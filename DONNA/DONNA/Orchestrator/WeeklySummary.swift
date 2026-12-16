@@ -25,7 +25,7 @@ extension ProactiveMonitor {
     /// and this week's summary has not been posted yet. Safe to call on every foreground.
     func generateWeeklySummaryIfDue(modelContext: ModelContext, now: Date = Date()) {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: Self.weeklySummaryEnabledKey) else { return }
+        guard defaults.object(forKey: Self.weeklySummaryEnabledKey) as? Bool ?? true else { return }
 
         let cal = Calendar.current
         guard cal.component(.weekday, from: now) == 1 else { return } // 1 = Sunday
@@ -116,6 +116,9 @@ extension ProactiveMonitor {
             if !routineStats.isEmpty {
                 let list = routineStats.prefix(4).map { "\($0.title) \($0.done) von \($0.total)" }
                 parts.append("Routinen: \(list.joined(separator: ", ")).")
+                let stars = occurrences.filter { $0.status == .completed }.count
+                if stars > 0 { parts.append(stars == 1 ? "Das ist ein Stern am Himmel." : "Das sind \(stars) Sterne am Himmel.") }
+                if let often = SkipReason.counted(occurrences).first, often.count > 1 { parts.append("Dazwischen kam am häufigsten: \(often.reason).") }
             }
             if !completedTasks.isEmpty {
                 parts.append(completedTasks.count == 1

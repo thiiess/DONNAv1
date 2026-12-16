@@ -629,6 +629,10 @@ Offen:
 - Adresse an Terminen mit Vorschlägen, öffnen in Apple Karten oder Google Maps, auch per Chat
 - Nachfrage nach einer Routine standardmäßig an, Karte bis zum Ende des nächsten Tages
 
+### Abendrückblick und Woche (16.12.2026, umgesetzt)
+- Nachfrage nach jeder Routine mit Uhrzeit, abends ein Stern pro erledigter Routine und der Rest zum Abhaken
+- „Was kam dazwischen?" fließt in Wochenrückblick und Check-in ein; beides standardmäßig an
+
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
 - [x] Onboarding-Farbschema-Bug — behoben (25.11.): `DS.Colors.accent` zeigte auf das alte blaue `AccentColor`-Asset aus V1; jetzt Alias auf `warmAccent`, Asset ebenfalls auf #C4783C/#E8A06A

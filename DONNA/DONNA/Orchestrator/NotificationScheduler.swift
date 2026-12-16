@@ -111,6 +111,11 @@ final class NotificationScheduler: @unchecked Sendable {
             schedule(identifier: item.id, content: content, at: item.date)
         }
         defaults.set(planned.map(\.id), forKey: Self.reminderIDsKey)
+        // On by default, so it cannot wait for the switch to be touched.
+        if defaults.object(forKey: ProactiveMonitor.weeklySummaryEnabledKey) as? Bool ?? true {
+            let time = defaults.object(forKey: ProactiveMonitor.weeklySummaryTimeKey) as? Double ?? ProactiveMonitor.defaultWeeklySummaryTime
+            scheduleWeeklySummary(at: Date(timeIntervalSinceReferenceDate: time))
+        }
         NotificationActionHandler.shared.registerCategories(questions: planned.filter { $0.id.hasPrefix("flexask_") })
         removeOrphans(keeping: Set(planned.map(\.id)))
     }

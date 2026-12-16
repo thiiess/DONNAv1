@@ -49,10 +49,10 @@ struct NotificationSettings {
         if defaults.bool(forKey: Self.briefingEnabledKey) {
             morning = time(Self.briefingTimeKey, fallback: DateComponents(hour: 7, minute: 30))
         }
-        if defaults.bool(forKey: Self.eveningEnabledKey) {
+        // Evening and follow-ups are on unless switched off: a routine has to be settled somehow.
+        if defaults.object(forKey: Self.eveningEnabledKey) as? Bool ?? true {
             evening = time(Self.eveningTimeKey, fallback: DateComponents(hour: 20, minute: 30))
         }
-        // On unless switched off: a routine has to be settled somehow.
         followUps = defaults.object(forKey: Self.followUpEnabledKey) as? Bool ?? true
     }
 }
@@ -104,7 +104,6 @@ enum NotificationPlanner {
 
     /// iOS keeps at most 64 pending notifications per app: 45 + 2 × 7 daily + weekly nudge.
     static let maxReminders = 45
-    static let maxFollowUpsPerDay = 2
     static let horizonDays = 7
 
     static func plan(modelContext: ModelContext, settings: NotificationSettings, now: Date = Date()) -> [PlannedNotification] {
@@ -168,8 +167,8 @@ enum NotificationPlanner {
             }
             if let time = settings.evening, let fire = at(time, on: day),
                let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
-                daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Ausblick auf morgen",
-                                   body: pick(eveningLines, day: day) + " "
+                daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Dein Abend",
+                                   body: (recap(of: day, modelContext: modelContext) ?? pick(eveningLines, day: day)) + " "
                                        + overview(of: tomorrow, label: "Morgen", events: allEvents, tasks: tasks)))
             }
         }
@@ -213,21 +212,15 @@ enum NotificationPlanner {
     // MARK: Routine follow-ups
 
     /// Asks how it went (never whether it was done), 10 minutes after the planned end.
-    /// At most two a day and none between 22:00 and 7:00.
+    /// For every routine with a time, but not between 22:00 and 7:00; the rest is in the evening recap.
     private static func followUps(for occurrences: [RoutineOccurrence], after now: Date) -> [PlannedNotification] {
         let cal = Calendar.current
-        var perDay: [Date: Int] = [:]
         var result: [PlannedNotification] = []
-        // What was arranged for that one day comes first.
-        for occ in occurrences.sorted(by: { ($0.isCounted ? 0 : 1, $0.scheduledDate) < ($1.isCounted ? 0 : 1, $1.scheduledDate) }) {
+        for occ in occurrences {
             guard let routine = occ.routine else { continue }
             let fire = occ.scheduledDate.addingTimeInterval(TimeInterval((occ.minutes + 10) * 60))
             let day = cal.startOfDay(for: fire)
-            guard (7..<22).contains(cal.component(.hour, from: fire)),
-                  perDay[day, default: 0] < maxFollowUpsPerDay else { continue }
-            // Past ones count too, so a replan in the evening does not grant two more.
-            perDay[day, default: 0] += 1
-            guard fire > now else { continue }
+            guard (7..<22).contains(cal.component(.hour, from: fire)), fire > now else { continue }
             let offset = routine.title.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
             result.append(.init(id: followUpID(occ.id), date: fire, title: occ.title,
                                 body: pick(followUpLines, day: day, offset: offset), occurrenceID: occ.id))
@@ -244,6 +237,18 @@ enum NotificationPlanner {
     }
 
     // MARK: Facts
+
+    /// As it stands now; the plan is rebuilt with every answer. nil on days without routines.
+    private static func recap(of day: Date, modelContext: ModelContext) -> String? {
+        let today = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
+            .filter { $0.routine?.isActive == true && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
+        guard !today.isEmpty else { return nil }
+        let done = today.filter { $0.status == .completed }.count, open = today.filter { $0.status == .scheduled }.count
+        // Days ahead: nothing is done yet, and that is not worth saying.
+        guard done > 0 else { return open > 0 ? "Magst du kurz auf deine Routinen schauen?" : nil }
+        let stars = done == 1 ? "Ein Stern für heute." : "\(done) Sterne für heute."
+        return stars + (open == 0 ? "" : open == 1 ? " Eine Routine ist noch offen." : " \(open) Routinen sind noch offen.")
+    }
 
     static func overview(of day: Date, label: String, events: [CalendarEvent], tasks: [DONNATask]) -> String {
         let cal = Calendar.current

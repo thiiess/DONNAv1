@@ -8,23 +8,52 @@ struct OpenQuestionCard: View {
     @Query private var occurrences: [RoutineOccurrence]
     @State private var router = AppRouter.shared
     @State private var picked: RoutineOccurrence?
+    @AppStorage(EveningRecap.closedKey) private var recapClosedOn = ""
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            if let question = OpenQuestion.next(in: occurrences, focus: router.focusedOccurrence, now: context.date) {
-                card(question, now: context.date)
-                    .padding(.horizontal, DS.Spacing.horizontal)
-                    .padding(.vertical, 8)
+            let now = Self.clock(context.date)
+            Group {
+                // One at a time; a tapped notification goes first, then the look back at the day.
+                if router.focusedOccurrence == nil,
+                   let recap = EveningRecap.current(in: occurrences, closedOn: recapClosedOn, settings: NotificationSettings(defaults: .standard), now: now) {
+                    frame(EveningRecapCard(recap: recap, now: now, run: run) {
+                        withAnimation(DS.animation) { recapClosedOn = DateFormatter.isoDate.string(from: now) }
+                    })
+                } else if let question = OpenQuestion.next(in: occurrences, focus: router.focusedOccurrence, now: now) {
+                    card(question, now: now)
+                }
             }
+            .padding(.horizontal, DS.Spacing.horizontal)
+            .padding(.vertical, 8)
         }
         .sheet(item: $picked) { OccurrenceTimeSheet(occurrence: $0) }
+    }
+
+    /// `-donna_recap YES` in demo mode: it is a quarter to nine in the evening.
+    private static func clock(_ now: Date) -> Date {
+        #if DEBUG
+        if TestEnvironment.isDemo, UserDefaults.standard.bool(forKey: "donna_recap") {
+            return Calendar.current.date(bySettingHour: 20, minute: 45, second: 0, of: now) ?? now
+        }
+        #endif
+        return now
+    }
+
+    private func frame(_ content: some View) -> some View {
+        content
+            .padding(16)
+            .frame(maxWidth: 560, alignment: .leading)
+            .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.card).stroke(DS.Colors.warmAccent.opacity(0.35), lineWidth: 1))
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func card(_ question: OpenQuestion, now: Date) -> some View {
         let occ = question.occurrence
         let cal = Calendar.current
         let day = Calendar.current.isDate(occ.scheduledDate, inSameDayAs: now) ? "heute" : "morgen"
-        return VStack(alignment: .leading, spacing: 10) {
+        return frame(VStack(alignment: .leading, spacing: 10) {
             DonnaSectionHeader(question.kind == .time ? "Uhrzeit offen" : "Wie lief es?")
             switch question.kind {
             case .time:
@@ -39,17 +68,9 @@ struct OpenQuestionCard: View {
                 }
             case .review:
                 Text("\(name(occ)) war \(cal.isDate(occ.scheduledDate, inSameDayAs: now) ? "" : "gestern ")für \(FlexibleTime.clock(occ.scheduledDate)) Uhr geplant.").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
-                FlowLayout(spacing: 8) {
-                    Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }.buttonStyle(.donna)
-                    Button("Diesmal nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
-                }
+                ReviewButtons(occurrence: occ, run: run)
             }
-        }
-        .padding(16)
-        .frame(maxWidth: 560, alignment: .leading)
-        .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.card).stroke(DS.Colors.warmAccent.opacity(0.35), lineWidth: 1))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        })
     }
 
     /// „Fußball“ (Sport): the routine it counts for.

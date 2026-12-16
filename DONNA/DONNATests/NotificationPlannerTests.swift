@@ -50,11 +50,11 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertEqual(item.title, "Sport")
     }
 
-    func testFollowUpsAreCappedAndQuietAtNight() {
+    func testFollowUpsForEveryRoutineButQuietAtNight() {
         for hour in [9, 12, 15, 22] { addRoutine("R\(hour)", at: date(0, hour)) }
         addRoutine("Spät", at: date(1, 21, 45))
         let titles = plan(.init(followUps: true)).filter { $0.id.hasPrefix("routine_followup_") }.map(\.title)
-        XCTAssertEqual(titles, ["R9", "R12"])
+        XCTAssertEqual(titles, ["R9", "R12", "R15"])
     }
 
     func testRoutineWithoutTimeGetsNoMidnightReminder() {
