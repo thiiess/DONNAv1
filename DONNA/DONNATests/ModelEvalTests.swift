@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import DONNA
 
 /// Measures the real models with invented sentences. Skipped unless asked for, because it
@@ -98,6 +99,33 @@ final class ModelEvalTests: XCTestCase {
         }
         print("EVAL second round: \(passed)/\(cases.count)")
         XCTAssertGreaterThanOrEqual(passed, cases.count - 1)
+    }
+
+    /// Third round: whole answers through the orchestrator, as on the phone (5 requests).
+    func testScreenshotSentences() async throws {
+        try XCTSkipUnless(mode == "1", "set TEST_RUNNER_DONNA_EVAL=1")
+        let schema = Schema([DONNATask.self, CalendarEvent.self, Routine.self, RoutineOccurrence.self, SleepWindow.self, Preference.self, LearnedProfile.self, ChatMessage.self, ContextMode.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let chat = InteractionOrchestrator(modelContext: container.mainContext, persistsCheckIn: false)
+        let friday = DayWords.single(in: "Freitag")!
+        var passed = 0
+        func check(_ text: String, confirm: Bool = false, _ ok: () -> Bool) async throws {
+            await chat.process(userInput: text)
+            let good = ok()
+            if good { passed += 1 }
+            print("EVAL \(good ? "OK  " : "FAIL") „\(text)“ → \(chat.phase) \(chat.currentProposal ?? chat.currentClarification ?? chat.lastAssistantMessage ?? chat.lastError ?? "–")")
+            if confirm, chat.phase == .awaitingConsent { chat.confirm() } else if chat.phase == .awaitingConsent { chat.reject() }
+            try await Swift.Task.sleep(for: .seconds(4))
+        }
+        try await check("Freitag 10:50-11:20 Studie", confirm: true) { chat.currentProposal == "Termin „Studie“ am \(DayWords.label(friday)) von 10:50 bis 11:20 Uhr." }
+        try await check("Die Studie ist doch im Raum 214 und geht bis 12 Uhr", confirm: true) { chat.pendingProposalJSON?.contains("updateEvent") == true && chat.currentProposal?.contains("\(DayWords.label(friday)) von 10:50 bis 12:00 Uhr") == true }
+        try await check("Morgen gym") { chat.phase == .clarifying && chat.currentClarification?.contains("[") == false }
+        try await check("Übermorgen 14 Uhr Friseur, eine Stunde") { chat.currentProposal?.contains(DayWords.label(DayWords.single(in: "übermorgen")!)) == true }
+        try await check("Samstag in einer Woche Geburtstagsfeier um 19 Uhr") { chat.currentProposal?.contains("Samstag") == true }
+        let count = try container.mainContext.fetchCount(FetchDescriptor<CalendarEvent>())
+        print("EVAL screenshots: \(passed)/5, Termine: \(count) (soll 1)")
+        XCTAssertGreaterThanOrEqual(passed, 4)
+        XCTAssertEqual(count, 1)
     }
 
     func testEntryChanges() async throws {

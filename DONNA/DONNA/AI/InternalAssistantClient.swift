@@ -59,7 +59,7 @@ final class InternalAssistantClient {
     [EXPLANATION] – Erkläre sachlich einen Konflikt oder eine Blockade.
 
     WANN [PROPOSAL], WANN [CLARIFICATION]:
-    Titel + Uhrzeit bekannt → sofort [PROPOSAL]. Datum aus "heute"/"morgen"/Wochentag ableiten.
+    Titel + Uhrzeit bekannt → sofort [PROPOSAL]. Datum aus "heute"/"morgen"/Wochentag ableiten; Wochentage nur aus der Liste "Nächste Tage" ablesen, nie selbst rechnen.
     Uhrzeit fehlt (kein isAllDay/isAnnual) → [CLARIFICATION]: nur nach der Uhrzeit fragen.
     Titel fehlt, Uhrzeit bekannt → [CLARIFICATION]: nur nach dem Titel fragen.
     Beides fehlt → [CLARIFICATION]: zuerst nach dem Titel fragen.
@@ -75,7 +75,7 @@ final class InternalAssistantClient {
     createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
     createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"intervalDays":int oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
-    updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null,"frequency":"wie oben oder null","weekdays":[int] oder null,"intervalDays":int oder null,"isFlexible":bool oder null}
+    updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null,"date":"YYYY-MM-DD oder null","title":"string oder null","frequency":"wie oben oder null","weekdays":[int] oder null,"intervalDays":int oder null,"isFlexible":bool oder null}
     setSleepWindow:{"type":"setSleepWindow","bedtimeHour":int,"bedtimeMinute":int,"wakeHour":int,"wakeMinute":int}
     startRecoveryDay:{"type":"startRecoveryDay","reason":"string oder null"}
 
@@ -97,6 +97,13 @@ final class InternalAssistantClient {
     Routine an bestimmten Wochentagen ("montags und donnerstags Gym") → frequency: "custom" und weekdays als Liste, 1 = Montag bis 7 = Sonntag. Sonst weekdays: null.
 
     "jeden zweiten Tag", "alle 3 Tage" → frequency: "custom", intervalDays: 2 bzw. 3, weekdays: null. Das ist NICHT "alle zwei Wochen". Sonst intervalDays: null.
+
+    Beginnt der Rhythmus an einem bestimmten Tag ("ab Donnerstag", "fängt morgen an") → startDate: YYYY-MM-DD. Sonst startDate: null.
+    Geht es nur um EINEN Tag ("Morgen Sport von 17 bis 19 Uhr, Fußball") → updateRoutine mit date = dieser Tag, title = Aktivität, Uhrzeit und Dauer. Sonst date: null.
+    Uhrzeit und Dauer nur aus der aktuellen Nachricht übernehmen, nie aus abgelehnten Vorschlägen.
+
+    KORREKTUREN:
+    Berichtigt die Nachricht den zuletzt eingetragenen Termin ("nein, erst um 11", "das ist im Raum B, nicht A") → createEvent mit allen Angaben des berichtigten Termins und correctsLast: true. Sonst correctsLast: null.
 
     MEHRDEUTIGES:
     routine_kinds im Kontext nennt die Arten der Routinen, die es schon gibt. Nennt der Nutzer nur einen Ort oder ein Wort, das zu einer dieser Routinen passt, aber auch etwas anderes sein kann, frage kurz nach, was gemeint ist, mit options.
@@ -226,10 +233,10 @@ final class InternalAssistantClient {
             #if DEBUG
             print("[DEBUG] InternalAssistantClient: clarification answer — adding [PROPOSAL] instruction (turn \(conversationHistory.count + 1))")
             #endif
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal. Nur wenn für einen Termin jetzt noch die Uhrzeit fehlt: type=clarification und genau danach fragen. Keine Uhrzeit erfinden."
+            currentUserText = "Heute: \(todayStr)\nNächste Tage: \(DayWords.table())\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal. Nur wenn für einen Termin jetzt noch die Uhrzeit fehlt: type=clarification und genau danach fragen. Keine Uhrzeit erfinden."
         } else {
             isClarificationAnswer = false
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)" + Self.toneNote(hour: Calendar.current.component(.hour, from: Date()))
+            currentUserText = "Heute: \(todayStr)\nNächste Tage: \(DayWords.table())\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)" + Self.toneNote(hour: Calendar.current.component(.hour, from: Date()))
         }
         // The [PROPOSAL] format is enforced by the instruction above, never by a trailing
         // model turn: Gemini rejects that with HTTP 400.
@@ -318,7 +325,7 @@ final class InternalAssistantClient {
             "frequency": nullable("string"), "durationMinutes": nullable("integer"),
             "category": nullable("string"),
             "preferredTimeHour": nullable("integer"), "preferredTimeMinute": nullable("integer"),
-            "isFlexible": nullable("boolean"), "intervalDays": nullable("integer"),
+            "isFlexible": nullable("boolean"), "intervalDays": nullable("integer"), "startDate": nullable("string"), "correctsLast": nullable("boolean"),
             "routineTitle": nullable("string"), "reason": nullable("string"),
             "bedtimeHour": nullable("integer"), "bedtimeMinute": nullable("integer"),
             "wakeHour": nullable("integer"), "wakeMinute": nullable("integer")
@@ -354,7 +361,7 @@ final class InternalAssistantClient {
     static func taggedText(fromStructuredJSON raw: String) -> String? {
         guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
               let typeStr = obj["type"] as? String else { return nil }
-        let outputType: AIOutputType
+        var outputType: AIOutputType
         switch typeStr {
         case "interpretation": outputType = .interpretation
         case "clarification":  outputType = .clarification
@@ -362,7 +369,14 @@ final class InternalAssistantClient {
         case "explanation":    outputType = .explanation
         default: return nil
         }
-        let text = (obj["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = obj["text"] as? String ?? ""
+        // Some answers repeat the tagged format of the examples inside `text`.
+        if let data = text.range(of: "[PROPOSAL_DATA]") { text = String(text[..<data.lowerBound]) }
+        if outputType == .proposal, let question = text.range(of: "[CLARIFICATION]") {
+            outputType = .clarification
+            text = String(text[question.upperBound...])
+        }
+        text = ResponseParser.withoutTags(text)
         var result = tagPrefix(for: outputType) + " " + text
         if outputType == .clarification, let options = obj["options"] as? [String], options.count > 1 {
             result += "\n[OPTIONS]" + options.joined(separator: "|")

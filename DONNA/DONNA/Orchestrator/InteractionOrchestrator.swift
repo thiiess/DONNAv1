@@ -41,6 +41,10 @@ final class InteractionOrchestrator {
     /// The model's new routine, after it became a change of the one that exists.
     private var replacedProposalJSON: String?
 
+    /// What was entered last; „Freitag ist der 18.12." right afterwards corrects it.
+    private(set) var lastCreated: (subject: ChatSubject, at: Date)?
+    private static let correctionWindow: TimeInterval = 30 * 60
+
     /// The open proposal was already answered in writing; the exchange cannot be taken back as one.
     private var wasRevised = false
 
@@ -107,7 +111,7 @@ final class InteractionOrchestrator {
     func retractable(in messages: [ChatMessage]) -> (question: ChatMessage, canRegenerate: Bool)? {
         guard !isInDialog, !wasRevised, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
         let question = messages[index], replies = messages[(index + 1)...]
-        guard replies.count <= 1, replies.allSatisfy({ $0.actionsJSON == nil }) else { return nil }
+        guard replies.count <= 1 || (replies.count == 2 && replies.last?.content == Self.rejected), replies.allSatisfy({ $0.actionsJSON == nil }) else { return nil }
         // Answers from the device would be the same again.
         let fromModel = replies.first.map { !$0.isLocalOnly } == true && AppHelpAnswers.detect(question.content) == nil
         return (question, fromModel && phase != .awaitingConsent)
@@ -164,6 +168,13 @@ final class InteractionOrchestrator {
                 return
             }
             routineSetup = nil
+        }
+        if await handleCorrection(userInput) { return }
+
+        // „Morgen Sport von 17-19 Uhr" is about that day only.
+        if AppRouter.shared.subject == nil, let once = RoutineTalk.once(in: userInput, modelContext: modelContext) {
+            offer(once.text, once.json)
+            return
         }
         // „Mach mal Sport jeden 2. Tag" changes the routine that is there.
         if AppRouter.shared.subject == nil, let change = RoutineTalk.change(in: userInput, modelContext: modelContext) {
@@ -301,13 +312,15 @@ final class InteractionOrchestrator {
             reviewed = ParsedAIResponse(outputType: parsed.outputType, content: gentle, proposalJSON: parsed.proposalJSON, options: parsed.options)
         }
 
-        if let json = reviewed.proposalJSON, let data = Self.object(json),
-           Ambiguity.isTimeInvented(data, said: conversationHistory.filter { $0.role == .user }.suffix(2).map(\.content) + [userInput]) {
+        // An answer to a question belongs to what was said before; anything else stands alone.
+        let answersQuestion = conversationHistory.last.map { $0.role == .assistant && $0.outputType == .clarification } == true
+        let said = (answersQuestion ? conversationHistory.filter { $0.role == .user }.suffix(2).map(\.content) : []) + [userInput]
+        if let json = reviewed.proposalJSON, let data = Self.object(json), Ambiguity.isTimeInvented(data, said: said) {
             currentClarification = "Um wie viel Uhr soll „\(data["title"] as? String ?? "der Termin")“ sein?"
             phase = .clarifying
             return
         }
-        applyResponse(reviewed, to: userInput)
+        applyResponse(reviewed, to: said.joined(separator: ". "))
     }
 
     // MARK: - Consent lifecycle
@@ -343,6 +356,7 @@ final class InteractionOrchestrator {
         switch result {
         case .success(let warning):
             succeeded = true
+            rememberCreated(command)
             if declinedSame, let new = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>()))?.max(by: { $0.createdAt < $1.createdAt }) {
                 ProactiveMonitor().markSeen("same_\(new.id.uuidString)")
             }
@@ -383,6 +397,81 @@ final class InteractionOrchestrator {
               ["createEvent", "updateEvent"].contains(data["type"] as? String ?? ""), data["allowSleepHours"] == nil else { return nil }
         data["allowSleepHours"] = true
         return (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    // MARK: - Correcting what was just entered
+
+    private func rememberCreated(_ command: DONNACommand) {
+        switch command {
+        case .createEvent:
+            lastCreated = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>()))?.max { $0.createdAt < $1.createdAt }
+                .map { (ChatSubject(kind: .event, id: $0.id, title: $0.title), Date()) }
+        case .createTask:
+            lastCreated = (try? modelContext.fetch(FetchDescriptor<DONNATask>()))?.max { $0.createdAt < $1.createdAt }
+                .map { (ChatSubject(kind: .task, id: $0.id, title: $0.title), Date()) }
+        case .updateEvent(let id, _) where id == lastCreated?.subject.id: lastCreated?.at = Date()
+        case .updateTask(let id, _) where id == lastCreated?.subject.id:  lastCreated?.at = Date()
+        default: lastCreated = nil
+        }
+    }
+
+    private var correctable: EntryTalk.Entry? {
+        guard let last = lastCreated, Date().timeIntervalSince(last.at) < Self.correctionWindow else { return nil }
+        return EntryTalk.entry(for: last.subject, modelContext: modelContext)
+    }
+
+    /// True if the message corrected the entry made just before and has been answered.
+    private func handleCorrection(_ text: String) async -> Bool {
+        guard AppRouter.shared.subject == nil, let entry = correctable, Correction.concerns(text, title: entry.subject.title) else { return false }
+        var change = Correction.change(in: text, for: entry)
+        if change == nil, Correction.isObjection(text) { change = try? await EntryTalk.askModel(text, for: entry) }
+        if Swift.Task.isCancelled {
+            lastAssistantMessage = "Abgebrochen."
+            phase = .idle
+            return true
+        }
+        guard let change, let proposal = EntryTalk.proposal(change, for: entry.subject, modelContext: modelContext) else { return false }
+        offer(proposal.text, proposal.json)
+        return true
+    }
+
+    /// A model's „new" appointment that is really the one from just before.
+    func correction(of json: String, for text: String) -> (text: String, json: String)? {
+        guard var data = Self.object(json), data["type"] as? String == "createEvent", ["none", nil].contains(data["recurrence"] as? String),
+              let entry = correctable, entry.subject.kind == .event else { return nil }
+        let sameTitle = (data["title"] as? String)?.lowercased() == entry.subject.title.lowercased()
+        guard sameTitle || data["correctsLast"] as? Bool == true else { return nil }
+        // Only what the sentence says changes; the model fills in the rest by guessing.
+        if let start = entry.start, let minutes = entry.minutes, data["isAllDay"] as? Bool != true {
+            let cal = Calendar.current
+            func said(_ hour: Any?) -> Bool { Correction.names(hour: hour as? Int, in: text) }
+            func put(_ date: Date, _ hour: String, _ minute: String) {
+                data[hour] = cal.component(.hour, from: date)
+                data[minute] = cal.component(.minute, from: date)
+            }
+            if DayWords.hits(in: text).isEmpty { data["date"] = DateFormatter.isoDate.string(from: start) }
+            if !said(data["startHour"]) { put(start, "startHour", "startMinute") }
+            if !said(data["endHour"]), let hour = data["startHour"] as? Int,
+               let moved = cal.date(bySettingHour: hour, minute: data["startMinute"] as? Int ?? 0, second: 0, of: start) {
+                put(moved.addingTimeInterval(TimeInterval((RoutineTalk.length(in: text) ?? minutes) * 60)), "endHour", "endMinute")
+            }
+        }
+        data["type"] = "updateEvent"
+        data["eventID"] = entry.subject.id.uuidString
+        guard let out = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map({ String(decoding: $0, as: UTF8.self) }),
+              let summary = ProposalDraft(json: out)?.summary else { return nil }
+        return ("Den Termin von eben ändern: " + summary, out)
+    }
+
+    /// The day the sentence names beats the one the model worked out.
+    private func withRightDay(_ json: String, for text: String) -> String {
+        guard var data = Self.object(json), let type = data["type"] as? String,
+              let key = ["createEvent": "date", "createTask": "dueDate", "skipRoutine": "date"][type],
+              data["endDate"] == nil, ["none", nil].contains(data["recurrence"] as? String), data["isAnnual"] as? Bool != true,
+              let proposed = (data[key] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),
+              let right = DayWords.corrected(proposed, for: text) else { return json }
+        data[key] = DateFormatter.isoDate.string(from: right)
+        return (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? json
     }
 
     // MARK: - Existing entries
@@ -431,7 +520,8 @@ final class InteractionOrchestrator {
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
         if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
-        if RoutineTalk.change(in: text, modelContext: modelContext) != nil { return true }
+        if RoutineTalk.change(in: text, modelContext: modelContext) != nil || RoutineTalk.once(in: text, modelContext: modelContext) != nil { return true }
+        if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
@@ -523,8 +613,12 @@ final class InteractionOrchestrator {
         }
     }
 
+    static let rejected = "Abgelehnt. Es bleibt alles, wie es war."
+
     func reject() {
         AppRouter.shared.subject = nil
+        // Said out loud: the proposal stays readable above and would look accepted.
+        if !isInDialog { persistSystemMessage(Self.rejected) }
         clearTransientState()
         phase = .idle
         continueCheckIn(accepted: false)
@@ -567,7 +661,10 @@ final class InteractionOrchestrator {
     private func routineChange(for json: String) -> (text: String, json: String)? {
         guard let data = Self.object(json), data["type"] as? String == "createRoutine", let title = (data["title"] as? String)?.lowercased(),
               let same = activeRoutines.first(where: { $0.title.lowercased() == title }) else { return nil }
-        return RoutineTalk.proposal(wish(of: data), for: same, modelContext: modelContext)
+        var wish = wish(of: data)
+        // „Today" is only the default of a new routine; an existing one may have had its turn already.
+        if let start = wish.startDate, Calendar.current.isDateInToday(start) { wish.startDate = nil }
+        return RoutineTalk.proposal(wish, for: same, modelContext: modelContext)
     }
 
     private var activeRoutines: [Routine] {
@@ -822,7 +919,8 @@ final class InteractionOrchestrator {
                 weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 },
                 isFlexible: data["isFlexible"] as? Bool ?? false,
                 dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
-                intervalDays: data["intervalDays"] as? Int ?? 0
+                intervalDays: data["intervalDays"] as? Int ?? 0,
+                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
             ))
 
         case "skipRoutine":
@@ -857,8 +955,12 @@ final class InteractionOrchestrator {
                 // Without a word about it, the kind of time stays; a clock time makes it fixed.
                 isFlexible: data["isFlexible"] as? Bool ?? (data["preferredTimeHour"] is Int ? false : nil),
                 dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
-                intervalDays: data["intervalDays"] as? Int
+                intervalDays: data["intervalDays"] as? Int,
+                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
             )
+        case "planRoutineOnce":
+            guard let routine = id("routineID"), let start = data["start"] as? Double else { return nil }
+            return .planRoutineOnce(routineID: routine, title: data["title"] as? String ?? "Routine", start: Date(timeIntervalSince1970: start), minutes: data["durationMinutes"] as? Int ?? 60)
         case "countAsRoutine":
             guard let occurrence = id("occurrenceID"), let start = data["start"] as? Double else { return nil }
             return .countAsRoutine(occurrenceID: occurrence, eventID: id("eventID"), title: data["title"] as? String ?? "Routine",
@@ -1005,11 +1107,18 @@ final class InteractionOrchestrator {
             phase = .clarifying
 
         case .proposal:
-            if let json = parsed.proposalJSON {
+            if let raw = parsed.proposalJSON {
+                let json = withRightDay(raw, for: userText)
                 if applyRoutineProposal(json, to: userText) { return }
-                // V2-S8: an uncertain reading is offered as a question.
+                if let change = correction(of: json, for: userText) {
+                    replacedProposalJSON = json
+                    offer(change.text, change.json)
+                    return
+                }
+                // V2-S8: an uncertain reading is offered as a question. The words come from the data,
+                // so the card never says „Freitag" while Saturday is entered.
                 let isUnsure = json.contains("\"unsure\":true")
-                currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + parsed.content
+                currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + (ProposalDraft(json: json)?.summary ?? parsed.content)
                 pendingProposalJSON  = json
                 phase = .awaitingConsent
             } else {
@@ -1027,6 +1136,30 @@ final class InteractionOrchestrator {
     /// What the model says about routines, checked against those that exist. False = show it as it is.
     private func applyRoutineProposal(_ json: String, to userText: String) -> Bool {
         guard let data = Self.object(json), let type = data["type"] as? String else { return false }
+        let saysTime = RoutineTalk.clock(in: userText) != nil || userText.lowercased().firstMatch(of: /uhr|halb|viertel|mittag|früh|abend|morgens|gegen/) != nil
+        let saysLength = RoutineTalk.clock(in: userText)?.minutes != nil || userText.lowercased().firstMatch(of: /minute|\bmin\b|stunde|\bstd\b|\dh\b/) != nil
+        /// Times and lengths nobody mentioned are left out (they came from a turned-down proposal).
+        func spoken(_ data: [String: Any]) -> RoutineWish {
+            var wish = wish(of: data)
+            if !saysTime { wish.hour = nil; wish.minute = nil }
+            if !saysLength { wish.minutes = nil }
+            if let start = DayWords.start(in: userText) { wish.startDate = start }
+            return wish
+        }
+        // One day only: never the whole routine.
+        let isStart = DayWords.start(in: userText) != nil
+        if ["updateRoutine", "createRoutine"].contains(type), !isStart, let day = DayWords.single(in: userText),
+           let routine = resolveRoutine(named: data["routineTitle"] as? String ?? data["title"] as? String) {
+            guard let clock = RoutineTalk.clock(in: userText) ?? (saysTime ? (data["preferredTimeHour"] as? Int).map { ($0, data["preferredTimeMinute"] as? Int ?? 0, data["durationMinutes"] as? Int) } : nil) else {
+                currentClarification = "Um wie viel Uhr möchtest du „\(routine.title)“ am \(DayWords.label(day)) machen?"
+                phase = .clarifying
+                return true
+            }
+            let title = type == "updateRoutine" ? data["title"] as? String : nil
+            guard let once = RoutineTalk.once(routine, title: title ?? routine.title, day: day, hour: clock.0, minute: clock.1, minutes: clock.2 ?? routine.durationMinutes) else { return false }
+            offer(once.text, once.json)
+            return true
+        }
         if type == "updateRoutine", data["routineID"] == nil {
             let name = data["routineTitle"] as? String ?? data["title"] as? String
             guard let routine = resolveRoutine(named: name) else {
@@ -1035,7 +1168,7 @@ final class InteractionOrchestrator {
                 phase = .clarifying
                 return true
             }
-            guard let change = RoutineTalk.proposal(wish(of: data), for: routine, modelContext: modelContext) else { return false }
+            guard let change = RoutineTalk.proposal(spoken(data), for: routine, modelContext: modelContext) else { return false }
             offer(change.text, change.json)
             return true
         }
@@ -1047,7 +1180,8 @@ final class InteractionOrchestrator {
             apply(RoutineSetup.ask(RoutineSetupState(queue: [wish]), modelContext: modelContext))
             return true
         }
-        guard let change = routineChange(for: json) else { return false }
+        guard let title = (data["title"] as? String)?.lowercased(), let same = activeRoutines.first(where: { $0.title.lowercased() == title }),
+              let change = RoutineTalk.proposal(spoken(data), for: same, modelContext: modelContext) else { return false }
         replacedProposalJSON = json
         offer(change.text, change.json)
         return true

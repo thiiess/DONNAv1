@@ -75,7 +75,7 @@ struct ResponseParser {
                     guard json != nil else { throw ParseError.emptyContent }
                     display = "Vorschlag bereit – bitte bestätigen."
                 }
-                return ParsedAIResponse(outputType: .proposal, content: display, proposalJSON: json)
+                return ParsedAIResponse(outputType: .proposal, content: Self.withoutTags(display), proposalJSON: json)
             }
 
             var content = afterTag
@@ -86,6 +86,8 @@ struct ResponseParser {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { (1...40).contains($0.count) }
                 guard !content.isEmpty else { throw ParseError.emptyContent }
             }
+            content = Self.withoutTags(content)
+            guard !content.isEmpty else { throw ParseError.emptyContent }
             return ParsedAIResponse(outputType: outputType, content: content, proposalJSON: nil, options: Array(options.prefix(3)))
         }
 
@@ -93,6 +95,11 @@ struct ResponseParser {
     }
 
     // MARK: - Proposal extraction helpers
+
+    /// „[CLARIFICATION]" and the like are for the app, never for the reader.
+    static func withoutTags(_ text: String) -> String {
+        text.replacing(/\[\/?[A-Z]+(_[A-Z]+)*\]/, with: "").replacing(/[ \t]{2,}/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private func extractProposalJSON(from content: String) -> String? {
         guard let start = content.range(of: "[PROPOSAL_DATA]"),

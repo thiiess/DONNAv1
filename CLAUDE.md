@@ -150,6 +150,10 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Naming an existing routine with a rhythm or „variabel" changes it (`RoutineTalk`), never a second one. A model's `createRoutine` with an existing title becomes a change too; „Lieber zusätzlich" on the card keeps the other way open.
 - `Activities`: an appointment of the same kind as a general routine („Gym", „Sport") can count as today's entry (`countAsRoutine`, sets `titleOverride`/`minutesOverride`). Read `occurrence.title` and `.minutes`, not `routine.title`, wherever one day is shown.
 - `Ambiguity`: „morgen Uni" is asked about when a learning routine exists; an appointment time nobody said is asked for, not taken from the model.
+- Dates: the device decides (`DayWords`), not the model. It gets a table of the next 14 days, `withRightDay` corrects its answer, and the card's text always comes from the proposal data (`ProposalDraft.summary`), never from the model's prose.
+- Right after something was entered, „Freitag ist der 18.12." or „nein, erst um 11" changes that entry (`Correction`, `correction(of:for:)`), and only what the sentence says.
+- A sentence about one day („morgen Sport 17-19 Uhr, Fußball") is `planRoutineOnce`; it must never change the routine. „ab Donnerstag" is `intervalStart`, for every rhythm.
+- Turning a proposal down is answered in the chat, otherwise it looks accepted.
 - The briefing time follows the waking time (`BriefingTime`) until the user picks another one.
 - Colours come from the observed `ThemeStore`. Do not rebuild the view tree on a theme change (`.id(theme)`): it throws the user back to the top.
 

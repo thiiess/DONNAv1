@@ -45,6 +45,8 @@ struct ProposalDraft {
     /// Calendar weekdays (1 = Sunday) for `.custom`.
     var days: Set<Int> = []
     private var interval = 2
+    /// Routines: the first day of the rhythm, if it is said.
+    var startDate: Date?
 
     private let raw: [String: Any]
 
@@ -64,6 +66,7 @@ struct ProposalDraft {
         durationMinutes = dict["durationMinutes"] as? Int ?? 30
         hasDate = true
         isWholeDay = false
+        startDate = (dict["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
         if let n = dict["intervalDays"] as? Int, n > 1 {
             rhythm = .everyOther
             interval = n
@@ -153,6 +156,7 @@ struct ProposalDraft {
             guard let rhythm else { return }
             out.removeValue(forKey: "weekdays")
             out.removeValue(forKey: "intervalDays")
+            if let startDate { out["startDate"] = DateFormatter.isoDate.string(from: startDate) } else { out.removeValue(forKey: "startDate") }
             switch rhythm {
             case .daily:      out["frequency"] = "daily"
             case .weekdays:   out["frequency"] = "weekdays"
@@ -247,6 +251,7 @@ struct ProposalDraft {
         case .event:
             let day = Self.dayFormatter.string(from: date)
             if extraDays > 0 { return "Termin „\(name)“ vom \(day) bis \(Self.dayFormatter.string(from: lastDay)), ganztägig." }
+            if raw["isAnnual"] as? Bool == true { return "Termin „\(name)“ am \(day), jedes Jahr." }
             if isWholeDay { return "Termin „\(name)“ am \(day), ganztägig." }
             let (s, e) = normalizedEventTimes
             if let rec = (raw["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) {
@@ -275,6 +280,11 @@ struct ProposalDraft {
     }
 
     private var rhythmText: String {
+        let start = startDate.map { " ab " + Self.dayFormatter.string(from: $0) } ?? ""
+        return rhythmName + start
+    }
+
+    private var rhythmName: String {
         switch rhythm {
         case .daily:      return " täglich"
         case .weekdays:   return " montags bis freitags"
@@ -296,7 +306,7 @@ struct ProposalDraft {
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "de_DE")
-        f.dateFormat = "EEE, d. MMMM"
+        f.dateFormat = "EEEE, d. MMMM"
         return f
     }()
 }

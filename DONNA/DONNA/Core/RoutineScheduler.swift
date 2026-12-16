@@ -50,6 +50,14 @@ final class RoutineScheduler {
         )
     }
 
+    /// Every n-th day counts from today if today has an entry, otherwise from tomorrow.
+    static func defaultStart(for routine: Routine, now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let hasToday = routine.occurrences.contains { cal.isDate($0.scheduledDate, inSameDayAs: now) }
+        return hasToday ? today : cal.date(byAdding: .day, value: 1, to: today) ?? today
+    }
+
     // MARK: - Private
 
     private func shouldOccur(
@@ -58,6 +66,8 @@ final class RoutineScheduler {
         referenceWeekday: Int,
         calendar: Calendar
     ) -> Bool {
+        // „ab Donnerstag": nothing before that.
+        if let start = routine.intervalStart, day < calendar.startOfDay(for: start) { return false }
         switch routine.frequency {
         case .daily:
             return true

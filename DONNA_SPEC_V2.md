@@ -621,6 +621,10 @@ Offen:
 - Absturz beim Antippen einer Mitteilung und bei „Ändern" → „Abbrechen" auf der Vorschlagskarte behoben
 - Offene Frage zu einer Routine (Uhrzeit oder „Wie lief es?") steht oben im Chat und im Tab „Routinen"
 
+### Dritte Alpha-Rückmeldung (16.12.2026, umgesetzt)
+- Falsches Datum („Freitag, 19."), Korrektur legte zweiten Termin an, „[CLARIFICATION]" im Text
+- „Morgen Fußball" änderte alle Sport-Tage; „jeden 2. Tag" ab einem bestimmten Tag; Ablehnen wird bestätigt
+
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
 - [x] Onboarding-Farbschema-Bug — behoben (25.11.): `DS.Colors.accent` zeigte auf das alte blaue `AccentColor`-Asset aus V1; jetzt Alias auf `warmAccent`, Asset ebenfalls auf #C4783C/#E8A06A

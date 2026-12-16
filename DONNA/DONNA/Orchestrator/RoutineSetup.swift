@@ -9,6 +9,7 @@ struct RoutineWish: Codable, Equatable {
     var weekdays: [Int]?
     var timesPerWeek: Int?
     var intervalDays: Int?
+    var startDate: Date?
     var dayPart: DayPart?
     var isFlexible: Bool?
     var hour: Int?
@@ -216,7 +217,12 @@ enum RoutineSetup {
     }
 
     static func read(_ text: String, into wish: inout RoutineWish) {
-        let t = text.lowercased()
+        var t = text.lowercased()
+        if let start = DayWords.start(in: text) {
+            wish.startDate = start
+            // „ab Montag dreimal pro Woche": Monday is where it starts, not the rhythm.
+            t = t.replacing(/\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|heute|übermorgen|morgen)\b/, with: " ")
+        }
         if let m = t.firstMatch(of: /(?:jeden|alle|aller)\s+(\d|zweiten|dritten|vierten|zwei|drei|vier)\.?\s*(?:tage?n?)\b/),
            let n = Int(m.1) ?? ["zweiten": 2, "zwei": 2, "dritten": 3, "drei": 3, "vierten": 4, "vier": 4][String(m.1)], (2...9).contains(n) { wish.intervalDays = n }
         else if t.firstMatch(of: /\btäglich\b|jeden tag|alle tage/) != nil { wish.weekdays = Array(1...7) }
@@ -301,6 +307,7 @@ enum RoutineSetup {
         if json["isFlexible"] as? Bool == true { wish.isFlexible = true }
         else if let hour = json["preferredTimeHour"] as? Int { wish.hour = hour; wish.minute = json["preferredTimeMinute"] as? Int ?? 0 }
         wish.dayPart = (json["dayPart"] as? String).flatMap(DayPart.init(rawValue:))
+        wish.startDate = (json["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
         return wish
     }
 
@@ -322,12 +329,20 @@ enum RoutineSetup {
                                    "frequency": isDaily ? "daily" : "custom", "durationMinutes": wish.minutes ?? 30]
         if let interval = wish.intervalDays { json["intervalDays"] = interval }
         else if !isDaily { json["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted() }   // 1 = Monday, as in buildCommand
+        if let start = wish.startDate ?? (wish.intervalDays != nil ? firstDay(of: wish) : nil) { json["startDate"] = DateFormatter.isoDate.string(from: start) }
         if wish.isFlexible == true { json["isFlexible"] = true }
         else if let hour = wish.hour { json["preferredTimeHour"] = hour; json["preferredTimeMinute"] = wish.minute ?? 0 }
         if let part = wish.dayPart { json["dayPart"] = part.rawValue }
         let data = (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])) ?? Data()
         let string = String(decoding: data, as: UTF8.self)
         return (ProposalDraft(json: string)?.summary ?? "Routine „\(wish.title ?? "")“ anlegen?", string)
+    }
+
+    /// Today, unless its time has already passed.
+    private static func firstDay(of wish: RoutineWish, now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        guard let hour = wish.hour, wish.isFlexible != true, let start = cal.date(bySettingHour: hour, minute: wish.minute ?? 0, second: 0, of: now), start < now else { return now }
+        return cal.date(byAdding: .day, value: 1, to: now) ?? now
     }
 
     /// Evenly spread, on the days with the fewest entries.

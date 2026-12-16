@@ -148,6 +148,9 @@ struct ProposalCard: View {
     private func rhythm(_ d: Binding<ProposalDraft>) -> some View {
         if d.wrappedValue.rhythm != nil {
             ChipRow(options: ProposalDraft.Rhythm.allCases, label: \.rawValue, selection: Binding(get: { d.wrappedValue.rhythm ?? .daily }, set: { d.wrappedValue.rhythm = $0 }))
+            if d.wrappedValue.rhythm == .everyOther {
+                DatePicker("Ab", selection: Binding(get: { d.wrappedValue.startDate ?? .now }, set: { d.wrappedValue.startDate = $0 }), displayedComponents: .date)
+            }
             if d.wrappedValue.rhythm == .custom {
                 FlowLayout(spacing: 6) {
                     ForEach(Routine.weekdayOrder, id: \.self) { day in

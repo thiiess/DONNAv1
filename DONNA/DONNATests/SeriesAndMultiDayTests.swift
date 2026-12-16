@@ -93,6 +93,6 @@ final class SeriesAndMultiDayTests: XCTestCase {
         var draft = ProposalDraft(json: json)!
         draft.date = DateFormatter.isoDate.date(from: "2027-03-03")!
         XCTAssertTrue(draft.json()!.contains("\"endDate\":\"2027-03-07\""))
-        XCTAssertTrue(draft.summary.contains("bis So., 7. März"), draft.summary)
+        XCTAssertTrue(draft.summary.contains("bis Sonntag, 7. März"), draft.summary)
     }
 }

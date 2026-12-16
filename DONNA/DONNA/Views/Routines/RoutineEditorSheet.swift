@@ -22,6 +22,7 @@ struct RoutineEditorSheet: View {
     private var hasTime: Bool { timing == .fixed }
     @State private var time: Date
     @State private var minutes: Int
+    @State private var start: Date
 
     init(routine: Routine? = nil) {
         self.routine = routine
@@ -33,6 +34,7 @@ struct RoutineEditorSheet: View {
         _time     = State(initialValue: routine?.preferredTimeOfDay
             ?? cal.date(bySettingHour: 18, minute: 0, second: 0, of: .now) ?? .now)
         _minutes  = State(initialValue: routine?.durationMinutes ?? 30)
+        _start = State(initialValue: routine.map { ($0.intervalDays > 1 ? $0.intervalStart : nil) ?? RoutineScheduler.defaultStart(for: $0) } ?? cal.startOfDay(for: .now))
         switch routine?.frequency {
         case .weekdays: _rhythm = State(initialValue: .weekdays)
         case .custom where (routine?.intervalDays ?? 0) > 1: _rhythm = State(initialValue: .everyOther)
@@ -68,6 +70,7 @@ struct RoutineEditorSheet: View {
                         }
                     }
                 }
+                if rhythm == .everyOther { DatePicker("Ab", selection: $start, displayedComponents: .date) }
                 ChipRow(options: Timing.allCases, label: \.rawValue, selection: $timing.animation())
                 if hasTime {
                     DatePicker("Um", selection: $time, displayedComponents: .hourAndMinute)
@@ -121,12 +124,12 @@ struct RoutineEditorSheet: View {
             _ = handler.execute(.updateRoutine(id: routine.id, title: trimmedTitle, frequency: frequency,
                                                preferredTimeOfDay: hasTime ? time : nil, durationMinutes: minutes,
                                                category: category, weekdays: chosen, isFlexible: timing == .flexible,
-                                               dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval))
+                                               dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval, startDate: rhythm == .everyOther ? start : nil))
         } else {
             _ = handler.execute(.createRoutine(definition: RoutineDefinition(
                 title: trimmedTitle, frequency: frequency, preferredTimeOfDay: hasTime ? time : nil,
                 durationMinutes: minutes, category: category, weekdays: chosen, isFlexible: timing == .flexible,
-                dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval)))
+                dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval, startDate: rhythm == .everyOther ? start : nil)))
         }
     }
 }

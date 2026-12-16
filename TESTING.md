@@ -81,6 +81,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Termin zählt als Routine (Hinweis, Karte, Rückgängig, „zusätzlich"), „Morgen Uni", erfundene Uhrzeiten, Return im mehrzeiligen Feld
 - Gemini: `ModelEvalTests/testRhythmsKindsAndAmbiguity` (7 Anfragen): 6 von 7, der siebte Fall wird seitdem auf dem Gerät abgefangen
 
+## `CorrectionTests.swift` (16.12.2026, dritte Alpha-Rückmeldung)
+- Wochentage und Daten auf dem Gerät, Korrektur statt zweitem Termin, keine Tags im Text, ein Tag einer Routine, Rhythmus ab einem Tag, Ablehnen
+- Gemini: `ModelEvalTests/testScreenshotSentences` (5 Anfragen, ganzer Weg durch den Chat)
+
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.

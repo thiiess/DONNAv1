@@ -418,7 +418,7 @@ private struct PrivacyStep: View {
                 privacyRow(
                     icon: "arrow.triangle.2.circlepath",
                     title: "Geht an Gemini",
-                    detail: "Was du im Chat schreibst, DONNAs Vorschläge und eine anonyme Übersicht der nächsten 12 Stunden."
+                    detail: "Was du im Chat schreibst, DONNAs Vorschläge, die Zeiten deiner nächsten 12 Stunden ohne Titel, deine Schlafzeiten und die Arten deiner Routinen."
                 )
                 Rectangle()
                     .fill(DS.Colors.separator)

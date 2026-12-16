@@ -31,6 +31,7 @@ enum DayPart: String, Codable, CaseIterable {
     var isFlexible: Bool = false
     var dayPartRaw: String?
     /// „Jeden 2. Tag" (2 or more), counted from `intervalStart`; only with `.custom`.
+    /// `intervalStart` also holds back any other rhythm until that day.
     var intervalDays: Int = 0
     var intervalStart: Date?
     @Relationship(deleteRule: .cascade, inverse: \RoutineOccurrence.routine) var occurrences: [RoutineOccurrence] = []
