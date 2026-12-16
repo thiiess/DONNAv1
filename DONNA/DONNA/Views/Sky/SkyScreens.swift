@@ -207,9 +207,10 @@ struct SkyScreen: View {
                 if finds.isEmpty {
                     Text("Jede angefangene Routine wird ein Stern und macht das Licht hinter den Hügeln heller. Ist es ganz hell, wartet am Sonntag etwas, das dauerhaft bleibt.")
                         .font(.callout).foregroundStyle(DS.Colors.textSecondary)
-                } else {
-                    DonnaSectionHeader("Deine Sammlung")
-                    SkyCollection(finds: finds) { selected = $0 }
+                }
+                DonnaSectionHeader("Deine Sammlung")
+                SkyCollection(finds: finds) { selected = $0 }
+                if !finds.isEmpty {
                     Text("Tippe auf einen Fund, um ihn an den Himmel zu setzen oder herunterzunehmen.").font(.caption).foregroundStyle(DS.Colors.textSecondary)
                     Text("Jeder vierte Fund ist mindestens selten, jeder zwölfte mindestens episch. Solange dir noch etwas fehlt, kommt nichts doppelt.")
                         .font(.caption).foregroundStyle(DS.Colors.textSecondary)

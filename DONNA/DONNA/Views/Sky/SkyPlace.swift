@@ -139,18 +139,17 @@ struct SkyFindSheet: View {
     }
 }
 
-/// The finds by theme, one picture each. It grows with what is there; nothing missing is drawn.
+/// The finds by theme, one picture each; every find has its fixed place. What is still to be
+/// discovered is a blurred silhouette without a name.
 struct SkyCollection: View {
     let finds: [SkyFind]
     let onOpen: (SkyFind) -> Void
 
-    private var themes: [SkyFind.Theme] { SkyFind.Theme.allCases.filter { theme in finds.contains { $0.kind.theme == theme } } }
-
     var body: some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 12) {
-                ForEach(themes, id: \.self) { theme in
-                    page(theme).containerRelativeFrame(.horizontal) { width, _ in themes.count > 1 ? width * 0.9 : width }
+                ForEach(SkyFind.Theme.allCases, id: \.self) { theme in
+                    page(theme).containerRelativeFrame(.horizontal) { width, _ in width * 0.92 }
                 }
             }
             .scrollTargetLayout()
@@ -161,13 +160,11 @@ struct SkyCollection: View {
 
     private func page(_ theme: SkyFind.Theme) -> some View {
         let kinds = SkyFind.Kind.allCases.filter { $0.theme == theme }
-        var seen = Set<SkyFind.Kind>()
-        let here = finds.filter { $0.kind.theme == theme && seen.insert($0.kind).inserted }
-        let left = kinds.count - here.count
+        let left = kinds.filter { kind in !finds.contains { $0.kind == kind } }.count
+        let columns = 4, rows = (kinds.count + columns - 1) / columns
         return VStack(alignment: .leading, spacing: 8) {
             Text(theme.title).font(.callout.weight(.medium)).foregroundStyle(DS.Colors.textPrimary)
             GeometryReader { geo in
-                let columns = 3, rows = max(1, (here.count + columns - 1) / columns)
                 let cell = CGSize(width: geo.size.width / Double(columns), height: geo.size.height / Double(rows))
                 ZStack(alignment: .topLeading) {
                     Canvas { context, size in
@@ -177,23 +174,33 @@ struct SkyCollection: View {
                             context.fill(SkyArt.disc(c, 0.5 + random.next()), with: .color(.white.opacity(0.15 + 0.35 * random.next())))
                         }
                     }
-                    ForEach(Array(here.enumerated()), id: \.element.id) { index, find in
-                            var random = SeededRandom(seed: UInt64(index * 7 + 5))
-                            let shift = CGSize(width: (random.next() - 0.5) * cell.width * 0.12, height: (random.next() - 0.5) * cell.height * 0.02)
-                            Button { onOpen(find) } label: {
-                                VStack(spacing: 0) {
-                                    SkyFindView(find: find, accent: DS.Colors.warmAccent).accessibilityHidden(true)
-                                    Text(find.kind.title).font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
+                    ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
+                        var random = SeededRandom(seed: UInt64(index * 7 + 5))
+                        let shift = (random.next() - 0.5) * cell.width * 0.08
+                        Group {
+                            if let find = finds.first(where: { $0.kind == kind }) {
+                                Button { onOpen(find) } label: {
+                                    VStack(spacing: 0) {
+                                        SkyFindView(find: find, accent: DS.Colors.warmAccent).accessibilityHidden(true)
+                                        Text(kind.title).font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.6)
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(width: cell.width - 6, height: cell.height - 4)
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                            } else {
+                                Color(skyHex: "#5A6A94").opacity(0.55)
+                                    .mask { SkyFindView(find: SkyFind(week: "", kind: kind, seed: index)) }
+                                    .blur(radius: 3.5)
+                                    .padding(.bottom, 12)
+                                    .accessibilityHidden(true)
                             }
-                            .buttonStyle(.plain)
-                            .position(x: (Double(index % columns) + 0.5) * cell.width + shift.width, y: (Double(index / columns) + 0.5) * cell.height + shift.height)
+                        }
+                        .frame(width: cell.width - 4, height: cell.height - 4)
+                        .position(x: (Double(index % columns) + 0.5) * cell.width + shift, y: (Double(index / columns) + 0.5) * cell.height)
                     }
                 }
             }
-            .frame(height: Double(max(1, (here.count + 2) / 3)) * 110)
+            .frame(height: Double(rows) * 88)
             .background(LinearGradient(colors: [Color(skyHex: "#070A16"), Color(skyHex: "#10152A")], startPoint: .top, endPoint: .bottom))
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
             Text(left == 0 ? "Alle gefunden." : "Noch \(left) zu entdecken.").font(.caption).foregroundStyle(DS.Colors.textSecondary)

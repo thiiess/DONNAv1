@@ -653,7 +653,7 @@ Leitidee: DONNA belohnt Anfangen, Dranbleiben und Wiederkommen, nicht Perfektion
 ### Funde anordnen (16.12.2026, umgesetzt)
 - Der Wochenhimmel gehört den Sternen der Routinen: höchstens drei Funde darüber, zwei auf den Hügeln, ein Hintergrund; kleines Widget je einer
 - Nach dem Abholen Vorschau mit Regler, der die Woche mit Sternen füllt. Der Nutzer wählt Platz oder „Nur in die Sammlung", jederzeit änderbar
-- Sammlung nach Themen (Sternkarte, Planeten und Monde, Tiefes All, Raumfahrt, Auf der Erde)
+- Sammlung nach Themen (Sternkarte, Planeten und Monde, Tiefes All, Raumfahrt, Auf der Erde), immer sichtbar; Fehlendes als verschwommene Silhouette ohne Namen
 
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
