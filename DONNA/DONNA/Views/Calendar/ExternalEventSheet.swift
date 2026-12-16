@@ -11,8 +11,9 @@ struct ExternalEventSheet: View {
         let day = style.weekday(.wide).day().month(.wide)
         if event.isMultiDay { return "\(event.startTime.formatted(day)) bis \(event.endTime.formatted(day))" }
         if event.spansWholeDay { return "\(event.startTime.formatted(day)), ganztägig" }
-        let time = style.hour(.twoDigits(amPM: .omitted)).minute()
-        return "\(event.startTime.formatted(day)), \(event.startTime.formatted(time))–\(event.endTime.formatted(time)) Uhr"
+        let cal = Calendar.current
+        func clock(_ date: Date) -> String { String(format: "%02d:%02d", cal.component(.hour, from: date), cal.component(.minute, from: date)) }
+        return "\(event.startTime.formatted(day)), \(clock(event.startTime))–\(clock(event.endTime)) Uhr"
     }
 
     var body: some View {

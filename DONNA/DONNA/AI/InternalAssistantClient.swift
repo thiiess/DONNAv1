@@ -16,6 +16,7 @@ enum AssistantError: LocalizedError {
         case .networkError(let m):  return "Netzwerkfehler: \(m)"
         case .apiError(let c, _):
             switch c {
+            case 429 where GeminiQuota.isDailyLimit(self): return "DONNA ist für heute bei Gemini am kostenlosen Tageslimit. Ab etwa 9 Uhr geht es weiter, alles andere funktioniert wie gewohnt."
             case 429: return "DONNA ist gerade überlastet. Bitte versuche es in einem Moment erneut."
             case 503: return "DONNA ist vorübergehend nicht verfügbar. Bitte versuche es gleich nochmal."
             case 401, 403: return "API-Schlüssel ungültig. Bitte prüfe die Einstellungen."

@@ -91,6 +91,19 @@ final class ChatToolsAndTasksTests: XCTestCase {
         XCTAssertTrue(RecoveryIntent.run(in: context).hasPrefix("Heute ist ein Erholungstag."))
     }
 
+    func testDailyQuotaIsRememberedUntilItStartsAgain() {
+        let defaults = UserDefaults(suiteName: "QuotaTests")!
+        defaults.removePersistentDomain(forName: "QuotaTests")
+        XCTAssertTrue(GeminiQuota.isDailyLimit(.apiError(429, "Generate content requests per day limit exceeded on Free Tier")))
+        XCTAssertFalse(GeminiQuota.isDailyLimit(.apiError(429, "requests per minute")))
+        XCTAssertFalse(GeminiQuota.isDailyLimit(.apiError(503, "per day")))
+        let now = Date()
+        GeminiQuota.markUsedUp("a", now: now, defaults: defaults)
+        XCTAssertTrue(GeminiQuota.isUsedUp("a", now: now, defaults: defaults))
+        XCTAssertFalse(GeminiQuota.isUsedUp("b", now: now, defaults: defaults))
+        XCTAssertFalse(GeminiQuota.isUsedUp("a", now: now.addingTimeInterval(25 * 3600), defaults: defaults))
+    }
+
     func testShorterInTheEvening() {
         XCTAssertEqual(InternalAssistantClient.toneNote(hour: 12), "")
         XCTAssertTrue(InternalAssistantClient.toneNote(hour: 19).contains("Abend"))

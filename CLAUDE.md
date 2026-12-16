@@ -75,7 +75,8 @@ Source of truth for open bugs: `DONNA_SPEC_V2.md` → „Bekannter Stand". Short
 - **V2-S5**: repeated one-off event (3 distinct weeks, same weekday+hour) → one-time series hint. Energy profile / sport intelligence open
 - **V2-S6**: ✅ conflict detection, overlap lanes, recurring events (weekly/biweekly), Someday stack, preparation time (`prepTimeMinutes`). Task dependencies open
 - **V2-S7**: ✅ themes + own visual identity, inviting empty states, night note. Micro-interactions open
-- **V2-S6b EventKit, V2-S12 CloudKit**: not started (reserved for the stronger model)
+- **V2-S12 CloudKit**: not started (needs the paid account)
+- **16.12.2026**: the open points above that need no paid account are done: edit/regenerate/dictation (S4), focus time and sport/learning rules (S5), other calendars read-only (S6b), task dependencies and yearly visits (S6), night colours and haptics (S7), rejection tracking, full evenings and tone by time of day (S8), Siri shortcuts (S9). Left: Live Activities, time-bound contexts, intent confidence, Apple Health (S10), CloudKit (S12).
 
 ---
 
@@ -132,6 +133,20 @@ Check every file you touch — missing guards cause build failures on macOS.
 - `repeatEvent` turns a single event into a series; its undo restores the original first, then deletes the rest.
 - A proposal without data is asked for once more in `InternalAssistantClient.send`, then turned into a question. Never show a card that cannot be confirmed.
 
+### DONNA's own hints
+- `Hint` = key, kind, text, buttons (`HintAction`, stored as `ChatMessage.actionsJSON`). Only `ProactiveMonitor.post(_:)` creates them: one per run, none while another waits, each key once a week, always `isLocalOnly`. The button label must say exactly what happens, because tapping it is the consent.
+- `DayAdvisor` turns `ScienceEngine` rules into hints. Judge the plan, never what was not done. Sleep is only ever „eingetragen", DONNA does not measure it.
+- Three rejections of one `HintKind` → question whether to stop → preference `muted_hint_<kind>`, deletable in „Was DONNA weiß".
+
+### Other calendars (EventKit)
+- `ExternalCalendars.shared.events` are `CalendarEvent` values **outside** the database: read by views, conflict checks, briefing, overviews and hints. Never insert them, never offer to change them (`isExternal`), never put them into `ContextBuilder`. Messages quoting one are made `isLocalOnly` in `handlePostAssistantMessage`.
+- They only warn, never block. No reminders for them, their own calendar does that.
+
+### Voice, Siri, quota
+- `SpeechInput` is on-device only (`requiresOnDeviceRecognition`); do not add a server fallback. System callbacks go through `nonisolated` helpers, otherwise the app crashes on the audio thread.
+- `DONNAIntents` uses `DONNAApp.container`; German phrases are registered by `de.lproj/AppShortcuts.strings`.
+- The free tier allows about 20 requests a day for the first model; `GeminiQuota` skips it for the rest of the day.
+
 ### Sky widget (B3)
 - Target `DONNAWidget` (iOS + macOS). Code for both targets lives in `Shared/`; the widget never opens the database, it reads `sky.json` from the app group, written by `WidgetBridge`.
 - The file holds completion times and theme colours only — never titles, the widget can sit on the lock screen.
@@ -143,7 +158,7 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Never use SwiftData's default location on the Mac: `default.store` is shared with every non-sandboxed SwiftData app, and the others drop DONNA's tables. `DONNAStore` gives DONNA its own file; iOS keeps the default.
 
 ### What Gemini may see
-- The context is anonymised, but the last chat messages are sent as history. Every message DONNA builds from calendar data (briefing, overview, weekly summary, check-in) must be posted with `isLocalOnly: true`; `InternalAssistantClient` filters those out. Known exception: proactive proposals name titles, because the user's reply needs them as context.
+- The context is anonymised, but the last chat messages are sent as history. Every message DONNA builds from calendar data (briefing, overview, weekly summary, check-in) must be posted with `isLocalOnly: true`; `InternalAssistantClient` filters those out. Hints with buttons are local too.
 
 ### Weekly check-in (B4)
 - `WeeklyCheckIn` holds the steps and wording (on-device, no Gemini); `InteractionOrchestrator.checkIn` holds the state, persisted for 24 h because the chat view is rebuilt on tab switches.

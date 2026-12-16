@@ -61,6 +61,13 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Termine über Mitternacht, Schlafzeit nur nach Rückfrage, Einzeltermin wird Serie und zurück
 - Belastungstest mit einem halben Jahr Daten (1260 Routine-Einträge, 500 Termine, 300 Aufgaben)
 
+## `HintTests.swift`, `ExternalCalendarTests.swift`, `ChatToolsAndTasksTests.swift` (16.12.2026)
+- Welche Regel sich wann meldet (und wann nicht), Knöpfe mit Undo, drei Ablehnungen, gelernte produktive Zeit
+- Fremde Kalender: warnen statt blockieren, nichts wird gespeichert, Titel bleiben lokal, gleiche IDs nach jedem Einlesen
+- Nachricht bearbeiten / neu antworten nur beim letzten unbestätigten Wortwechsel, wartende Aufgaben eine Ebene tief, Nachtfarben, Siri-Antworten, Gemini-Tageslimit
+
+Nur von Hand prüfbar: Mikrofon und Kalenderfreigabe (Systemfrage), Siri-Sätze, Haptik.
+
 ## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)
 ```bash
 TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -scheme DONNA -destination 'platform=macOS' -only-testing:DONNATests/ModelEvalTests

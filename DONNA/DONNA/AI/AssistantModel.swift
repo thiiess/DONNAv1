@@ -87,12 +87,15 @@ struct GeminiModel: AssistantModel {
     /// request is never retried.
     private func performWithFallback(bodyData: Data, apiKey: String) async throws -> Data {
         var lastError: Error = AssistantError.invalidURL
-        let attempts = models + models.suffix(1)
+        let available = models.filter { !GeminiQuota.isUsedUp($0) }
+        let candidates = available.isEmpty ? models.suffix(1) : available[...]
+        let attempts = Array(candidates + candidates.suffix(1))
         for (index, model) in attempts.enumerated() {
             do {
                 return try await Self.perform(model: model, bodyData: bodyData, apiKey: apiKey, timeout: index == 0 ? 15 : 20)
             } catch let error as AssistantError {
                 lastError = error
+                if GeminiQuota.isDailyLimit(error) { GeminiQuota.markUsedUp(model) }
                 guard index < attempts.count - 1, Self.isRetryable(error), !Swift.Task.isCancelled else { throw error }
                 #if DEBUG
                 print("[DEBUG] GeminiModel: \(model) failed (\(error)), trying \(attempts[index + 1])")
@@ -143,6 +146,26 @@ struct GeminiModel: AssistantModel {
               !text.isEmpty else { throw AssistantError.malformedResponse }
         return text
     }
+}
+
+/// The free tier allows the better model only about 20 requests a day. Once Google says so,
+/// DONNA goes straight to the next model until the quota starts again (midnight in California).
+enum GeminiQuota {
+    private static func key(_ model: String) -> String { "gemini_quota_used_" + model }
+
+    private static func day(_ date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .gmt
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+
+    static func isDailyLimit(_ error: AssistantError) -> Bool {
+        if case .apiError(429, let body) = error { return body.contains("per day") || body.contains("PerDay") }
+        return false
+    }
+    static func markUsedUp(_ model: String, now: Date = Date(), defaults: UserDefaults = .standard) { defaults.set(day(now), forKey: key(model)) }
+    static func isUsedUp(_ model: String, now: Date = Date(), defaults: UserDefaults = .standard) -> Bool { defaults.string(forKey: key(model)) == day(now) }
 }
 
 // MARK: - Apple on-device

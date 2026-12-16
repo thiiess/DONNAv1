@@ -555,6 +555,12 @@ Bevor ein neues Feature in eine Spec aufgenommen wird, muss es diese Fragen best
 - [x] V2-S4 Stopp-Knopf (Esc) bricht die laufende Gemini-Anfrage ab
 - [x] V2-S5 Muster: gleicher Termin an 3 verschiedenen Wochen, gleicher Wochentag + Uhrzeit → einmalige Frage nach Serientermin
 - [x] V2-S7 Spät-Hinweis nach 22 Uhr (einmalig)
+- [x] 16.12.2026: V2-S4 Spracheingabe (nur auf dem Gerät), letzte Nachricht bearbeiten, neu antworten
+- [x] 16.12.2026: V2-S5/S8 Regeln zu Erholung, Schlafzeit, Lernpausen, vollen Tagen und Abenden wirklich angeschlossen, Ablehnungen werden gezählt, produktive Zeit aus erledigten Aufgaben
+- [x] 16.12.2026: V2-S6 Aufgaben warten auf andere Aufgaben, Erinnerung an jährliche Termine nach elf Monaten; V2-S6b andere Kalender nur lesend
+- [x] 16.12.2026: V2-S7 ruhigere Farben ab 22 Uhr, Haptik beim Abhaken; V2-S8 kürzere Antworten am Abend; V2-S9 Siri-Kurzbefehle
+- [ ] Offen ohne bezahlten Account: Live Activities (V2-S9), zeitgebundene Kontexte („Prüfung am 15. Mai“, V2-S3), Intent-Konfidenz (V2-S8)
+- [ ] Offen, vermutlich erst mit bezahltem Account: CloudKit (V2-S12), Apple Health (V2-S10)
 - [x] V2-S3 Kontext-Gedächtnis: unbeantwortete Rückfrage wird nach 24 h einmal nachgefragt, danach nie wieder (noch nicht live getestet — braucht eine 24 h alte Frage)
 - [x] V2-S6 Vorbereitungszeit: per Chat („mit 30 Minuten Vorbereitung", bei Prüfung/Vorstellungsgespräch/Präsentation schlägt DONNA 30 Min von selbst vor), in beiden Termin-Sheets und im „Ändern"-Editor; gestrichelter Block im Tageskalender
 - [x] „Was steht heute / diese Woche an?" wird lokal auf dem Gerät beantwortet (vorher „nicht unterstützt"; Gemini sieht bewusst nur ein anonymes 12-Stunden-Fenster)
@@ -567,11 +573,11 @@ Bevor ein neues Feature in eine Spec aufgenommen wird, muss es diese Fragen best
 - [x] Proaktive Konflikt-Hinweise fluteten den Chat (ganztägige Termine überschnitten sich mit allem, Serien je Instanz) — nur noch zeitgebundene Termine der nächsten 7 Tage, eine Nachricht pro Durchlauf
 - [x] Streak-Zähler in der Routinenliste widersprach dem Fundament — entfernt
 - [x] Keine einzige Erinnerung wurde je geplant — behoben: `NotificationScheduler.rescheduleAll` gleicht nach jeder Daten-Aktion, nach Undo und beim Start ab (Aufgaben 30 Min, Routinen 15 Min, Termine 15 Min bzw. zu Beginn der Vorbereitung; nächste 7 Tage, max. 50). Noch nicht auf einem Gerät mit echter Benachrichtigung beobachtet
-- [ ] Proaktive Vorschläge sind reiner Text ohne Knöpfe — „nachholen / überspringen / neu planen" muss getippt werden, Gemini kennt die Routine dabei nicht
+- [x] (behoben 16.12.2026, Knöpfe direkt an der Nachricht) Proaktive Vorschläge sind reiner Text ohne Knöpfe — „nachholen / überspringen / neu planen" muss getippt werden, Gemini kennt die Routine dabei nicht
 - [x] „Maximal 1 Vorschlag gleichzeitig": ProactiveMonitor postet pro Durchlauf höchstens einen Vorschlag und keinen, solange ein früherer ungelesen ist; Reihenfolge = Priorität (Konflikte, Schlaf, vergessene Routinen, Erholung, Wartestapel). Serien-Hinweis und Spät-Hinweis sind Einmal-Hinweise und laufen außerhalb dieses Budgets
 - [x] V2-S11-Tonregeln (max. 2 Sätze, keine Ausrufezeichen, keine Floskeln, sachlich statt vorwurfsvoll) stehen jetzt im System-Prompt
 - [ ] Spec-Lücke V2-S10: Health-Schlafdaten gibt es nur auf dem iPhone — der Mac sieht sie erst mit CloudKit-Sync (V2-S12). Vor dem Bau prüfen, ob HealthKit mit dem kostenlosen Developer-Account nutzbar ist
-- [ ] Kein Test-Target — V2-S1 „Test-Coverage erhöhen" offen; `ScienceEngineTests.swift` wird nicht gebaut
+- [x] (behoben, 162 Tests am 16.12.2026) Kein Test-Target — V2-S1 „Test-Coverage erhöhen" offen; `ScienceEngineTests.swift` wird nicht gebaut
 - [ ] Spec-Widerspruch: Morgenbriefing soll „Schlafqualität letzte Nacht" nennen — messbar erst mit Apple Health (V2-S10)
 - [ ] In keiner Spec: Datensicherung/Export (ohne CloudKit nur lokal), Verhalten ohne Gemini-Schlüssel/offline, Barrierefreiheit (VoiceOver, Dynamic Type)
 
