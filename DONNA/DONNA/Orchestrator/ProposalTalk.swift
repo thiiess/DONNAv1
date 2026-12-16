@@ -19,7 +19,7 @@ enum ProposalTalk {
     """.split { $0.isWhitespace }.map(String.init))
 
     static func read(_ text: String, title: String, start: Date?, now: Date = Date()) -> Answer {
-        let plain = text.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .!,\n"))
+        let plain = text.lowercased().replacingOccurrences(of: ",", with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .!,\n"))
         if yes.contains(plain) { return .yes }
         if no.contains(plain) { return .no }
         let rest = text.replacingOccurrences(of: title, with: " ", options: .caseInsensitive)

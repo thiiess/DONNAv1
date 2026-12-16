@@ -91,7 +91,9 @@ struct SportSessionSnapshot: Equatable {
     var isIntense: Bool = true
 
     var sportType: SportType { SportType.inferred(from: title) }
-    var muscleGroup: MuscleGroup { MuscleGroup.inferred(from: title) }
+    /// Set for sports the user described; otherwise read from the title.
+    var muscles: MuscleGroup?
+    var muscleGroup: MuscleGroup { muscles ?? MuscleGroup.inferred(from: title) }
 }
 
 struct ScienceSleepSnapshot: Equatable {

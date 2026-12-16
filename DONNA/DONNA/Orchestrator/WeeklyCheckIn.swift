@@ -108,7 +108,7 @@ enum WeeklyCheckIn {
             return Reply(text: "In den letzten sieben Tagen waren keine Routinen geplant, auf die wir schauen könnten. Wenn du etwas Neues planen möchtest, schreib es mir einfach.")
         }
         // Memory (B5): only the previous check-in, not the whole history.
-        let recent = MemoryNote.all(in: modelContext).filter { now.timeIntervalSince($0.date) < 35 * 24 * 3600 }
+        let recent = MemoryNote.all(in: modelContext).filter { $0.kind != .fact && now.timeIntervalSince($0.date) < 35 * 24 * 3600 }
         let changed = Set(recent.filter(\.changed).compactMap(\.routineID))
         let list = stats.prefix(4).map { stat in
             "\(stat.routine.title) \(stat.done) von \(stat.total)" + (changed.contains(stat.routine.id) ? " (zuletzt angepasst)" : "")
@@ -174,7 +174,7 @@ enum WeeklyCheckIn {
             guard isYes(text) || normalized(text) == normalized(rememberLabel) else {
                 return Reply(text: "Gut, ich merke mir davon nichts.")
             }
-            return Reply(text: "Gemerkt. In den Einstellungen unter „Was DONNA über mich weiß“ kannst du es ansehen und löschen.",
+            return Reply(text: "Gemerkt. In den Einstellungen unter „Was DONNA weiß“ kannst du es ansehen und löschen.",
                          notesToSave: state.notes)
         }
     }

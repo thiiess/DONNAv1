@@ -25,7 +25,7 @@ struct DONNABackup: Codable {
         DONNATheme.storageKey, "donna_briefing_enabled", "donna_briefing_time", "donna_evening_enabled",
         "donna_evening_time", "donna_routine_followup_enabled", "donna_weekly_summary_enabled",
         "donna_weekly_summary_time", "donna_science_sport", "donna_science_sleep",
-        "donna_science_learning", "donna_science_general",
+        "donna_science_learning", "donna_science_general", CustomSport.key,
     ]
 
     var isEmpty: Bool { tasks.isEmpty && events.isEmpty && routines.isEmpty }

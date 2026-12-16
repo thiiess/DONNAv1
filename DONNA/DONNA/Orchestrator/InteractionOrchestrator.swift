@@ -136,12 +136,25 @@ final class InteractionOrchestrator {
             checkIn = nil
         }
 
+        // „Merk dir, dass …" is an order, so it is carried out at once, on the device.
+        if let fact = MemoryNote.fact(in: userInput) {
+            let saved = CommandHandler(modelContext: modelContext).execute(.rememberNotes([MemoryNote(kind: .fact, answer: fact, text: fact)]))
+            if case .success = saved {
+                lastAssistantMessage = "Gemerkt: \(fact). Ansehen und löschen kannst du das in den Einstellungen unter „Was DONNA weiß“."
+            } else {
+                lastAssistantMessage = "Das konnte ich gerade nicht speichern."
+            }
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
+        }
+
         // Changing an existing entry: the one chosen with „DONNA fragen", or one named in the text.
         if await handleEntryTalk(userInput) { return }
 
         // What DONNA remembers is answered from the device, like the overviews.
         if MemoryNote.isQuestion(userInput) {
-            lastAssistantMessage = MemoryNote.answer(in: modelContext)
+            lastAssistantMessage = MemoryNote.answer(to: userInput, in: modelContext)
             lastReplyIsLocalOnly = true
             phase = .idle
             return
@@ -278,6 +291,10 @@ final class InteractionOrchestrator {
             } else {
                 persistSystemMessage("Erledigt.")
             }
+            if case .startRecoveryDay = command, let question = Preparation.recoveryQuestion(modelContext: modelContext) {
+                _ = handler.execute(.postAssistantMessage(content: question.text, outputType: .interpretation, isLocalOnly: true,
+                                                          actionsJSON: HintPayload(kind: question.kind, actions: question.actions).json))
+            }
         case .blocked(let reason):
             // Sleep hours are the user's own rule: ask once more instead of refusing.
             if let again = allowingSleepHours(jsonStr) {
@@ -352,7 +369,7 @@ final class InteractionOrchestrator {
     /// Check-in answers and crisis messages are never part of Gemini's history.
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
-        if AppRouter.shared.subject != nil { return true }
+        if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
     }
@@ -676,6 +693,15 @@ final class InteractionOrchestrator {
         case "skipOccurrences":
             let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
             return ids.isEmpty ? nil : .skipOccurrences(ids: ids)
+        case "moveToTomorrow":
+            let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
+            return ids.isEmpty ? nil : .moveToTomorrow(ids: ids)
+        case "createEvents":
+            let slots = (data["events"] as? [[String: Double]] ?? []).compactMap { slot -> (start: Date, end: Date)? in
+                guard let start = slot["start"], let end = slot["end"], end > start else { return nil }
+                return (Date(timeIntervalSince1970: start), Date(timeIntervalSince1970: end))
+            }
+            return slots.isEmpty ? nil : .createEvents(title: data["title"] as? String ?? "Termin", slots: slots)
         case "repeatEvent":
             guard let id = id("eventID"), let recurrence = (data["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) else { return nil }
             return .repeatEvent(id: id, changes: EventChanges(), recurrence: recurrence)

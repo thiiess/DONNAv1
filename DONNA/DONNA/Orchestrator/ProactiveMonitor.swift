@@ -46,10 +46,12 @@ final class ProactiveMonitor {
         detectCalendarConflicts(modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
+        if let hint = Preparation.hint(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
         for hint in DayAdvisor.hints(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
         detectSomedayStack(modelContext: modelContext)
         detectYearlyVisit(modelContext: modelContext)
         detectRepeatedEvents(modelContext: modelContext)
+        if let hint = Preparation.learningHabit(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         postNightNoteIfLate(modelContext: modelContext)
         reaskUnansweredQuestion(modelContext: modelContext)
     }
@@ -168,13 +170,16 @@ final class ProactiveMonitor {
         guard waiting.contains(where: { $0.createdAt < weekAgo }) else { return }
 
         guard let oldest = waiting.min(by: { $0.createdAt < $1.createdAt }) else { return }
-        let hour = FocusTime.startHour(modelContext: modelContext, now: now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        let cal = Calendar.current
+        let slot = FocusTime.nextSlot(modelContext: modelContext, now: now)
+        let hour = cal.component(.hour, from: slot)
+        let dayName = cal.isDate(slot, inSameDayAs: cal.date(byAdding: .day, value: 1, to: now) ?? now) ? "Morgen"
+            : slot.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).weekday(.wide))
         let content = waiting.count == 1
             ? "„\(oldest.title)“ wartet ohne Datum. Ist das jetzt dran?"
             : "\(waiting.count) Aufgaben warten ohne Datum, am längsten „\(oldest.title)“. Ist die jetzt dran?"
         post(Hint(key: "someday_stack_" + Self.weeklySummaryStoreKey(for: now), kind: .someday, text: content, actions: [
-            .command("Morgen um \(hour) Uhr", ["type": "updateTask", "taskID": oldest.id.uuidString, "dueDate": DateFormatter.isoDate.string(from: tomorrow), "dueHour": hour, "dueMinute": 0]),
+            .command("\(dayName) um \(hour) Uhr", ["type": "updateTask", "taskID": oldest.id.uuidString, "dueDate": DateFormatter.isoDate.string(from: slot), "dueHour": hour, "dueMinute": 0]),
             .reject("Noch nicht"),
         ]), modelContext: modelContext)
     }

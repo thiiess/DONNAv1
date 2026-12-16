@@ -53,6 +53,7 @@ struct SettingsView: View {
         )
     }
 
+    @State private var showsSports = false
     @AppStorage(NightDimming.key) private var dimsAtNight = true
     private static let keychainKey = "donna_gemini_api_key"
 
@@ -88,7 +89,7 @@ struct SettingsView: View {
             NavigationLink {
                 LearnedProfileView()
             } label: {
-                Label("Was DONNA über mich weiß", systemImage: "brain.head.profile")
+                Label("Was DONNA weiß", systemImage: "brain.head.profile")
                     .foregroundStyle(DS.Colors.textPrimary)
             }
             NavigationLink {
@@ -113,6 +114,11 @@ struct SettingsView: View {
             }
             .tint(DS.Colors.warmAccent)
             .toggleStyle(.switch)
+            if scienceSport {
+                Button { showsSports = true } label: { SettingsAction("Eigene Sportarten", icon: "plus.circle") }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented: $showsSports) { SportTypesSheet() }
+            }
             Toggle(isOn: $scienceSleep) {
                 Label("Genug Schlafzeit", systemImage: "moon.zzz")
                     .foregroundStyle(DS.Colors.textPrimary)

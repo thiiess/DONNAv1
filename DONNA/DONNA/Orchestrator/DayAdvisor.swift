@@ -48,8 +48,8 @@ enum DayAdvisor {
         }
 
         // Recovery after sport
-        let sport = plan.filter { $0.category == .sport }.map(session)
-        let before = (blocks(-1) + blocks(-2)).filter { $0.category == .sport }.map(session)
+        let sport = plan.filter { isStraining($0) }.map(session)
+        let before = (blocks(-1) + blocks(-2)).filter { isStraining($0) }.map(session)
         for planned in sport {
             // The same title every day is a habit the user chose, not an oversight.
             let others = before.filter { $0.title.lowercased() != planned.title.lowercased() }
@@ -67,7 +67,7 @@ enum DayAdvisor {
                                actions: actions + [.reject("So lassen")]))
             break
         }
-        let sportWeek = (0..<7).flatMap { blocks($0) }.filter { $0.category == .sport }
+        let sportWeek = (0..<7).flatMap { blocks($0) }.filter { isStraining($0) }
         if Set(sportWeek.map { $0.title.lowercased() }).count > 1,
            engine.checkWeeklySessionCount(sessionsLastSevenDays: sportWeek.map(session)) != nil {
             result.append(Hint(key: "sport_rest_\(week)", kind: .sport,
@@ -139,6 +139,7 @@ enum DayAdvisor {
 
     /// By the beginning of words: „lauf" must not be found in „Auflauf", „leg" not in „Kollege".
     static func category(of title: String) -> RoutineCategory {
+        if CustomSport.matching(title) != nil { return .sport }
         let words = title.lowercased().components(separatedBy: CharacterSet.letters.inverted)
         if words.contains(where: { word in sportWords.contains { word.hasPrefix($0) } }) { return .sport }
         if words.contains(where: { word in learningWords.contains { word.hasPrefix($0) } }) { return .learning }
@@ -155,8 +156,17 @@ enum DayAdvisor {
     }
 
     private static func weekStart(_ date: Date) -> Date { Calendar.current.dateInterval(of: .weekOfYear, for: date)?.start ?? date }
+    /// „Locker" needs no recovery.
+    private static func isStraining(_ b: Block) -> Bool { b.category == .sport && CustomSport.matching(b.title)?.load != .light }
     private static func session(_ b: Block) -> SportSessionSnapshot {
-        SportSessionSnapshot(id: UUID(), title: b.title, date: b.start, startTime: b.start, endTime: b.end, durationMinutes: b.minutes)
+        var session = SportSessionSnapshot(id: UUID(), title: b.title, date: b.start, startTime: b.start, endTime: b.end, durationMinutes: b.minutes)
+        switch CustomSport.matching(b.title)?.load {
+        case .legs:     session.muscles = .legs
+        case .upper:    session.muscles = .upper
+        case .fullBody: session.muscles = .fullBody
+        default:        break
+        }
+        return session
     }
     private static func snapshotOf(_ w: SleepWindow) -> ScienceSleepSnapshot {
         ScienceSleepSnapshot(date: w.date, bedtime: w.bedtime, wakeTime: w.wakeTime, isProtected: w.isProtected)

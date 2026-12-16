@@ -87,6 +87,12 @@ struct LearnedProfileView: View {
                     .foregroundStyle(DS.Colors.textSecondary)
             }
         }
+        if let weekday = FocusTime.learnedWeekday(modelContext: modelContext) {
+            LabeledContent("Produktivster Tag") {
+                Text(["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"][weekday - 1])
+                    .foregroundStyle(DS.Colors.textSecondary)
+            }
+        }
         if let sport = profile.avgSportPerWeek {
             LabeledContent("Ø Sport / Woche") {
                 Text(String(format: "%.1f Einheiten", sport))
@@ -133,9 +139,9 @@ struct LearnedProfileView: View {
                 }
             }
         } header: {
-            DonnaSectionHeader("Aus deinen Check-ins")
+            DonnaSectionHeader("Gemerkt")
         } footer: {
-            Text("DONNA merkt sich hier nur, was du bestätigt hast. Die Notizen bleiben auf dem Gerät und gehen nicht an Gemini.")
+            Text("DONNA merkt sich nur, was du im Check-in bestätigst oder ihr aufträgst, zum Beispiel mit „Merk dir, dass …“. Die Notizen bleiben auf dem Gerät und gehen nicht an Gemini.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
     }

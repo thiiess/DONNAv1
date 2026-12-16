@@ -1,11 +1,11 @@
 import Foundation
 import SwiftData
 
-/// One thing DONNA remembers from a weekly check-in (B5). Saved only after the user said
-/// yes, visible and deletable under „Was DONNA weiß", never sent to Gemini.
+/// One thing DONNA remembers (B5): from a weekly check-in after the user said yes, or because
+/// the user told her to („Merk dir, dass …"). Always visible and deletable under „Was DONNA weiß", never sent to Gemini.
 /// Stored as JSON in a `Preference` with the prefix below, so undo and delete already work.
 struct MemoryNote: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case helped, routine }
+    enum Kind: String, Codable { case helped, routine, fact }
 
     var id = UUID()
     var date = Date()
@@ -52,16 +52,34 @@ struct MemoryNote: Codable, Equatable, Identifiable {
 
     static func isQuestion(_ text: String) -> Bool {
         let t = text.lowercased()
-        return ["was hast du dir gemerkt", "was merkst du dir", "woran erinnerst du dich"].contains { t.contains($0) }
+        return ["was hast du dir gemerkt", "was merkst du dir", "woran erinnerst du dich", "was weißt du über", "was weisst du über"].contains { t.contains($0) }
+    }
+
+    /// „Merk dir, dass Lea keinen Koriander mag" → „Lea keinen Koriander mag". Not „merk dir den Termin morgen um 10".
+    static func fact(in text: String) -> String? {
+        guard let m = text.firstMatch(of: /(?i)^\s*(?:bitte\s+)?(?:merke?|notiere?)\s+dir\s*(?:bitte\s*)?(?:[:,]\s*(?:dass\s+)?|dass\s+)(.+)$/) else { return nil }
+        let fact = String(m.1).trimmingCharacters(in: CharacterSet(charactersIn: " .!"))
+        return fact.count >= 3 && fact.count <= 300 ? fact : nil
+    }
+
+    @MainActor
+    static func answer(to question: String, in context: ModelContext) -> String {
+        let t = question.lowercased()
+        guard let r = t.range(of: "was weißt du über ") ?? t.range(of: "was weisst du über ") else { return answer(in: context) }
+        let name = t[r.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " ?.!"))
+        if ["mich", "mich?"].contains(name) { return answer(in: context) }
+        let found = all(in: context).filter { $0.text.lowercased().contains(name) }
+        guard !found.isEmpty else { return "Dazu habe ich mir nichts gemerkt." }
+        return found.prefix(6).map { "• \($0.text)" }.joined(separator: "\n")
     }
 
     @MainActor
     static func answer(in context: ModelContext) -> String {
         let notes = all(in: context)
         guard !notes.isEmpty else {
-            return "Ich habe mir noch nichts gemerkt. Nach einem Wochen-Check-in frage ich dich, ob ich mir etwas merken soll."
+            return "Ich habe mir noch nichts gemerkt. Schreib zum Beispiel „Merk dir, dass Lea keinen Koriander mag“."
         }
         return "Das habe ich mir gemerkt:\n" + notes.prefix(6).map { "• \($0.text)" }.joined(separator: "\n")
-            + "\nAlles ansehen und löschen kannst du in den Einstellungen unter „Was DONNA über mich weiß“."
+            + "\nAlles ansehen und löschen kannst du in den Einstellungen unter „Was DONNA weiß“."
     }
 }

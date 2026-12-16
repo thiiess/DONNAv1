@@ -143,6 +143,10 @@ enum DONNACommand {
     case resolveHint(id: UUID)
     /// Deletes a chat message and everything after it (edit and regenerate).
     case deleteMessages(from: UUID)
+    /// Several single events at once (learning time before an exam); undone together.
+    case createEvents(title: String, slots: [(start: Date, end: Date)])
+    /// Brings back what a recovery day dropped, one day later.
+    case moveToTomorrow(ids: [UUID])
     /// Skips several missed days of a routine at once.
     case skipOccurrences(ids: [UUID])
     /// Marks every unread assistant ChatMessage as read (used when the chat view appears).
@@ -203,6 +207,7 @@ final class CommandHandler {
     private var createdObject: (UndoableModel, UUID)?
     /// Set by handleCreateEventSeries — undo deletes the whole new series.
     private var createdSeries: UUID?
+    private var createdEvents: [UUID] = []
 
     /// How far ahead recurring series are materialised.
     static let eventSeriesHorizonWeeks = 12
@@ -225,6 +230,7 @@ final class CommandHandler {
         let before = label == nil ? nil : captureSnapshot(for: command)
         createdObject = nil
         createdSeries = nil
+        createdEvents = []
 
         let result = dispatch(command)
 
@@ -238,6 +244,8 @@ final class CommandHandler {
             if let seriesID = createdSeries {
                 // Restoring the original first takes it out of the series again.
                 undoManager.register(before.map { .multiple([$0, .createdSeries(seriesID)]) } ?? .createdSeries(seriesID), label: label)
+            } else if !createdEvents.isEmpty {
+                undoManager.register(.multiple(createdEvents.map { .created(.calendarEvent, id: $0) }), label: label)
             } else if let (kind, id) = createdObject {
                 undoManager.register(.created(kind, id: id), label: label)
             } else if let before {
@@ -258,6 +266,7 @@ final class CommandHandler {
         case .reopenTask:               return "Aufgabe wieder offen"
         case .deleteTask:               return "Aufgabe gelöscht"
         case .createEvent:              return "Termin erstellt"
+        case .createEvents:             return "Termine erstellt"
         case .updateEvent:              return "Termin geändert"
         case .deleteEvent:              return "Termin gelöscht"
         case .createEventSeries, .repeatEvent: return "Terminserie erstellt"
@@ -270,7 +279,7 @@ final class CommandHandler {
         case .completeOccurrence:       return "Routine erledigt"
         case .reopenOccurrence:         return "Routine wieder offen"
         case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
-        case .rescheduleOccurrence:     return "Routine verschoben"
+        case .rescheduleOccurrence, .moveToTomorrow: return "Routine verschoben"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
         case .startRecoveryDay:         return "Erholungstag"
         case .confirmPreference,
@@ -318,7 +327,7 @@ final class CommandHandler {
         case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
 
-        case let .skipOccurrences(ids):
+        case let .skipOccurrences(ids), let .moveToTomorrow(ids):
             return .occurrences(fetchAll(RoutineOccurrence.self).filter { ids.contains($0.id) }.map { $0.snapshot() })
 
         case let .confirmPreference(key, _), let .setExplicitPreference(key, _), let .deleteLearnedItem(key):
@@ -430,6 +439,18 @@ final class CommandHandler {
             return persist()
         case let .resolveHint(id):
             fetchAll(ChatMessage.self).first { $0.id == id }?.actionsJSON = nil
+            return persist()
+        case let .createEvents(title, slots):
+            let events = slots.map { CalendarEvent(title: title, startTime: $0.start, endTime: $0.end) }
+            events.forEach(modelContext.insert)
+            createdEvents = events.map(\.id)
+            return persist()
+        case let .moveToTomorrow(ids):
+            for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) {
+                occ.scheduledDate = Calendar.current.date(byAdding: .day, value: 1, to: occ.scheduledDate) ?? occ.scheduledDate
+                occ.status = .scheduled
+                occ.skippedReason = nil
+            }
             return persist()
         case let .skipOccurrences(ids):
             for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) && occ.status == .scheduled { occ.status = .skipped }
@@ -1112,7 +1133,8 @@ final class CommandHandler {
                                            scope: .global, source: .explicit, confirmedAt: note.date))
         }
         // Keep the newest notes only; old check-ins stop being useful.
-        let stored = fetchAll(Preference.self).compactMap { p in MemoryNote(p).map { (p, $0.date) } }
+        // What the user dictated stays until the user deletes it.
+        let stored = fetchAll(Preference.self).compactMap { p in MemoryNote(p).flatMap { $0.kind == .fact ? nil : (p, $0.date) } }
         for (pref, _) in stored.sorted(by: { $0.1 > $1.1 }).dropFirst(MemoryNote.limit) { modelContext.delete(pref) }
         return persist()
     }

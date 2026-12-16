@@ -5,7 +5,7 @@ import SwiftData
 /// with a setting or by turning the same kind down three times (V2-S8).
 enum HintKind: String, Codable, CaseIterable {
     case conflict, routine, series, recovery, someday, checkup
-    case sport, sleep, learning, load
+    case sport, sleep, learning, load, preparation
 
     /// „Soll ich Hinweise zu … weglassen?"
     var topic: String {
@@ -20,6 +20,7 @@ enum HintKind: String, Codable, CaseIterable {
         case .sleep:    "Schlaf"
         case .learning: "Lernpausen"
         case .load:     "vollen Tagen"
+        case .preparation: "Vorbereitung auf Prüfungen und Termine"
         }
     }
 
@@ -116,6 +117,28 @@ enum FocusTime {
             .max { $0.1 < $1.1 }
         guard let best, Double(best.1) / Double(hours.count) >= 0.4 else { return nil }
         return best.0
+    }
+
+    /// The weekday on which a third or more of everything gets done; nil if none stands out.
+    static func learnedWeekday(modelContext: ModelContext, now: Date = Date(), calendar cal: Calendar = .current) -> Int? {
+        let from = now.addingTimeInterval(-60 * 86_400)
+        let days = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
+            .compactMap(\.completedAt).filter { $0 > from }.map { cal.component(.weekday, from: $0) }
+        guard days.count >= minimumTasks, let best = Dictionary(grouping: days, by: { $0 }).max(by: { ($0.value.count, $1.key) < ($1.value.count, $0.key) }),
+              Double(best.value.count) / Double(days.count) >= 0.33 else { return nil }
+        return best.key
+    }
+
+    /// A good moment for a task without a date: the best weekday if it comes within a week, otherwise tomorrow.
+    static func nextSlot(modelContext: ModelContext, now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        var ahead = 1
+        if let weekday = learnedWeekday(modelContext: modelContext, now: now) {
+            ahead = (weekday - cal.component(.weekday, from: now) + 7) % 7
+            if ahead == 0 { ahead = 7 }
+        }
+        let day = cal.date(byAdding: .day, value: ahead, to: now) ?? now
+        return cal.date(bySettingHour: startHour(modelContext: modelContext, now: now), minute: 0, second: 0, of: day) ?? day
     }
 
     static func startHour(modelContext: ModelContext, now: Date = Date()) -> Int {
