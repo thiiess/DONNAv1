@@ -72,7 +72,7 @@ enum WidgetBridge {
         let theme = DONNATheme.current
         var sky = SkySnapshot.merged(completions: completions, previous: previous, now: now,
                                      accentHex: theme.accentHex, backgroundHex: theme.backgroundHex)
-        let finds = SkyReward.finds(modelContext: modelContext)
+        let finds = SkyReward.layout(modelContext: modelContext).shown(SkyReward.finds(modelContext: modelContext))
         sky.finds = finds.isEmpty ? nil : finds
         sky.light = SkyReward.state(modelContext: modelContext, now: now).shown
         return sky

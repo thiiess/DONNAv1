@@ -57,7 +57,7 @@ struct WeekFindScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Stage { case stars, gathering, light, find }
+    private enum Stage { case stars, gathering, light, find, place }
     @State private var stage: Stage = .stars
     @State private var shown = 0
     @State private var find: SkyFind?
@@ -92,12 +92,25 @@ struct WeekFindScreen: View {
                     .position(center)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.2).combined(with: .opacity))
                 }
-                VStack(spacing: 12) {
-                    Spacer()
-                    caption
+                if let find, stage == .place {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(find.kind.title).font(.system(.title2, design: .serif).weight(.semibold)).foregroundStyle(.white)
+                        SkyPlaceView(find: find) { dismiss() }
+                    }
+                    .frame(maxWidth: 520)
+                    .padding(DS.Spacing.section)
+                    .padding(.top, 30)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DS.Colors.backgroundPrimary)
+                    .transition(.opacity)
+                } else {
+                    VStack(spacing: 12) {
+                        Spacer()
+                        caption
+                    }
+                    .padding(DS.Spacing.section)
+                    .padding(.bottom, 20)
                 }
-                .padding(DS.Spacing.section)
-                .padding(.bottom, 20)
             }
         }
         .ignoresSafeArea()
@@ -123,7 +136,7 @@ struct WeekFindScreen: View {
                 .background(Color(skyHex: find.kind.rarity.hex), in: Capsule())
             Text(find.kind.title).font(.system(.largeTitle, design: .serif).weight(.semibold)).foregroundStyle(.white)
             Text(find.kind.fact).font(.callout).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
-            Button("An den Himmel setzen") { dismiss() }.buttonStyle(.donna(.primary, fillsWidth: true)).padding(.top, 10)
+            Button("Am Himmel ansehen") { withAnimation(.easeInOut(duration: 0.5)) { stage = .place } }.buttonStyle(.donna(.primary, fillsWidth: true)).padding(.top, 10)
         } else if stage == .stars {
             Text("\(waiting.stars.count) Sterne").font(.system(.largeTitle, design: .serif).weight(.semibold)).foregroundStyle(.white)
             Text(failed ? "Das hat gerade nicht geklappt. Die Sterne bleiben, versuch es später noch einmal." : "So oft hast du angefangen. Daraus wird etwas, das bleibt.")
@@ -182,25 +195,12 @@ struct SkyScreen: View {
     @State private var selected: SkyFind?
     @State private var state: SkyReward.State?
 
-    private var finds: [SkyFind] { (snapshot.finds ?? []).sorted { ($1.kind.rarity, $1.week) < ($0.kind.rarity, $0.week) } }
+    @State private var finds: [SkyFind] = []
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                let skies = SkyFind.skies(snapshot.finds ?? [])
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(skies.enumerated()), id: \.offset) { index, shown in
-                            sky(shown, light: index == 0)
-                                .containerRelativeFrame(.horizontal)
-                        }
-                    }
-                }
-                .scrollTargetBehavior(.paging)
-                .scrollIndicators(skies.count > 1 ? .visible : .hidden)
-                .frame(height: 380)
-                .clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
-                if skies.count > 1 { Text("Wische nach links für ältere Himmel.").font(.caption).foregroundStyle(DS.Colors.textTertiary) }
+                sky.frame(height: 340).clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
 
                 if let state, !state.goals.isEmpty { week(state) }
 
@@ -208,22 +208,9 @@ struct SkyScreen: View {
                     Text("Jede angefangene Routine wird ein Stern und macht das Licht hinter den Hügeln heller. Ist es ganz hell, wartet am Sonntag etwas, das dauerhaft bleibt.")
                         .font(.callout).foregroundStyle(DS.Colors.textSecondary)
                 } else {
-                    DonnaSectionHeader("Gefunden: \(Set(finds.map(\.kind)).count) von \(SkyFind.Kind.allCases.count)")
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 12) {
-                        ForEach(finds) { find in
-                            Button { selected = find } label: {
-                                VStack(spacing: 6) {
-                                    SkyFindView(find: find, accent: DS.Colors.warmAccent).frame(height: 76)
-                                    Text(find.kind.title).font(.caption).foregroundStyle(DS.Colors.textPrimary).lineLimit(1).minimumScaleFactor(0.8)
-                                    Text(find.kind.rarity.title).font(.caption2).foregroundStyle(Color(skyHex: find.kind.rarity.hex))
-                                }
-                                .padding(8)
-                                .frame(maxWidth: .infinity)
-                                .background(Color(skyHex: "#0B0F1E"), in: RoundedRectangle(cornerRadius: DS.Radius.card))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
+                    DonnaSectionHeader("Deine Sammlung")
+                    SkyCollection(finds: finds) { selected = $0 }
+                    Text("Tippe auf einen Fund, um ihn an den Himmel zu setzen oder herunterzunehmen.").font(.caption).foregroundStyle(DS.Colors.textSecondary)
                     Text("Jeder vierte Fund ist mindestens selten, jeder zwölfte mindestens episch. Solange dir noch etwas fehlt, kommt nichts doppelt.")
                         .font(.caption).foregroundStyle(DS.Colors.textSecondary)
                 }
@@ -232,24 +219,22 @@ struct SkyScreen: View {
             .padding(DS.Spacing.section)
         }
         .background(DS.Colors.backgroundPrimary)
-        .onAppear {
-            state = SkyReward.state(modelContext: modelContext)
-            snapshot = WidgetBridge.makeSnapshot(modelContext: modelContext, previous: TestEnvironment.isIsolated ? nil : SkySnapshot.load(), now: .now)
-        }
-        .alert(selected?.kind.title ?? "", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { Text($0.kind.fact) }
+        .onAppear(perform: load)
+        .sheet(item: $selected, onDismiss: load) { SkyFindSheet(find: $0) }
         #if os(macOS)
         .frame(width: 520, height: 680)
         #endif
     }
 
-    private func sky(_ finds: [SkyFind], light: Bool) -> some View {
-        var part = snapshot
-        part.finds = finds
-        if !light { part.light = nil }
-        return TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
-            SkyView(sky: Sky(snapshot: part, at: context.date), accent: DS.Colors.warmAccent,
+    private func load() {
+        finds = SkyReward.finds(modelContext: modelContext)
+        state = SkyReward.state(modelContext: modelContext)
+        snapshot = WidgetBridge.makeSnapshot(modelContext: modelContext, previous: TestEnvironment.isIsolated ? nil : SkySnapshot.load(), now: .now)
+    }
+
+    private var sky: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: reduceMotion)) { context in
+            SkyView(sky: Sky(snapshot: snapshot, at: context.date), accent: DS.Colors.warmAccent,
                     time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
         }
         .background { SkyBackground(accent: DS.Colors.warmAccent, background: DS.Colors.backgroundPrimary) }

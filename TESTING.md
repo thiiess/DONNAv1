@@ -96,8 +96,8 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - 15 bis 19 Uhr, Pause um 16 Uhr: nächste Erinnerung 90 Minuten nach dem Ende der Pause; später, länger, ohne Erinnerung; Pausen bleiben beim Verschieben
 - Hinweis auf einem Tab: keine Zahl und keine Antwort im Chat
 - Wochenziele mit Puffer, gleiche Gewichtung, Übertrag, Erholungstage, Licht sinkt nie, alte Funde bleiben
-- Kein zweites Ziehen, nichts doppelt, jeder Fund sichtbar; kürzer zählt, echte Lernzeit, Plan-Anpassung
-- Im Simulator geprüft: `-donna_learn YES`, `-donna_live YES` (Sperrbildschirm), `-donna_find YES`, `-donna_finds YES`, `-donna_sheet sky|find|finds`
+- Kein zweites Ziehen, nichts doppelt; Platz wählen, tauschen, herunternehmen, höchstens sechs am Himmel; kürzer zählt, echte Lernzeit, Plan-Anpassung
+- Im Simulator geprüft: `-donna_learn YES`, `-donna_live YES` (Sperrbildschirm), `-donna_find YES`, `-donna_finds YES`, `-donna_sheet sky|find|finds|place`
 
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 

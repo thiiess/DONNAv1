@@ -109,7 +109,8 @@ final class SkyFindTests: XCTestCase {
         let first = SkyReward.open(w, modelContext: context, now: sunday, roll: 0.999, pick: 0)
         XCTAssertEqual(first?.kind.rarity, .legendary)
         XCTAssertEqual(SkyReward.open(w, modelContext: context, now: sunday, roll: 0, pick: 0), first, "opening again does not draw again")
-        XCTAssertEqual(WidgetBridge.makeSnapshot(modelContext: context, previous: nil, now: sunday).finds?.count, 1)
+        XCTAssertEqual(WidgetBridge.makeSnapshot(modelContext: context, previous: nil, now: sunday).finds?.count, nil, "not in the sky yet")
+        XCTAssertEqual(SkyReward.finds(modelContext: context).count, 1)
     }
 
     // MARK: Finds
@@ -127,14 +128,39 @@ final class SkyFindTests: XCTestCase {
         XCTAssertEqual(Set(SkyFind.Kind.allCases.map(\.title)).count, SkyFind.Kind.allCases.count)
     }
 
-    func testEveryFindIsInOneOfTheSkies() {
+    func testFewInTheSkyAllInTheCollection() {
         let finds = SkyFind.Kind.allCases.enumerated().map { SkyFind(week: "w\($0.offset)", kind: $0.element, seed: 1) }
-        let skies = SkyFind.skies(finds)
-        XCTAssertEqual(Set(skies.flatMap { $0.map(\.kind) }).count, finds.count)
-        for sky in skies { XCTAssertEqual(SkyFind.placed(sky).count, sky.filter { $0.kind.ground == nil && !$0.kind.isBackdrop }.count, "nothing covered") }
+        let shown = SkyLayout.automatic(finds).shown(finds)
+        XCTAssertEqual(shown.count, 6)
+        XCTAssertEqual(shown.filter { $0.kind.ground != nil }.count, 2)
+        XCTAssertEqual(SkyFind.Theme.allCases.map { theme in SkyFind.Kind.allCases.filter { $0.theme == theme }.count }, [14, 13, 15, 6, 13])
         let places = SkyFind.Kind.allCases.compactMap(\.ground)
         XCTAssertEqual(Set(places).count, places.count)
-        XCTAssertEqual(SkyFind.skies([]).count, 1)
+        for place in [SkyLayout.Place.left, .middle, .right] { XCTAssertLessThan(place.point.y + 0.08, Sky.weekTop, "clear of the week's stars") }
+    }
+
+    func testTheUserDecidesWhatStandsInTheSky() {
+        routine("Lernen", done: [0, 1, 2, 3], missed: [])
+        let find = SkyReward.open(state().waiting!, modelContext: context, now: sunday, roll: 0, pick: 0)!
+        func shown() -> [SkyFind] { SkyReward.layout(modelContext: context).shown(SkyReward.finds(modelContext: context)) }
+        XCTAssertTrue(shown().isEmpty, "only in the collection until chosen")
+        var layout = SkyReward.layout(modelContext: context)
+        layout.set(find, at: .right)
+        SkyReward.save(layout, modelContext: context)
+        XCTAssertEqual(shown().map(\.place), [.right])
+        layout.set(find, at: .left)
+        XCTAssertEqual(layout.weeks.count, 1, "moved, not doubled")
+        let other = SkyFind(week: "2027-W04", kind: .comet, seed: 1)
+        layout.set(other, at: .left)
+        XCTAssertNil(layout.place(of: find), "exchanged")
+        layout.set(find, at: .middle)
+        layout.set(find, at: .left)
+        XCTAssertEqual(layout.place(of: other), .middle, "both stay, places swapped")
+        layout.remove(other)
+        layout.remove(find)
+        SkyReward.save(layout, modelContext: context)
+        XCTAssertTrue(shown().isEmpty)
+        XCTAssertEqual(SkyReward.finds(modelContext: context).count, 1)
     }
 
     func testFilesFromBeforeStillOpen() throws {

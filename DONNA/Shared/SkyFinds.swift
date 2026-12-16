@@ -164,6 +164,16 @@ struct SkyFind: Codable, Equatable, Identifiable {
             case .starWhale: "Den gibt es nur hier."
             }
         }
+        var theme: Theme {
+            if ground != nil { return .earth }
+            switch self {
+            case .bigDipper, .littleDipper, .cassiopeia, .swan, .lyre, .crown, .orion, .eagle, .lion, .twins, .bull, .dolphin, .scorpion, .pegasus: return .constellations
+            case .moon, .rockPlanet, .gasGiant, .ringPlanet, .moons, .icePlanet, .lavaPlanet, .oceanPlanet, .bloodMoon, .asteroids, .comet, .greatComet, .eclipse: return .planets
+            case .satellite, .probe, .rocket, .telescope, .station, .astronaut: return .travel
+            case .balloon, .starWhale, .aurora, .meteors: return .earth
+            default: return .deep
+            }
+        }
         /// Spread over the whole sky, behind everything else.
         var isBackdrop: Bool { self == .aurora || self == .nebula }
         /// Where it stands on the hills, 0…1 from the left; nil = in the sky.
@@ -190,6 +200,8 @@ struct SkyFind: Codable, Equatable, Identifiable {
     /// How much of the light it took; nil = found before there was one.
     var cost: Double? = nil
     var found: Date? = nil
+    /// Only in the snapshot for drawing (SkyLayout).
+    var place: SkyLayout.Place? = nil
     var id: String { week }
 
     // MARK: Finding
@@ -216,34 +228,16 @@ struct SkyFind: Codable, Equatable, Identifiable {
         return SkyFind(week: week, kind: pool[min(pool.count - 1, Int(pick * Double(pool.count)))], seed: seed, cost: 1, found: now)
     }
 
-    // MARK: Place in the sky
-
-    static let perSky = 7
-    private static let places: [(Double, Double)] = [(0.15, 0.15), (0.63, 0.21), (0.40, 0.11), (0.10, 0.70), (0.56, 0.73), (0.90, 0.69), (0.32, 0.23)]
-
-    /// In the order they were found, so each keeps its place. Once all places are taken,
-    /// the rarer one is shown, then the newer one.
-    static func placed(_ finds: [SkyFind]) -> [(find: SkyFind, x: Double, y: Double)] {
-        var result: [Int: SkyFind] = [:]
-        for (index, find) in finds.filter({ !$0.kind.isBackdrop && $0.kind.ground == nil }).enumerated() {
-            let place = index % places.count
-            if let there = result[place], there.kind.rarity > find.kind.rarity { continue }
-            result[place] = find
-        }
-        return result.sorted { $0.key < $1.key }.map { ($0.value, places[$0.key].0, places[$0.key].1) }
-    }
-
-    /// Seven fit into one sky; the rest fills further ones. Newest sky first. What stands on
-    /// the hills is in all of them, backdrops take turns.
-    static func skies(_ finds: [SkyFind]) -> [[SkyFind]] {
-        let ground = finds.filter { $0.kind.ground != nil }, back = finds.filter { $0.kind.isBackdrop }
-        let sky = finds.filter { $0.kind.ground == nil && !$0.kind.isBackdrop }
-        // Counted from the end, so the newest sky is always full; each find keeps its place.
-        let count = max(1, (sky.count + perSky - 1) / perSky, back.count)
-        return (0..<count).map { page in
-            let end = max(0, sky.count - page * perSky)
-            let part = (max(0, end - perSky)..<end).sorted { $0 % perSky < $1 % perSky }.map { sky[$0] }
-            return part + ground + (back.isEmpty ? [] : [back[(back.count * count - 1 - page) % back.count]])
+    enum Theme: CaseIterable {
+        case constellations, planets, deep, travel, earth
+        var title: String {
+            switch self {
+            case .constellations: "Sternkarte"
+            case .planets: "Planeten und Monde"
+            case .deep: "Tiefes All"
+            case .travel: "Raumfahrt"
+            case .earth: "Auf der Erde"
+            }
         }
     }
 }

@@ -112,6 +112,7 @@ struct DemoSheet: ViewModifier {
             case "widget": DemoWidgets()
             case "sky": SkyScreen()
             case "finds": DemoFinds()
+            case "place": SkyFindSheet(find: .init(week: "2026-W10", kind: .moon, seed: 5))
             case "find": WeekFindScreen(waiting: .init(week: "demo", stars: (0..<12).map { Date().addingTimeInterval(Double($0) * -50_123) })).frame(minWidth: 380, minHeight: 640)
             case "sports": SportTypesSheet()
             case "external":

@@ -8,6 +8,7 @@ import SwiftData
 enum SkyReward {
     static let keyPrefix = "skyfind_"
     static let lightPrefix = "skylight_"
+    static let layoutKey = "skylayout"
 
     struct Waiting: Equatable, Identifiable {
         let week: String
@@ -45,6 +46,17 @@ enum SkyReward {
             .sorted { $0.week.compare($1.week, options: .numeric) == .orderedAscending }
     }
     static func finds(modelContext: ModelContext) -> [SkyFind] { finds(in: (try? modelContext.fetch(FetchDescriptor<Preference>())) ?? []) }
+
+    static func layout(modelContext: ModelContext) -> SkyLayout {
+        let stored = ((try? modelContext.fetch(FetchDescriptor<Preference>())) ?? []).first { $0.key == layoutKey }
+        return stored.flatMap { try? JSONDecoder().decode(SkyLayout.self, from: Data($0.value.utf8)) } ?? .automatic(finds(modelContext: modelContext))
+    }
+
+    static func save(_ layout: SkyLayout, modelContext: ModelContext) {
+        guard let data = try? JSONEncoder().encode(layout) else { return }
+        _ = CommandHandler(modelContext: modelContext).execute(.keepSkyFind(key: layoutKey, value: String(decoding: data, as: UTF8.self)))
+        WidgetBridge.refresh(modelContext: modelContext)
+    }
 
     static func restDays(_ preferences: [Preference]) -> Set<String> {
         Set(preferences.map(\.key).filter { $0.hasPrefix(CommandHandler.recoveryKeyPrefix) }.map { String($0.dropFirst(CommandHandler.recoveryKeyPrefix.count)) })
@@ -117,6 +129,8 @@ enum SkyReward {
         let owned = finds(modelContext: modelContext)
         if let there = owned.first(where: { $0.week == waiting.week }) { return there }
         settle(modelContext: modelContext, now: now)
+        // The new one goes nowhere until the user says so.
+        save(layout(modelContext: modelContext), modelContext: modelContext)
         let find = SkyFind.draw(week: waiting.week, owned: owned, roll: roll, pick: pick, seed: Int.random(in: 0..<1_000_000), now: now)
         guard let data = try? JSONEncoder().encode(find),
               case .success = CommandHandler(modelContext: modelContext).execute(.keepSkyFind(key: keyPrefix + waiting.week, value: String(decoding: data, as: UTF8.self))) else { return nil }

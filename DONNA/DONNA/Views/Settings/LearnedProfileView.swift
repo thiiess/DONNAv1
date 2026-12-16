@@ -12,7 +12,7 @@ struct LearnedProfileView: View {
     private var profile: LearnedProfile? { profiles.first }
 
     /// Markers that only say „already suggested" and the retired language choice.
-    private static let internalKeys = ["cooldown_", SkyReward.keyPrefix, SkyReward.lightPrefix, MemoryNote.keyPrefix, "someday_stack_", "recovery_pattern_", "app_language"]
+    private static let internalKeys = ["cooldown_", SkyReward.keyPrefix, SkyReward.lightPrefix, SkyReward.layoutKey, MemoryNote.keyPrefix, "someday_stack_", "recovery_pattern_", "app_language"]
 
     /// Everything else is shown, so nothing is remembered in secret.
     private var displayedPreferences: [Preference] {

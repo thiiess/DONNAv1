@@ -37,8 +37,10 @@ struct SkyView: View {
                 }
             }
             if showsLandscape {
-                for find in sky.finds.filter(\.kind.isBackdrop).suffix(2) {
-                    SkyArt.find(find, context, at: CGPoint(x: size.width * 0.5, y: size.height * 0.42), radius: unit * 0.1, size: size, brush: brush)
+                var pale = context
+                pale.opacity = 0.7
+                for find in sky.finds where find.kind.isBackdrop {
+                    SkyArt.find(find, pale, at: CGPoint(x: size.width * 0.5, y: size.height * 0.42), radius: unit * 0.1, size: size, brush: brush)
                 }
             }
 
@@ -51,8 +53,13 @@ struct SkyView: View {
                              with: .color(tint.opacity((0.25 + 0.35 * star.size) * shimmer)))
             }
             if showsLandscape {
-                for (find, x, y) in SkyFind.placed(sky.finds) {
-                    SkyArt.find(find, context, at: CGPoint(x: x * size.width, y: y * size.height), radius: unit * (0.05 + 0.012 * Double(find.kind.rarity.rawValue)), size: size, brush: brush)
+                // A little quieter than the stars of the week.
+                var quiet = context
+                quiet.opacity = 0.85
+                for find in sky.finds {
+                    guard let place = find.place, place == .left || place == .middle || place == .right else { continue }
+                    SkyArt.find(find, quiet, at: CGPoint(x: place.point.x * size.width, y: place.point.y * size.height),
+                                radius: unit * (0.05 + 0.008 * Double(find.kind.rarity.rawValue)), size: size, brush: brush)
                 }
             }
 

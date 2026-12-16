@@ -52,9 +52,18 @@ struct SkyWidgetView: View {
         #endif
     }
 
+    /// Little room: one find in the sky and one on the hills.
+    private var snapshot: SkySnapshot {
+        var snapshot = entry.snapshot
+        guard family == .systemSmall, let finds = snapshot.finds else { return snapshot }
+        let up = finds.filter { $0.kind.ground == nil && !$0.kind.isBackdrop }, down = finds.filter { $0.kind.ground != nil }
+        snapshot.finds = finds.filter(\.kind.isBackdrop) + up.prefix(1) + down.prefix(1)
+        return snapshot
+    }
+
     var body: some View {
         SkyView(
-            sky: Sky(snapshot: entry.snapshot, at: entry.date),
+            sky: Sky(snapshot: snapshot, at: entry.date),
             accent: Color(skyHex: entry.snapshot.accentHex),
             monochrome: renderingMode != .fullColor,
             showsLandscape: !isAccessory
