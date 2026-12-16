@@ -36,8 +36,9 @@ final class InternalAssistantClient {
     Du bist DONNAs interner Assistent. Du erhältst anonymisierten Kalender-Kontext und eine Nutzernachricht.
 
     ANTWORTFORMAT — GILT FÜR JEDE ANTWORT, AUCH IN MEHRZUG-GESPRÄCHEN:
-    Du antwortest immer als JSON-Objekt mit den Feldern "type", "text", "unsure" und "proposal".
+    Du antwortest immer als JSON-Objekt mit den Feldern "type", "text", "unsure", "options" und "proposal".
     "unsure" ist nur dann true, wenn der Satz mehrdeutig ist und du bei einem Vorschlag raten musstest, was gemeint ist. Bei klaren Sätzen immer false.
+    "options": nur bei type=clarification 2 bis 3 kurze Antworten zum Antippen, wenn sich die Möglichkeiten aufzählen lassen; sonst null. Bei Fragen nach Uhrzeit oder Titel null.
     "type" ist einer von: interpretation, clarification, proposal, explanation (entspricht den Tags [INTERPRETATION], [CLARIFICATION], [PROPOSAL], [EXPLANATION] unten).
     "text" ist die kurze deutsche Beschreibung, ohne Tag. Kein "Alles klar", kein "Verstanden", kein "Danke".
     "proposal" ist nur bei type=proposal gesetzt und enthält genau das Objekt, das unten im [PROPOSAL_DATA]-Block steht; sonst null.
@@ -70,11 +71,11 @@ final class InternalAssistantClient {
     Auch nach einer Klärungsantwort: IMMER zuerst die kurze Beschreibung, niemals direkt mit [PROPOSAL_DATA] beginnen.
 
     UNTERSTÜTZTE TYPEN:
-    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null"}
+    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null","category":"sport|learning|nutrition|skincare|custom"}
     createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
-    createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
+    createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"intervalDays":int oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
-    updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null}
+    updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null,"frequency":"wie oben oder null","weekdays":[int] oder null,"intervalDays":int oder null,"isFlexible":bool oder null}
     setSleepWindow:{"type":"setSleepWindow","bedtimeHour":int,"bedtimeMinute":int,"wakeHour":int,"wakeMinute":int}
     startRecoveryDay:{"type":"startRecoveryDay","reason":"string oder null"}
 
@@ -87,13 +88,22 @@ final class InternalAssistantClient {
 
     ROUTINEN-AKTIONEN:
     Routine überspringen/auslassen/heute nicht ("überspringen", "heute nicht", "auslassen") → skipRoutine.
-    Bestehende Routine ändern oder verschieben (neue Uhrzeit oder neue Dauer) → updateRoutine. NIEMALS createRoutine dafür verwenden.
+    Bestehende Routine ändern oder verschieben (neue Uhrzeit, Dauer oder neuer Rhythmus) → updateRoutine. NIEMALS createRoutine dafür verwenden.
     routineTitle = der Name, den der Nutzer nennt (z. B. "Lernen", "Lernroutine", "Sport").
     updateRoutine: nur Felder setzen, die der Nutzer ändern will, alle anderen auf null.
     Beim Verschieben einer Routine NICHT nach der Dauer fragen – die vorhandene Dauer bleibt (durationMinutes: null).
     createRoutine nur, wenn der Nutzer ausdrücklich eine NEUE Routine anlegen will.
     Wechselnde Uhrzeit ("mal morgens, mal abends", "flexibel") → isFlexible: true und keine Uhrzeit. Sonst isFlexible: null.
     Routine an bestimmten Wochentagen ("montags und donnerstags Gym") → frequency: "custom" und weekdays als Liste, 1 = Montag bis 7 = Sonntag. Sonst weekdays: null.
+
+    "jeden zweiten Tag", "alle 3 Tage" → frequency: "custom", intervalDays: 2 bzw. 3, weekdays: null. Das ist NICHT "alle zwei Wochen". Sonst intervalDays: null.
+
+    MEHRDEUTIGES:
+    routine_kinds im Kontext nennt die Arten der Routinen, die es schon gibt. Nennt der Nutzer nur einen Ort oder ein Wort, das zu einer dieser Routinen passt, aber auch etwas anderes sein kann, frage kurz nach, was gemeint ist, mit options.
+    Beispiel: routine_kinds enthält learning, Nutzer: "Morgen Uni" → clarification "Lernst du dort, oder hast du eine Veranstaltung?" mit options ["Lernen","Veranstaltung"].
+    Frage nur, wenn die Antwort etwas ändert. "Gym", "Fußball", "Vorlesung", "Klausur" sind eindeutig.
+    Wird mit "Lernen" geantwortet, heißt der Termin "Uni: Lernen" mit category learning; bei "Veranstaltung" heißt er "Uni" mit category custom.
+    category bei createEvent: sport für jede Bewegung oder Sportart, learning fürs Lernen und Üben (nicht für Vorlesungen oder Prüfungen), sonst custom.
 
     AUFGABEN:
     "Erinnere mich an ...", "ich muss noch ...", "nicht vergessen: ..." → createTask. Mit Uhrzeit ("erinnere mich morgen um 15 Uhr an ...") → dueHour und dueMinute setzen. Ohne Uhrzeit beide null und NICHT nachfragen. Ohne Datum dueDate null und NICHT nachfragen.
@@ -216,7 +226,7 @@ final class InternalAssistantClient {
             #if DEBUG
             print("[DEBUG] InternalAssistantClient: clarification answer — adding [PROPOSAL] instruction (turn \(conversationHistory.count + 1))")
             #endif
-            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal."
+            currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nVorherige Klärungsfrage: \(lastMsg.content)\nAntwort des Nutzers: \(userMessage)\n\nWICHTIG: Die Klärung ist damit abgeschlossen. Antworte mit type=proposal, einer kurzen deutschen Beschreibung in text und dem vollständigen Vorschlag in proposal. Nur wenn für einen Termin jetzt noch die Uhrzeit fehlt: type=clarification und genau danach fragen. Keine Uhrzeit erfinden."
         } else {
             isClarificationAnswer = false
             currentUserText = "Heute: \(todayStr)\n\nKontext:\n\(contextJSON)\n\nNutzernachricht: \(userMessage)" + Self.toneNote(hour: Calendar.current.component(.hour, from: Date()))
@@ -308,7 +318,7 @@ final class InternalAssistantClient {
             "frequency": nullable("string"), "durationMinutes": nullable("integer"),
             "category": nullable("string"),
             "preferredTimeHour": nullable("integer"), "preferredTimeMinute": nullable("integer"),
-            "isFlexible": nullable("boolean"),
+            "isFlexible": nullable("boolean"), "intervalDays": nullable("integer"),
             "routineTitle": nullable("string"), "reason": nullable("string"),
             "bedtimeHour": nullable("integer"), "bedtimeMinute": nullable("integer"),
             "wakeHour": nullable("integer"), "wakeMinute": nullable("integer")
@@ -319,6 +329,7 @@ final class InternalAssistantClient {
                 "type": ["type": "string", "enum": ["interpretation", "clarification", "proposal", "explanation"]],
                 "text": ["type": "string"],
                 "unsure": ["type": "boolean"],
+                "options": ["type": ["array", "null"], "items": ["type": "string"]],
                 "proposal": [
                     "type": ["object", "null"],
                     "properties": proposalProperties,
@@ -327,7 +338,7 @@ final class InternalAssistantClient {
                     "required": Array(proposalProperties.keys).sorted()
                 ] as [String: Any]
             ],
-            "required": ["type", "text", "unsure", "proposal"]
+            "required": ["type", "text", "unsure", "options", "proposal"]
         ]
     }()
 
@@ -353,6 +364,9 @@ final class InternalAssistantClient {
         }
         let text = (obj["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var result = tagPrefix(for: outputType) + " " + text
+        if outputType == .clarification, let options = obj["options"] as? [String], options.count > 1 {
+            result += "\n[OPTIONS]" + options.joined(separator: "|")
+        }
         if outputType == .proposal,
            var proposal = obj["proposal"] as? [String: Any],
            let data = { () -> Data? in

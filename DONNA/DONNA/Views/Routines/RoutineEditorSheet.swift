@@ -4,7 +4,7 @@ import SwiftData
 /// Creates a routine, or edits the given one.
 struct RoutineEditorSheet: View {
     private enum Rhythm: String, CaseIterable {
-        case daily = "Täglich", weekdays = "Mo–Fr", custom = "Bestimmte Tage"
+        case daily = "Täglich", weekdays = "Mo–Fr", everyOther = "Jeden 2. Tag", custom = "Bestimmte Tage"
     }
     private enum Timing: String, CaseIterable {
         case fixed = "Feste Uhrzeit", flexible = "Am Vortag fragen", none = "Ohne Uhrzeit"
@@ -35,6 +35,7 @@ struct RoutineEditorSheet: View {
         _minutes  = State(initialValue: routine?.durationMinutes ?? 30)
         switch routine?.frequency {
         case .weekdays: _rhythm = State(initialValue: .weekdays)
+        case .custom where (routine?.intervalDays ?? 0) > 1: _rhythm = State(initialValue: .everyOther)
         case .weekly, .custom: _rhythm = State(initialValue: .custom)
         default: _rhythm = State(initialValue: .daily)
         }
@@ -111,20 +112,21 @@ struct RoutineEditorSheet: View {
         let frequency: RoutineFrequency = switch rhythm {
         case .daily: .daily
         case .weekdays: .weekdays
-        case .custom: .custom
+        case .custom, .everyOther: .custom
         }
+        let interval = rhythm == .everyOther ? max(2, routine?.intervalDays ?? 2) : 0
         let chosen = rhythm == .custom ? Array(days) : []
         let handler = CommandHandler(modelContext: modelContext)
         if let routine {
             _ = handler.execute(.updateRoutine(id: routine.id, title: trimmedTitle, frequency: frequency,
                                                preferredTimeOfDay: hasTime ? time : nil, durationMinutes: minutes,
                                                category: category, weekdays: chosen, isFlexible: timing == .flexible,
-                                               dayPart: timing == .flexible ? dayPart : nil))
+                                               dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval))
         } else {
             _ = handler.execute(.createRoutine(definition: RoutineDefinition(
                 title: trimmedTitle, frequency: frequency, preferredTimeOfDay: hasTime ? time : nil,
                 durationMinutes: minutes, category: category, weekdays: chosen, isFlexible: timing == .flexible,
-                dayPart: timing == .flexible ? dayPart : nil)))
+                dayPart: timing == .flexible ? dayPart : nil, intervalDays: interval)))
         }
     }
 }

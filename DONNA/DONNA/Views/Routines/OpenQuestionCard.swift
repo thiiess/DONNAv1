@@ -1,0 +1,124 @@
+import SwiftData
+import SwiftUI
+
+/// What DONNA needs to know about a routine right now: when it should happen, or how it went.
+/// Always in the same place (top of the chat and of „Routinen"), until it is answered.
+struct OpenQuestionCard: View {
+    @Environment(\.modelContext) private var modelContext
+    @Query private var occurrences: [RoutineOccurrence]
+    @State private var router = AppRouter.shared
+    @State private var picked: RoutineOccurrence?
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            if let question = OpenQuestion.next(in: occurrences, focus: router.focusedOccurrence, now: context.date) {
+                card(question, now: context.date)
+                    .padding(.horizontal, DS.Spacing.horizontal)
+                    .padding(.vertical, 8)
+            }
+        }
+        .sheet(item: $picked) { OccurrenceTimeSheet(occurrence: $0) }
+    }
+
+    private func card(_ question: OpenQuestion, now: Date) -> some View {
+        let occ = question.occurrence
+        let day = Calendar.current.isDate(occ.scheduledDate, inSameDayAs: now) ? "heute" : "morgen"
+        return VStack(alignment: .leading, spacing: 10) {
+            DonnaSectionHeader(question.kind == .time ? "Uhrzeit offen" : "Wie lief es?")
+            switch question.kind {
+            case .time:
+                Text("Wann passt dir „\(occ.title)“ \(day)?").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
+                Text("\(occ.minutes) Minuten. Die Vorschläge passen zu deinen Terminen.").font(.caption).foregroundStyle(DS.Colors.textSecondary)
+                FlowLayout(spacing: 8) {
+                    ForEach(FlexibleTime.slots(for: occ, modelContext: modelContext, now: now), id: \.self) { start in
+                        Button("Um \(FlexibleTime.clock(start))") { run(.rescheduleOccurrence(id: occ.id, newDate: start)) }.buttonStyle(.donna)
+                    }
+                    Button("Andere Uhrzeit") { picked = occ }.buttonStyle(.donna(.secondary))
+                    Button("\(day.capitalized) nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
+                }
+            case .review:
+                Text("„\(occ.title)“ war für \(FlexibleTime.clock(occ.scheduledDate)) Uhr geplant.").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
+                FlowLayout(spacing: 8) {
+                    Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }.buttonStyle(.donna)
+                    Button("Andere Uhrzeit") { picked = occ }.buttonStyle(.donna(.secondary))
+                    Button("Heute nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 560, alignment: .leading)
+        .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: DS.Radius.card).stroke(DS.Colors.warmAccent.opacity(0.35), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func run(_ command: DONNACommand) {
+        router.focusedOccurrence = nil
+        withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(command) }
+    }
+}
+
+/// Which question comes first. Pure, so it can be tested.
+@MainActor
+struct OpenQuestion {
+    enum Kind { case time, review }
+    let kind: Kind
+    let occurrence: RoutineOccurrence
+
+    static func next(in occurrences: [RoutineOccurrence], focus: UUID?, now: Date = Date()) -> OpenQuestion? {
+        let cal = Calendar.current
+        let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true }
+            .sorted { ($0.scheduledDate, $0.title) < ($1.scheduledDate, $1.title) }
+        func needsTime(_ o: RoutineOccurrence) -> Bool { o.routine?.isFlexible == true && !NotificationPlanner.hasTime(o) }
+        func isOver(_ o: RoutineOccurrence) -> Bool {
+            NotificationPlanner.hasTime(o) && o.scheduledDate.addingTimeInterval(TimeInterval(o.minutes * 60)) < now && cal.isDate(o.scheduledDate, inSameDayAs: now)
+        }
+        // The one whose notification was tapped.
+        if let focus, let occ = open.first(where: { $0.id == focus }) {
+            if needsTime(occ) { return OpenQuestion(kind: .time, occurrence: occ) }
+            if isOver(occ) { return OpenQuestion(kind: .review, occurrence: occ) }
+        }
+        let hour = cal.component(.hour, from: now)
+        if hour < 21, let today = open.first(where: { needsTime($0) && cal.isDate($0.scheduledDate, inSameDayAs: now) }) {
+            return OpenQuestion(kind: .time, occurrence: today)
+        }
+        if let over = open.last(where: isOver) { return OpenQuestion(kind: .review, occurrence: over) }
+        guard hour >= 17, let tomorrow = cal.date(byAdding: .day, value: 1, to: now) else { return nil }
+        return open.first { needsTime($0) && cal.isDate($0.scheduledDate, inSameDayAs: tomorrow) }.map { OpenQuestion(kind: .time, occurrence: $0) }
+    }
+}
+
+/// Day and time for this one entry; the routine itself stays as it is.
+struct OccurrenceTimeSheet: View {
+    let occurrence: RoutineOccurrence
+    @Environment(\.modelContext) private var modelContext
+    @State private var date: Date
+
+    init(occurrence: RoutineOccurrence) {
+        self.occurrence = occurrence
+        let cal = Calendar.current
+        _date = State(initialValue: NotificationPlanner.hasTime(occurrence) ? occurrence.scheduledDate
+            : cal.date(bySettingHour: 18, minute: 0, second: 0, of: occurrence.scheduledDate) ?? occurrence.scheduledDate)
+    }
+
+    var body: some View {
+        EditorSheet(title: occurrence.title, canSave: true, onSave: {
+            AppRouter.shared.focusedOccurrence = nil
+            _ = CommandHandler(modelContext: modelContext).execute(.rescheduleOccurrence(id: occurrence.id, newDate: date))
+        }) {
+            DatePicker("Tag", selection: $date, displayedComponents: .date)
+            DatePicker("Um", selection: $date, displayedComponents: .hourAndMinute)
+            let slots = FlexibleTime.slots(for: occurrence, modelContext: modelContext)
+            if !slots.isEmpty {
+                EditorSection("Passt zu deinen Terminen") {
+                    FlowLayout(spacing: 8) {
+                        ForEach(slots, id: \.self) { start in
+                            ChoiceChip(label: FlexibleTime.clock(start), isOn: start == date) { date = start }
+                        }
+                    }
+                }
+            }
+            Text("Gilt nur für dieses Mal. Die Routine bleibt, wie sie ist.").font(.caption).foregroundStyle(DS.Colors.textTertiary)
+        }
+    }
+}

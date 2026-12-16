@@ -8,6 +8,8 @@ struct ParsedAIResponse {
     let content: String
     /// Raw JSON string from [PROPOSAL_DATA]...[/PROPOSAL_DATA], only for .proposal.
     let proposalJSON: String?
+    /// Answers to tap, only for .clarification.
+    var options: [String] = []
 }
 
 // MARK: - ResponseParser
@@ -76,7 +78,15 @@ struct ResponseParser {
                 return ParsedAIResponse(outputType: .proposal, content: display, proposalJSON: json)
             }
 
-            return ParsedAIResponse(outputType: outputType, content: afterTag, proposalJSON: nil)
+            var content = afterTag
+            var options: [String] = []
+            if outputType == .clarification, let start = afterTag.range(of: "[OPTIONS]") {
+                content = afterTag[..<start.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                options = afterTag[start.upperBound...].components(separatedBy: "|")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { (1...40).contains($0.count) }
+                guard !content.isEmpty else { throw ParseError.emptyContent }
+            }
+            return ParsedAIResponse(outputType: outputType, content: content, proposalJSON: nil, options: Array(options.prefix(3)))
         }
 
         throw ParseError.missingTypeTag

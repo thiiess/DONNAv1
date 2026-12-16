@@ -293,7 +293,7 @@ private struct WeekDayRow: View {
         }
         let fromRoutines = occurrences.map { occ in
             let done = occ.status == .completed
-            return Line(id: occ.id, title: occ.routine?.title ?? "Routine", icon: done ? "checkmark.circle.fill" : occ.status == .skipped ? "minus.circle" : "arrow.clockwise",
+            return Line(id: occ.id, title: occ.title, icon: done ? "checkmark.circle.fill" : occ.status == .skipped ? "minus.circle" : "arrow.clockwise",
                         color: done ? DS.Colors.success : occ.status == .skipped ? DS.Colors.textTertiary : DS.Colors.category(occ.routine?.category ?? .custom),
                         time: NotificationPlanner.hasTime(occ) ? occ.scheduledDate : nil,
                         isDone: occ.status != .scheduled, action: onDayTap)

@@ -38,6 +38,9 @@ final class InteractionOrchestrator {
     /// Shown on the card when a written answer to the proposal was not understood.
     var proposalNote: String?
 
+    /// The model's new routine, after it became a change of the one that exists.
+    private var replacedProposalJSON: String?
+
     /// The open proposal was already answered in writing; the exchange cannot be taken back as one.
     private var wasRevised = false
 
@@ -162,6 +165,11 @@ final class InteractionOrchestrator {
             }
             routineSetup = nil
         }
+        // „Mach mal Sport jeden 2. Tag" changes the routine that is there.
+        if AppRouter.shared.subject == nil, let change = RoutineTalk.change(in: userInput, modelContext: modelContext) {
+            offer(change.text, change.json)
+            return
+        }
         if RoutineSetup.isStart(userInput) {
             apply(RoutineSetup.start(RoutineSetup.pendingWishes, modelContext: modelContext))
             return
@@ -186,6 +194,13 @@ final class InteractionOrchestrator {
 
         // Changing an existing entry: the one chosen with „DONNA fragen", or one named in the text.
         if await handleEntryTalk(userInput) { return }
+
+        if let question = Ambiguity.question(in: userInput, modelContext: modelContext) {
+            currentClarification = question
+            quickReplies = Ambiguity.options
+            phase = .clarifying
+            return
+        }
 
         // What DONNA remembers is answered from the device, like the overviews.
         if MemoryNote.isQuestion(userInput) {
@@ -283,10 +298,16 @@ final class InteractionOrchestrator {
             #if DEBUG
             print("[DEBUG] ToneFilter: rewrote \"\(parsed.content)\" -> \"\(gentle)\"")
             #endif
-            reviewed = ParsedAIResponse(outputType: parsed.outputType, content: gentle, proposalJSON: parsed.proposalJSON)
+            reviewed = ParsedAIResponse(outputType: parsed.outputType, content: gentle, proposalJSON: parsed.proposalJSON, options: parsed.options)
         }
 
-        applyResponse(reviewed)
+        if let json = reviewed.proposalJSON, let data = Self.object(json),
+           Ambiguity.isTimeInvented(data, said: conversationHistory.filter { $0.role == .user }.suffix(2).map(\.content) + [userInput]) {
+            currentClarification = "Um wie viel Uhr soll „\(data["title"] as? String ?? "der Termin")“ sein?"
+            phase = .clarifying
+            return
+        }
+        applyResponse(reviewed, to: userInput)
     }
 
     // MARK: - Consent lifecycle
@@ -312,6 +333,8 @@ final class InteractionOrchestrator {
             return
         }
 
+        // The card offered to count it as the routine; asking again would be nagging.
+        let declinedSame = command.isNewEvent && alternative != nil
         // The card has named the overlap already, so it is not asked about again.
         let wasTold = proposalWarning != nil
         let handler = CommandHandler(modelContext: modelContext)
@@ -320,6 +343,9 @@ final class InteractionOrchestrator {
         switch result {
         case .success(let warning):
             succeeded = true
+            if declinedSame, let new = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>()))?.max(by: { $0.createdAt < $1.createdAt }) {
+                ProactiveMonitor().markSeen("same_\(new.id.uuidString)")
+            }
             if let warning, !wasTold {
                 // Soft conflict: the event exists, but the user gets the last word on it.
                 persistSystemMessage("Erledigt. \(warning) Soll ich ihn so lassen oder verschieben?")
@@ -405,6 +431,7 @@ final class InteractionOrchestrator {
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
         if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
+        if RoutineTalk.change(in: text, modelContext: modelContext) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
@@ -438,9 +465,9 @@ final class InteractionOrchestrator {
         quickReplies = reply.proposalJSON == nil ? reply.quickReplies : []
         lastReplyIsLocalOnly = true
         if let json = reply.proposalJSON {
-            currentProposal = reply.text
-            pendingProposalJSON = json
-            phase = .awaitingConsent
+            let change = routineChange(for: json)
+            replacedProposalJSON = change == nil ? nil : json
+            offer(change?.text ?? reply.text, change?.json ?? json)
         } else if reply.state != nil {
             currentClarification = reply.text
             phase = .clarifying
@@ -521,6 +548,85 @@ final class InteractionOrchestrator {
         isEditingProposal = false
         proposalNote = nil
         persistSystemMessage("Angepasst: \(draft.summary)")
+    }
+
+    // MARK: - The other reading of a proposal
+
+    private func offer(_ text: String, _ json: String) {
+        currentProposal = text
+        pendingProposalJSON = json
+        lastReplyIsLocalOnly = true
+        phase = .awaitingConsent
+    }
+
+    private static func object(_ json: String?) -> [String: Any]? {
+        json.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    }
+
+    /// A „new" routine with the name of an existing one is a change of that one.
+    private func routineChange(for json: String) -> (text: String, json: String)? {
+        guard let data = Self.object(json), data["type"] as? String == "createRoutine", let title = (data["title"] as? String)?.lowercased(),
+              let same = activeRoutines.first(where: { $0.title.lowercased() == title }) else { return nil }
+        return RoutineTalk.proposal(wish(of: data), for: same, modelContext: modelContext)
+    }
+
+    private var activeRoutines: [Routine] {
+        ((try? modelContext.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []).filter(\.isActive)
+    }
+
+    /// The rhythm and time a proposal carries.
+    private func wish(of data: [String: Any]) -> RoutineWish {
+        var wish = RoutineSetup.wish(from: data)
+        if let n = data["intervalDays"] as? Int, n > 1 { wish.intervalDays = n; return wish }
+        switch (data["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
+        case .daily:    wish.weekdays = Array(1...7)
+        case .weekdays: wish.weekdays = Array(2...6)
+        case .weekly:   wish.timesPerWeek = 1
+        case .custom:
+            let days = (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 }
+            if !days.isEmpty { wish.weekdays = days }
+        case nil: break
+        }
+        return wish
+    }
+
+    /// What else the proposal could mean; one more button on the card.
+    var alternative: (label: String, json: String)? {
+        guard phase == .awaitingConsent, let data = Self.object(pendingProposalJSON) else { return nil }
+        if let replaced = replacedProposalJSON { return ("Lieber zusätzlich", replaced) }
+        switch data["type"] as? String {
+        case "createRoutine":
+            let title = data["title"] as? String ?? ""
+            let category = RoutineSetup.wish(from: data).category
+            guard let similar = activeRoutines.first(where: { Activities.covers($0, title: title, category: category) }),
+                  let change = RoutineTalk.proposal(wish(of: data), for: similar, modelContext: modelContext) else { return nil }
+            return ("Stattdessen „\(similar.title)“ ändern", change.json)
+        case "createEvent":
+            guard data["isAllDay"] as? Bool != true, data["isAnnual"] as? Bool != true, ["none", nil].contains(data["recurrence"] as? String),
+                  let draft = makeProposalDraft() else { return nil }
+            let words = DayAdvisor.category(of: draft.title)
+            let category = words == .custom ? (data["category"] as? String).flatMap(RoutineCategory.init(rawValue:)) ?? .custom : words
+            let times = draft.normalizedEventTimes
+            guard let occ = Activities.occurrence(title: draft.title, category: category, on: times.start, modelContext: modelContext),
+                  let routine = occ.routine,
+                  let json = try? JSONSerialization.data(withJSONObject: Activities.json(
+                    occurrence: occ, title: draft.title, start: times.start, minutes: Int(times.end.timeIntervalSince(times.start) / 60)), options: [.sortedKeys]) else { return nil }
+            return ("Zählt als „\(routine.title)“", String(decoding: json, as: UTF8.self))
+        default: return nil
+        }
+    }
+
+    func useAlternative() {
+        guard let other = alternative, let data = Self.object(other.json) else { return }
+        replacedProposalJSON = nil
+        pendingProposalJSON = other.json
+        proposalNote = nil
+        if data["type"] as? String == "countAsRoutine" {
+            // The button says exactly what happens, so it is the confirmation.
+            return confirm()
+        }
+        currentProposal = ProposalDraft(json: other.json)?.summary ?? currentProposal
+        persistSystemMessage("Angepasst: \(currentProposal ?? "")")
     }
 
     // MARK: - Overlaps on the card (V2-S6b)
@@ -688,7 +794,8 @@ final class InteractionOrchestrator {
             }
             let prep = (data["prepMinutes"] as? Int).flatMap { $0 > 0 ? $0 : nil }
             return .createEvent(title: title, start: start, end: end, locked: isLocked, notes: notes, isAnnual: isAnnual, prepMinutes: prep,
-                                allowsSleepHours: data["allowSleepHours"] as? Bool ?? false)
+                                allowsSleepHours: data["allowSleepHours"] as? Bool ?? false,
+                                category: (data["category"] as? String).flatMap(RoutineCategory.init(rawValue:)))
 
         case "createTask":
             let title      = data["title"]    as? String ?? "Aufgabe"
@@ -714,7 +821,8 @@ final class InteractionOrchestrator {
                 // The model counts 1 = Monday, Calendar 1 = Sunday.
                 weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 },
                 isFlexible: data["isFlexible"] as? Bool ?? false,
-                dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:))
+                dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
+                intervalDays: data["intervalDays"] as? Int ?? 0
             ))
 
         case "skipRoutine":
@@ -742,10 +850,21 @@ final class InteractionOrchestrator {
             return .updateRoutine(
                 id: routine.id,
                 title: data["newTitle"] as? String ?? routine.title,
-                frequency: byID == nil ? routine.frequency : (data["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) ?? routine.frequency,
-                preferredTimeOfDay: preferred,
-                durationMinutes: data["durationMinutes"] as? Int
+                frequency: (data["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) ?? routine.frequency,
+                preferredTimeOfDay: data["isFlexible"] as? Bool == true ? nil : preferred,
+                durationMinutes: data["durationMinutes"] as? Int,
+                weekdays: (data["weekdays"] as? [Int]).map { $0.filter { (1...7).contains($0) }.map { $0 % 7 + 1 } },
+                // Without a word about it, the kind of time stays; a clock time makes it fixed.
+                isFlexible: data["isFlexible"] as? Bool ?? (data["preferredTimeHour"] is Int ? false : nil),
+                dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
+                intervalDays: data["intervalDays"] as? Int
             )
+        case "countAsRoutine":
+            guard let occurrence = id("occurrenceID"), let start = data["start"] as? Double else { return nil }
+            return .countAsRoutine(occurrenceID: occurrence, eventID: id("eventID"), title: data["title"] as? String ?? "Routine",
+                                   start: Date(timeIntervalSince1970: start), minutes: data["durationMinutes"] as? Int ?? 60)
+        case "keepSeparate":
+            return (data["title"] as? String).map { .setExplicitPreference(key: Activities.separatePrefix + $0.lowercased(), value: "ja") }
 
         // Existing entries (EntryTalk). The id comes from the device, never from a model.
         case "updateEvent":
@@ -874,7 +993,7 @@ final class InteractionOrchestrator {
 
     // MARK: - Private helpers
 
-    private func applyResponse(_ parsed: ParsedAIResponse) {
+    private func applyResponse(_ parsed: ParsedAIResponse, to userText: String) {
         switch parsed.outputType {
         case .interpretation:
             lastAssistantMessage = parsed.content
@@ -882,10 +1001,12 @@ final class InteractionOrchestrator {
 
         case .clarification:
             currentClarification = parsed.content
+            quickReplies = parsed.options
             phase = .clarifying
 
         case .proposal:
             if let json = parsed.proposalJSON {
+                if applyRoutineProposal(json, to: userText) { return }
                 // V2-S8: an uncertain reading is offered as a question.
                 let isUnsure = json.contains("\"unsure\":true")
                 currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + parsed.content
@@ -903,6 +1024,35 @@ final class InteractionOrchestrator {
         }
     }
 
+    /// What the model says about routines, checked against those that exist. False = show it as it is.
+    private func applyRoutineProposal(_ json: String, to userText: String) -> Bool {
+        guard let data = Self.object(json), let type = data["type"] as? String else { return false }
+        if type == "updateRoutine", data["routineID"] == nil {
+            let name = data["routineTitle"] as? String ?? data["title"] as? String
+            guard let routine = resolveRoutine(named: name) else {
+                currentClarification = "Eine Routine „\(name ?? "")“ finde ich nicht. Soll ich eine neue anlegen?"
+                quickReplies = ["Neue Routine"]
+                phase = .clarifying
+                return true
+            }
+            guard let change = RoutineTalk.proposal(wish(of: data), for: routine, modelContext: modelContext) else { return false }
+            offer(change.text, change.json)
+            return true
+        }
+        guard type == "createRoutine" else { return false }
+        // „Alle zwei Wochen" and the like do not exist for routines: ask instead of guessing „täglich".
+        if !RoutineSetup.hasRhythm(data) {
+            var wish = RoutineSetup.wish(from: data)
+            RoutineSetup.read(userText, into: &wish)
+            apply(RoutineSetup.ask(RoutineSetupState(queue: [wish]), modelContext: modelContext))
+            return true
+        }
+        guard let change = routineChange(for: json) else { return false }
+        replacedProposalJSON = json
+        offer(change.text, change.json)
+        return true
+    }
+
     private func fail(_ message: String) {
         lastError = message
         lastAssistantMessage = message
@@ -918,6 +1068,7 @@ final class InteractionOrchestrator {
         currentClarification = nil
         currentExplanation  = nil
         pendingProposalJSON  = nil
+        replacedProposalJSON = nil
         lastError           = nil
         lastAssistantMessage = nil
     }

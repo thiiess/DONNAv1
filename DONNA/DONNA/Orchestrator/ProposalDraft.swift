@@ -39,6 +39,13 @@ struct ProposalDraft {
     /// Routines: no fixed time, DONNA asks the day before.
     var isFlexible = false
 
+    /// Routines: how often. nil if the proposal says nothing about it.
+    enum Rhythm: String, CaseIterable { case daily = "Täglich", weekdays = "Mo–Fr", everyOther = "Jeden 2. Tag", custom = "Bestimmte Tage" }
+    var rhythm: Rhythm?
+    /// Calendar weekdays (1 = Sunday) for `.custom`.
+    var days: Set<Int> = []
+    private var interval = 2
+
     private let raw: [String: Any]
 
     // MARK: - Parsing
@@ -57,6 +64,23 @@ struct ProposalDraft {
         durationMinutes = dict["durationMinutes"] as? Int ?? 30
         hasDate = true
         isWholeDay = false
+        if let n = dict["intervalDays"] as? Int, n > 1 {
+            rhythm = .everyOther
+            interval = n
+        } else {
+            switch (dict["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
+            case .daily:    rhythm = .daily
+            case .weekdays: rhythm = .weekdays
+            case .weekly:
+                rhythm = .custom
+                days = [cal.component(.weekday, from: Date())]
+            case .custom:
+                rhythm = .custom
+                // The JSON counts 1 = Monday.
+                days = Set((dict["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 })
+            case nil: break
+            }
+        }
 
         switch type {
         case "createEvent", "updateEvent":
@@ -90,6 +114,7 @@ struct ProposalDraft {
         case "updateRoutine":
             kind = .routineUpdate
             title = dict["routineTitle"] as? String ?? title
+            isFlexible = dict["isFlexible"] as? Bool ?? false
             date = today
             start = time("preferredTimeHour", "preferredTimeMinute", default: 9)
             end = start
@@ -115,6 +140,25 @@ struct ProposalDraft {
         func put(_ date: Date, hour h: String, minute m: String) {
             out[h] = cal.component(.hour, from: date)
             out[m] = cal.component(.minute, from: date)
+        }
+        func putTimeAndRhythm() {
+            if isFlexible {
+                out["isFlexible"] = true
+                out.removeValue(forKey: "preferredTimeHour")
+                out.removeValue(forKey: "preferredTimeMinute")
+            } else {
+                out.removeValue(forKey: "isFlexible")
+                put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
+            }
+            guard let rhythm else { return }
+            out.removeValue(forKey: "weekdays")
+            out.removeValue(forKey: "intervalDays")
+            switch rhythm {
+            case .daily:      out["frequency"] = "daily"
+            case .weekdays:   out["frequency"] = "weekdays"
+            case .everyOther: out["frequency"] = "custom"; out["intervalDays"] = interval
+            case .custom:     out["frequency"] = "custom"; out["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted()
+            }
         }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -146,16 +190,10 @@ struct ProposalDraft {
             }
         case .routine:
             if !trimmed.isEmpty { out["title"] = trimmed }
-            out["isFlexible"] = isFlexible
-            if isFlexible {
-                out.removeValue(forKey: "preferredTimeHour")
-                out.removeValue(forKey: "preferredTimeMinute")
-            } else {
-                put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
-            }
+            putTimeAndRhythm()
             out["durationMinutes"] = durationMinutes
         case .routineUpdate:
-            put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
+            putTimeAndRhythm()
             out["durationMinutes"] = durationMinutes
         case .sleep:
             put(start, hour: "bedtimeHour", minute: "bedtimeMinute")
@@ -223,32 +261,26 @@ struct ProposalDraft {
         case .routine:
             let part = (raw["dayPart"] as? String).flatMap(DayPart.init(rawValue:)).map { " (\($0.label))" } ?? ""
             return isFlexible
-                ? "Routine „\(name)“\(Self.rhythm(raw)), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
-                : "Routine „\(name)“\(Self.rhythm(raw)) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
+                ? "Routine „\(name)“\(rhythmText), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
+                : "Routine „\(name)“\(rhythmText) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
         case .routineUpdate:
-            return "Routine „\(name)“ künftig um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten\(Self.frequencySuffix(raw))."
+            guard rhythm != nil else { return "Routine „\(name)“ künftig um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten." }
+            let part = (raw["dayPart"] as? String).flatMap(DayPart.init(rawValue:)).map { " (\($0.label))" } ?? ""
+            return isFlexible
+                ? "Routine „\(name)“ künftig\(rhythmText), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
+                : "Routine „\(name)“ künftig\(rhythmText) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
         case .sleep:
             return "Schlaffenster von \(Self.clock(start)) bis \(Self.clock(end)) Uhr."
         }
     }
 
-    private static func frequencySuffix(_ raw: [String: Any]) -> String {
-        switch (raw["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
-        case .weekdays: return ", nur werktags"
-        case .weekly:   return ", einmal pro Woche"
-        default:        return ""
-        }
-    }
-
-    private static func rhythm(_ raw: [String: Any]) -> String {
-        switch (raw["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
-        case .daily:    return " täglich"
-        case .weekdays: return " montags bis freitags"
-        case .weekly:   return " einmal pro Woche"
-        case .custom:
-            let days = (raw["weekdays"] as? [Int] ?? []).sorted().compactMap { Routine.weekdayShort[$0 % 7 + 1] }
-            return days.isEmpty ? "" : " " + days.joined(separator: ", ")
-        case nil:       return ""
+    private var rhythmText: String {
+        switch rhythm {
+        case .daily:      return " täglich"
+        case .weekdays:   return " montags bis freitags"
+        case .everyOther: return " jeden \(interval). Tag"
+        case .custom:     return " " + Routine.weekdayOrder.filter(days.contains).compactMap { Routine.weekdayShort[$0] }.joined(separator: ", ")
+        case nil:         return ""
         }
     }
 

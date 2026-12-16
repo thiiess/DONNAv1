@@ -76,6 +76,13 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Gespräch von „Ich möchte ins Gym" bis zur Routine, mehrere Bereiche aus der Einrichtung, Aussteigen, Termine werden nicht verwechselt
 - Uhrzeit am Vortag: freie Zeiten zwischen Terminen, Frage im Chat und als Mitteilung mit Knöpfen, Briefing folgt der Aufstehzeit
 
+## `RoutineTalkTests.swift` (16.12.2026, zweite Alpha-Rückmeldung)
+- „Mach mal Sport jeden 2. Tag, und variabel …" ändert die vorhandene Routine, samt Rückgängig; was keine Änderung ist; doppelte Routinen
+- Termin zählt als Routine (Hinweis, Karte, Rückgängig, „zusätzlich"), „Morgen Uni", erfundene Uhrzeiten, Return im mehrzeiligen Feld
+- Gemini: `ModelEvalTests/testRhythmsKindsAndAmbiguity` (7 Anfragen): 6 von 7, der siebte Fall wird seitdem auf dem Gerät abgefangen
+
+Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
+
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.
 
 Gemini am 16.12.2026 mit dem kleineren Modell: 22 von 22 beantworteten Sätzen richtig, zwei Mal 503.

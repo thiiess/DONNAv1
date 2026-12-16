@@ -44,7 +44,7 @@ final class NotificationPlannerTests: XCTestCase {
 
     func testFollowUpComesAfterPlannedEndAndAsksOpenly() throws {
         let occ = addRoutine("Sport", at: date(0, 10))
-        let item = try XCTUnwrap(plan(.init(followUps: true)).first { $0.occurrenceID != nil })
+        let item = try XCTUnwrap(plan(.init(followUps: true)).first { $0.id.hasPrefix("routine_followup_") })
         XCTAssertEqual(item.date, date(0, 10, 40))
         XCTAssertEqual(item.occurrenceID, occ.id)
         XCTAssertEqual(item.title, "Sport")
@@ -53,7 +53,7 @@ final class NotificationPlannerTests: XCTestCase {
     func testFollowUpsAreCappedAndQuietAtNight() {
         for hour in [9, 12, 15, 22] { addRoutine("R\(hour)", at: date(0, hour)) }
         addRoutine("Spät", at: date(1, 21, 45))
-        let titles = plan(.init(followUps: true)).filter { $0.occurrenceID != nil }.map(\.title)
+        let titles = plan(.init(followUps: true)).filter { $0.id.hasPrefix("routine_followup_") }.map(\.title)
         XCTAssertEqual(titles, ["R9", "R12"])
     }
 

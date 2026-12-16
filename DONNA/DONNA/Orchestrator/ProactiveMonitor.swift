@@ -43,7 +43,8 @@ final class ProactiveMonitor {
                 // … or when its buttons are still waiting for an answer from today.
                 || ($0.actionsJSON != nil && Date().timeIntervalSince($0.timestamp) < 86_400)) }
         runLearningCycle(modelContext: modelContext)
-        askForTimes(modelContext: modelContext)
+        if let hint = Activities.duplicateHint(modelContext: modelContext) { post(hint, modelContext: modelContext) }
+        if let hint = Activities.hint(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         detectCalendarConflicts(modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
@@ -55,13 +56,6 @@ final class ProactiveMonitor {
         if let hint = Preparation.learningHabit(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         postNightNoteIfLate(modelContext: modelContext)
         reaskUnansweredQuestion(modelContext: modelContext)
-    }
-
-    /// Also called when the user taps the evening question.
-    func askForTimes(modelContext: ModelContext, now: Date = Date()) {
-        guard let open = FlexibleTime.openQuestion(modelContext: modelContext, now: now),
-              let hint = FlexibleTime.hint(for: open, modelContext: modelContext, now: now) else { return }
-        post(hint, modelContext: modelContext)
     }
 
     // MARK: - Context memory: re-ask once (V2-S3)
@@ -320,7 +314,7 @@ final class ProactiveMonitor {
             let sorted = group.sorted { $0.scheduledDate > $1.scheduledDate }
             guard let newest = sorted.first else { continue }
 
-            let title = newest.routine?.title ?? "Routine"
+            let title = newest.title
             // The key spans the whole group, so the count cannot re-fire on the next scan.
             let key = "forgotten_routine_" + sorted
                 .map { $0.id.uuidString }
@@ -435,7 +429,7 @@ final class ProactiveMonitor {
 
         // Offene Routinen
         if !openRoutines.isEmpty {
-            let titles = openRoutines.compactMap { $0.routine?.title }
+            let titles = openRoutines.map(\.title)
             if titles.isEmpty {
                 parts.append("\(openRoutines.count) Routinen sind noch offen.")
             } else {
@@ -574,6 +568,12 @@ final class ProactiveMonitor {
         map = map.filter { $0.value >= cutoff }
         defaults.set(map, forKey: Self.seenKeysStoreKey)
         return map
+    }
+
+    func markSeen(_ key: String) {
+        var keys = loadSeenKeys()
+        keys[key] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(keys, forKey: Self.seenKeysStoreKey)
     }
 
     /// Local only: the buttons say everything, so titles need not go to Gemini.

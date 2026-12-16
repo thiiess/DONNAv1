@@ -34,6 +34,7 @@ struct CalendarEventSnapshot: Codable {
     let seriesID: UUID?
     let recurrenceRaw: String?
     let prepTimeMinutes: Int?
+    var categoryRaw: String?
 }
 
 struct RoutineSnapshot: Codable {
@@ -51,6 +52,8 @@ struct RoutineSnapshot: Codable {
     let weekdayMask: Int
     var isFlexible: Bool?
     var dayPartRaw: String?
+    var intervalDays: Int?
+    var intervalStart: Date?
 }
 
 struct OccurrenceSnapshot: Codable {
@@ -61,6 +64,8 @@ struct OccurrenceSnapshot: Codable {
     let completedAt: Date?
     let skippedReason: String?
     let dataLayer: DataLayer
+    var titleOverride: String?
+    var minutesOverride: Int?
 }
 
 struct PreferenceSnapshot: Codable {
@@ -206,6 +211,8 @@ final class DONNAUndoManager {
             occ.completedAt = s.completedAt
             occ.skippedReason = s.skippedReason
             occ.dataLayer = s.dataLayer
+            occ.titleOverride = s.titleOverride
+            occ.minutesOverride = s.minutesOverride
         }
         let sleep = Set(fetch(SleepWindow.self, context).map(\.id))
         for s in backup.sleep where !sleep.contains(s.id) {
@@ -303,6 +310,7 @@ final class DONNAUndoManager {
         event.seriesID = s.seriesID
         event.recurrenceRaw = s.recurrenceRaw
         event.prepTimeMinutes = s.prepTimeMinutes
+        event.categoryRaw = s.categoryRaw
     }
 
     private func restoreRoutine(_ s: RoutineSnapshot, context: ModelContext) -> Routine {
@@ -324,6 +332,8 @@ final class DONNAUndoManager {
         routine.weekdayMask = s.weekdayMask
         routine.isFlexible = s.isFlexible ?? false
         routine.dayPartRaw = s.dayPartRaw
+        routine.intervalDays = s.intervalDays ?? 0
+        routine.intervalStart = s.intervalStart
         return routine
     }
 
@@ -339,6 +349,8 @@ final class DONNAUndoManager {
         occ.completedAt = s.completedAt
         occ.skippedReason = s.skippedReason
         occ.dataLayer = s.dataLayer
+        occ.titleOverride = s.titleOverride
+        occ.minutesOverride = s.minutesOverride
     }
 
     private func restorePreference(key: String, previous: PreferenceSnapshot?, context: ModelContext) {
@@ -405,7 +417,7 @@ extension CalendarEvent {
             isLocked: isLocked, isAnnual: isAnnual, notes: notes,
             createdAt: createdAt, dataLayer: dataLayer,
             seriesID: seriesID, recurrenceRaw: recurrenceRaw,
-            prepTimeMinutes: prepTimeMinutes
+            prepTimeMinutes: prepTimeMinutes, categoryRaw: categoryRaw
         )
     }
 }
@@ -417,7 +429,8 @@ extension Routine {
             preferredTimeOfDay: preferredTimeOfDay, durationMinutes: durationMinutes,
             priority: priority, isActive: isActive, category: category,
             colorHex: colorHex, maxSkipsBeforeWarning: maxSkipsBeforeWarning, createdAt: createdAt,
-            weekdayMask: weekdayMask, isFlexible: isFlexible, dayPartRaw: dayPartRaw
+            weekdayMask: weekdayMask, isFlexible: isFlexible, dayPartRaw: dayPartRaw,
+            intervalDays: intervalDays, intervalStart: intervalStart
         )
     }
 }
@@ -427,7 +440,7 @@ extension RoutineOccurrence {
         OccurrenceSnapshot(
             id: id, routineID: routine?.id, scheduledDate: scheduledDate,
             status: status, completedAt: completedAt,
-            skippedReason: skippedReason, dataLayer: dataLayer
+            skippedReason: skippedReason, dataLayer: dataLayer, titleOverride: titleOverride, minutesOverride: minutesOverride
         )
     }
 }

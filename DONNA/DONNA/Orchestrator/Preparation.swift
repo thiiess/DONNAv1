@@ -73,7 +73,7 @@ enum Preparation {
                 guard let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) else { continue }
                 let end = start.addingTimeInterval(90 * 60)
                 let isBusy = detector.checkTimedEvent(start: start, end: end, against: events, sleepWindows: sleep).hasConflicts
-                    || occurrences.contains { $0.scheduledDate < end && start < $0.scheduledDate.addingTimeInterval(TimeInterval(($0.routine?.durationMinutes ?? 30) * 60)) }
+                    || occurrences.contains { $0.scheduledDate < end && start < $0.scheduledDate.addingTimeInterval(TimeInterval(($0.minutes) * 60)) }
                 if !isBusy { return Slot(start: start, end: end) }
             }
             return nil
@@ -128,7 +128,7 @@ enum Preparation {
             occ.status == .skipped && occ.skippedReason == CommandHandler.recoverySkipReason && cal.isDate(occ.scheduledDate, inSameDayAs: now)
                 && !all.contains { $0.routine?.id == occ.routine?.id && cal.isDate($0.scheduledDate, inSameDayAs: tomorrow) }
         }
-        let names = dropped.compactMap { $0.routine?.title }
+        let names = dropped.map(\.title)
         guard !names.isEmpty else { return nil }
         return Hint(key: "", kind: .recovery,
                     text: "\(names.prefix(3).map { "„\($0)“" }.joined(separator: " und ")) \(names.count == 1 ? "entfällt" : "entfallen") heute. Soll ich \(names.count == 1 ? "es" : "sie") auf morgen legen?",

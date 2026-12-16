@@ -135,7 +135,7 @@ enum NotificationPlanner {
         for occ in occurrences {
             guard let routine = occ.routine else { continue }
             reminders.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
-                                   title: routine.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt."))
+                                   title: occ.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt.", occurrenceID: occ.id))
         }
         reminders += timeQuestions(modelContext: modelContext, evening: settings.evening, now: now, horizon: horizon)
         for event in events where !event.isAnnual && !event.spansWholeDay {
@@ -219,7 +219,7 @@ enum NotificationPlanner {
         var result: [PlannedNotification] = []
         for occ in occurrences.sorted(by: { $0.scheduledDate < $1.scheduledDate }) {
             guard let routine = occ.routine else { continue }
-            let fire = occ.scheduledDate.addingTimeInterval(TimeInterval((routine.durationMinutes + 10) * 60))
+            let fire = occ.scheduledDate.addingTimeInterval(TimeInterval((occ.minutes + 10) * 60))
             let day = cal.startOfDay(for: fire)
             guard (7..<22).contains(cal.component(.hour, from: fire)),
                   perDay[day, default: 0] < maxFollowUpsPerDay else { continue }
@@ -227,7 +227,7 @@ enum NotificationPlanner {
             perDay[day, default: 0] += 1
             guard fire > now else { continue }
             let offset = routine.title.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
-            result.append(.init(id: followUpID(occ.id), date: fire, title: routine.title,
+            result.append(.init(id: followUpID(occ.id), date: fire, title: occ.title,
                                 body: pick(followUpLines, day: day, offset: offset), occurrenceID: occ.id))
         }
         return result

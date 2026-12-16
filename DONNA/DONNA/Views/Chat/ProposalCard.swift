@@ -50,6 +50,9 @@ struct ProposalCard: View {
                 Button("Lieber um \(Self.clock(free.start))") { orchestrator.applyProposalEdit(free) }
                     .buttonStyle(.donna(.secondary))
             }
+            if let other = orchestrator.alternative {
+                Button(other.label) { orchestrator.useAlternative() }.buttonStyle(.donna(.secondary))
+            }
             if orchestrator.makeProposalDraft() != nil {
                 Button("Ändern") {
                     draft = orchestrator.makeProposalDraft()
@@ -72,7 +75,10 @@ struct ProposalCard: View {
 
     @ViewBuilder
     private var editor: some View {
-        if let binding = Binding($draft) {
+        if let shown = draft {
+            // Not Binding($draft): the fields read it once more while the editor closes, and an
+            // unwrapped binding crashes as soon as the draft is gone.
+            let binding = Binding(get: { draft ?? shown }, set: { draft = $0 })
             VStack(alignment: .leading, spacing: 10) {
                 fields(binding)
 
@@ -85,6 +91,7 @@ struct ProposalCard: View {
                         orchestrator.applyProposalEdit(binding.wrappedValue)
                     }
                     .buttonStyle(.donna)
+                    .disabled(binding.wrappedValue.rhythm == .custom && binding.wrappedValue.days.isEmpty)
 
                     Button("Abbrechen") {
                         orchestrator.isEditingProposal = false
@@ -122,9 +129,10 @@ struct ProposalCard: View {
             }
         case .routine:
             titleField(d)
-            Toggle("Uhrzeit am Vortag klären", isOn: d.isFlexible)
+            rhythm(d)
             timeAndDuration(d)
         case .routineUpdate:
+            rhythm(d)
             timeAndDuration(d)
         case .sleep:
             DatePicker("Schlafen ab", selection: d.start, displayedComponents: .hourAndMinute)
@@ -134,6 +142,23 @@ struct ProposalCard: View {
 
     private func titleField(_ d: Binding<ProposalDraft>) -> some View {
         EditorTitleField(prompt: "Titel", text: d.title)
+    }
+
+    @ViewBuilder
+    private func rhythm(_ d: Binding<ProposalDraft>) -> some View {
+        if d.wrappedValue.rhythm != nil {
+            ChipRow(options: ProposalDraft.Rhythm.allCases, label: \.rawValue, selection: Binding(get: { d.wrappedValue.rhythm ?? .daily }, set: { d.wrappedValue.rhythm = $0 }))
+            if d.wrappedValue.rhythm == .custom {
+                FlowLayout(spacing: 6) {
+                    ForEach(Routine.weekdayOrder, id: \.self) { day in
+                        ChoiceChip(label: Routine.weekdayShort[day] ?? "", isOn: d.wrappedValue.days.contains(day)) {
+                            if d.wrappedValue.days.contains(day) { d.wrappedValue.days.remove(day) } else { d.wrappedValue.days.insert(day) }
+                        }
+                    }
+                }
+            }
+            Toggle("Uhrzeit am Vortag klären", isOn: d.isFlexible)
+        }
     }
 
     private func timeAndDuration(_ d: Binding<ProposalDraft>) -> some View {

@@ -279,6 +279,8 @@ private extension String {
         case "productive_time_of_day": return "Produktive Tageszeit"
         case "productive_hours_start": return "Produktiv ab"
         case "productive_hours_end":   return "Produktiv bis"
+        case let key where key.hasPrefix(Activities.separatePrefix):
+            return "Bleibt ein eigener Termin: " + key.dropFirst(Activities.separatePrefix.count).capitalized
         case let key where key.hasPrefix(HintKind.mutedPrefix):
             return "Hinweise zu " + (HintKind(rawValue: String(key.dropFirst(HintKind.mutedPrefix.count)))?.topic ?? "")
         case let key where key.hasPrefix("exhaustion_day_"): return "Erholungstag " + key.dropFirst("exhaustion_day_".count)

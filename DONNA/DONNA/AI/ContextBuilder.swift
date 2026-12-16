@@ -22,6 +22,8 @@ private struct ContextPayload: Encodable {
 private struct ContextSnapshot: Encodable {
     let upcoming_events: [UpcomingEventEntry]
     let open_routines_today: [String]
+    /// Which kinds of routines exist at all, never their names.
+    let routine_kinds: [String]
     let sleep_window: SleepWindowEntry?
     let active_context_mode: String?
     /// True when the user declared today a recovery day (Erschöpfungs-Modus).
@@ -117,6 +119,7 @@ struct ContextBuilder {
         let snapshot = ContextSnapshot(
             upcoming_events: eventEntries,
             open_routines_today: openRoutineTypes,
+            routine_kinds: Set(occurrences.compactMap { $0.routine }.filter(\.isActive).map(\.category.rawValue)).sorted(),
             sleep_window: sleepEntry,
             active_context_mode: activeContextMode?.name,
             recovery_day: isRecoveryDay,

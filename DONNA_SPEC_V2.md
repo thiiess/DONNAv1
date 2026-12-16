@@ -614,6 +614,13 @@ Offen:
 - [ ] V2-S10 Apple Health und Fokus-Modi, V2-S12 CloudKit (bezahlter Account)
 - [ ] V2-S13: Alpha auf echten Geräten. Dazu Mikrofon, Kalenderfreigabe, Siri, VoiceOver, Haptik, Widgets
 
+### Zweite Alpha-Rückmeldung (16.12.2026, umgesetzt)
+- Eingabefeld wächst nach unten (bis 6 Zeilen), Return sendet
+- Bestehende Routine ändern statt verdoppeln, „jeden 2. Tag", Rhythmus auf der Karte änderbar, Hinweis bei doppelten Routinen
+- Termine wie „Gym" oder „Fußball" können für den Tag als „Sport" zählen; bei „morgen Uni" Rückfrage Lernen oder Veranstaltung
+- Absturz beim Antippen einer Mitteilung und bei „Ändern" → „Abbrechen" auf der Vorschlagskarte behoben
+- Offene Frage zu einer Routine (Uhrzeit oder „Wie lief es?") steht oben im Chat und im Tab „Routinen"
+
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
 - [x] Onboarding-Farbschema-Bug — behoben (25.11.): `DS.Colors.accent` zeigte auf das alte blaue `AccentColor`-Asset aus V1; jetzt Alias auf `warmAccent`, Asset ebenfalls auf #C4783C/#E8A06A

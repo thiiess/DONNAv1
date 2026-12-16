@@ -77,28 +77,40 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         _ = CommandHandler(modelContext: modelContext).execute(.completeTask(id: id))
     }
 
+    // With completion handlers on purpose: the async variants finish on a background thread,
+    // and iOS ends the app for that as soon as a notification is tapped.
+
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let action = response.actionIdentifier
         let identifier = response.notification.request.identifier
         let info = response.notification.request.content.userInfo
         let occurrence = (info[Self.occurrenceKey] as? String).flatMap { UUID(uuidString: $0) }
         let task = (info[Self.taskKey] as? String).flatMap { UUID(uuidString: $0) }
-        await MainActor.run {
-            if action == UNNotificationDefaultActionIdentifier { AppRouter.shared.open(notification: identifier) }
-            guard let context = Self.shared.container?.mainContext else { return }
-            if action == UNNotificationDefaultActionIdentifier, identifier.hasPrefix("flexask_") { ProactiveMonitor().askForTimes(modelContext: context) }
-            if let occurrence { Self.apply(action: action, occurrenceID: occurrence, modelContext: context) }
-            if let task, action == Self.doneAction { Self.completeTask(task, modelContext: context) }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { Self.handle(action: action, identifier: identifier, occurrence: occurrence, task: task) }
+            completionHandler()
         }
+    }
+
+    @MainActor
+    static func handle(action: String, identifier: String, occurrence: UUID?, task: UUID?) {
+        if action == UNNotificationDefaultActionIdentifier {
+            AppRouter.shared.focusedOccurrence = occurrence
+            AppRouter.shared.open(notification: identifier)
+            return
+        }
+        guard let context = shared.container?.mainContext else { return }
+        if let occurrence { apply(action: action, occurrenceID: occurrence, modelContext: context) }
+        if let task, action == doneAction { completeTask(task, modelContext: context) }
     }
 }

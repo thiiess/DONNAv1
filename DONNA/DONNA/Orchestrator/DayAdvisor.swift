@@ -72,7 +72,7 @@ enum DayAdvisor {
            engine.checkWeeklySessionCount(sessionsLastSevenDays: sportWeek.map(session)) != nil {
             result.append(Hint(key: "sport_rest_\(week)", kind: .sport,
                                text: "In den nächsten sieben Tagen ist jeden Tag Sport geplant. Ein freier Tag dazwischen hilft bei der Erholung.",
-                               actions: [HintAction(label: "Woche ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")]))
+                               actions: everyOtherDay(modelContext) + [HintAction(label: "Woche ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")]))
         }
 
         // Breaks while learning, and distance to the sleep hours
@@ -117,25 +117,46 @@ enum DayAdvisor {
         return result
     }
 
+    /// The daily sport routine, if there is one, every other day instead.
+    private static func everyOtherDay(_ modelContext: ModelContext) -> [HintAction] {
+        guard let daily = ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.isActive && $0.frequency == .daily && $0.category == .sport }) else { return [] }
+        var wish = RoutineWish()
+        wish.intervalDays = 2
+        guard let change = RoutineTalk.proposal(wish, for: daily, modelContext: modelContext),
+              let json = try? JSONSerialization.jsonObject(with: Data(change.json.utf8)) as? [String: Any] else { return [] }
+        return [.command("„\(daily.title)“ jeden 2. Tag", json, done: "„\(daily.title)“ steht jetzt jeden zweiten Tag im Plan.")]
+    }
+
     // MARK: - Reading the plan
 
     static func blocks(on day: Date, events: [CalendarEvent], occurrences: [RoutineOccurrence]) -> [Block] {
         let cal = Calendar.current
         let fromEvents = events.filter { $0.occurs(on: day) && !$0.isAnnual && !$0.spansWholeDay }
-            .map { Block(title: $0.title, start: $0.startTime, end: $0.endTime, category: category(of: $0.title)) }
+            .map { Block(title: $0.title, start: $0.startTime, end: $0.endTime, category: category(of: $0)) }
         let fromRoutines = occurrences.filter { cal.isDate($0.scheduledDate, inSameDayAs: day) }.compactMap { occ -> Block? in
             guard let routine = occ.routine else { return nil }
-            return Block(title: routine.title, start: occ.scheduledDate,
-                         end: occ.scheduledDate.addingTimeInterval(TimeInterval(routine.durationMinutes * 60)),
-                         category: routine.category == .custom ? category(of: routine.title) : routine.category,
+            return Block(title: occ.title, start: occ.scheduledDate,
+                         end: occ.scheduledDate.addingTimeInterval(TimeInterval(occ.minutes * 60)),
+                         category: routine.category == .custom ? category(of: occ.title) : routine.category,
                          occurrenceID: occ.status == .scheduled ? occ.id : nil)
         }
         return (fromEvents + fromRoutines).sorted { $0.start < $1.start }
     }
 
     private static let sportWords = ["fußball", "jogg", "laufen", "lauftraining", "lauftreff", "gym", "kraft", "beintraining", "schwimm", "radfahr",
-                                     "radtour", "tennis", "handball", "basketball", "volleyball", "kletter", "boulder", "badminton", "fitness", "workout"]
+                                     "radtour", "tennis", "handball", "basketball", "volleyball", "kletter", "boulder", "badminton", "fitness", "workout",
+                                     "padel", "squash", "hockey", "rugby", "golf", "reiten", "reitstunde", "yoga", "pilates", "crossfit", "zumba", "tanz", "turnen", "judo", "karate",
+                                     "boxtraining", "kickbox", "kampfsport", "skifahren", "snowboard", "wandern", "spinning", "cardio", "hiit", "rudern", "ruder", "surfen", "tischtennis",
+                                     "football", "fussball", "leichtathletik", "marathon", "sport", "training"]
+    /// Moving, but nothing to recover from.
+    private static let lightWords = ["yoga", "pilates", "wandern", "golf", "tischtennis", "tanz"]
     private static let learningWords = ["lernen", "lernblock", "lerngruppe", "lernzeit", "klausurvorbereitung", "prüfungsvorbereitung"]
+
+    /// What the chat understood counts where the words alone say nothing.
+    static func category(of event: CalendarEvent) -> RoutineCategory {
+        let own = category(of: event.title)
+        return own == .custom ? event.categoryRaw.flatMap(RoutineCategory.init(rawValue:)) ?? .custom : own
+    }
 
     /// By the beginning of words: „lauf" must not be found in „Auflauf", „leg" not in „Kollege".
     static func category(of title: String) -> RoutineCategory {
@@ -157,7 +178,12 @@ enum DayAdvisor {
 
     private static func weekStart(_ date: Date) -> Date { Calendar.current.dateInterval(of: .weekOfYear, for: date)?.start ?? date }
     /// „Locker" needs no recovery.
-    private static func isStraining(_ b: Block) -> Bool { b.category == .sport && CustomSport.matching(b.title)?.load != .light }
+    private static func isStraining(_ b: Block) -> Bool { 
+        guard b.category == .sport else { return false }
+        if let own = CustomSport.matching(b.title) { return own.load != .light }
+        let title = b.title.lowercased()
+        return !lightWords.contains { title.contains($0) }
+    }
     private static func session(_ b: Block) -> SportSessionSnapshot {
         var session = SportSessionSnapshot(id: UUID(), title: b.title, date: b.start, startTime: b.start, endTime: b.end, durationMinutes: b.minutes)
         switch CustomSport.matching(b.title)?.load {

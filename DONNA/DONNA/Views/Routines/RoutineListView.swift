@@ -20,6 +20,9 @@ struct RoutineListView: View {
                     emptyState
                 } else {
                     List {
+                        OpenQuestionCard()
+                            .padding(.horizontal, -DS.Spacing.horizontal)
+                            .donnaListRow()
                         daySection("Heute", today.filter { $0.status == .scheduled })
                         daySection("Erledigt", today.filter { $0.status == .completed })
                         daySection("Heute ausgelassen", today.filter { $0.status == .skipped || $0.status == .rescheduled })
@@ -86,16 +89,17 @@ extension View {
 struct OccurrenceRow: View {
     let occurrence: RoutineOccurrence
     @Environment(\.modelContext) private var modelContext
+    @State private var picksTime = false
 
     private var isSettled: Bool { occurrence.status != .scheduled }
 
     var body: some View {
         HStack(spacing: 4) {
-            CheckCircle(isDone: occurrence.status == .completed, label: occurrence.routine?.title ?? "Routine") {
+            CheckCircle(isDone: occurrence.status == .completed, label: occurrence.title) {
                 run(occurrence.status == .completed ? .reopenOccurrence(id: occurrence.id) : .completeOccurrence(id: occurrence.id))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(occurrence.routine?.title ?? "Routine")
+                Text(occurrence.title)
                     .foregroundStyle(isSettled ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                 HStack(spacing: 8) {
                     if NotificationPlanner.hasTime(occurrence) {
@@ -103,7 +107,7 @@ struct OccurrenceRow: View {
                     } else if !isSettled, occurrence.routine?.isFlexible == true {
                         Text("Uhrzeit offen")
                     }
-                    if let minutes = occurrence.routine?.durationMinutes { Text("\(minutes) Min") }
+                    Text("\(occurrence.minutes) Min")
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(DS.Colors.textTertiary)
@@ -114,11 +118,7 @@ struct OccurrenceRow: View {
                     Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
                 } else {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
-                    if occurrence.routine?.isFlexible == true {
-                        ForEach(FlexibleTime.slots(for: occurrence, modelContext: modelContext), id: \.self) { start in
-                            Button("Um \(FlexibleTime.clock(start))") { run(.rescheduleOccurrence(id: occurrence.id, newDate: start)) }
-                        }
-                    }
+                    Button("Uhrzeit für heute …") { picksTime = true }
                     Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
                     Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
                         .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later))
@@ -138,6 +138,7 @@ struct OccurrenceRow: View {
         .padding(.trailing, 8)
         .padding(.vertical, 6)
         .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
+        .sheet(isPresented: $picksTime) { OccurrenceTimeSheet(occurrence: occurrence) }
         #if os(iOS)
         .swipeActions(edge: .trailing) {
             if !isSettled {

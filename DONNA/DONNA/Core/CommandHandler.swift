@@ -45,6 +45,8 @@ struct RoutineDefinition {
     var weekdays: [Int]
     var isFlexible = false
     var dayPart: DayPart?
+    /// Every n-th day instead of weekdays (n >= 2).
+    var intervalDays = 0
 
     init(
         title: String,
@@ -57,7 +59,8 @@ struct RoutineDefinition {
         maxSkipsBeforeWarning: Int = 2,
         weekdays: [Int] = [],
         isFlexible: Bool = false,
-        dayPart: DayPart? = nil
+        dayPart: DayPart? = nil,
+        intervalDays: Int = 0
     ) {
         self.title = title
         self.frequency = frequency
@@ -70,6 +73,7 @@ struct RoutineDefinition {
         self.weekdays = weekdays
         self.isFlexible = isFlexible
         self.dayPart = dayPart
+        self.intervalDays = intervalDays
     }
 }
 
@@ -85,7 +89,7 @@ enum DONNACommand {
     case deleteTask(id: UUID)
 
     // Calendar
-    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false)
+    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil)
     case updateEvent(id: UUID, changes: EventChanges)
     case deleteEvent(id: UUID)
     /// Creates a recurring series: one CalendarEvent per occurrence, `eventSeriesHorizonWeeks` ahead.
@@ -104,7 +108,7 @@ enum DONNACommand {
 
     // Routines
     case createRoutine(definition: RoutineDefinition)
-    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil)
+    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil)
     /// Pausing keeps the history and drops the planned days; resuming plans them again.
     case setRoutineActive(id: UUID, active: Bool)
     case deleteRoutine(id: UUID)
@@ -151,6 +155,8 @@ enum DONNACommand {
     case deleteMessages(from: UUID)
     /// Several single events at once (learning time before an exam); undone together.
     case createEvents(title: String, slots: [(start: Date, end: Date)])
+    /// „Gym" is today's „Sport": the entry takes title, time and length, the separate event goes.
+    case countAsRoutine(occurrenceID: UUID, eventID: UUID?, title: String, start: Date, minutes: Int)
     /// Brings back what a recovery day dropped, one day later.
     case moveToTomorrow(ids: [UUID])
     /// Skips several missed days of a routine at once.
@@ -273,6 +279,7 @@ final class CommandHandler {
         case .deleteTask:               return "Aufgabe gelöscht"
         case .createEvent:              return "Termin erstellt"
         case .createEvents:             return "Termine erstellt"
+        case .countAsRoutine:           return "Als Routine eingetragen"
         case .updateEvent:              return "Termin geändert"
         case .deleteEvent:              return "Termin gelöscht"
         case .createEventSeries, .repeatEvent: return "Terminserie erstellt"
@@ -319,7 +326,7 @@ final class CommandHandler {
             guard let seriesID = all.first(where: { $0.id == id })?.seriesID else { return nil }
             return .calendarEvents(all.filter { $0.seriesID == seriesID }.map { $0.snapshot() })
 
-        case let .updateRoutine(id, _, _, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
+        case let .updateRoutine(id, _, _, _, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
             return .routine(routine.snapshot(), occurrences: routine.occurrences.map { $0.snapshot() })
 
@@ -332,6 +339,11 @@ final class CommandHandler {
 
         case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
+
+        case let .countAsRoutine(occurrenceID, eventID, _, _, _):
+            let occ = fetchAll(RoutineOccurrence.self).filter { $0.id == occurrenceID }.map { $0.snapshot() }
+            let event = fetchAll(CalendarEvent.self).first { $0.id == eventID }.map { DONNASnapshot.calendarEvent($0.snapshot()) }
+            return .multiple([.occurrences(occ)] + [event].compactMap { $0 })
 
         case let .skipOccurrences(ids), let .moveToTomorrow(ids):
             return .occurrences(fetchAll(RoutineOccurrence.self).filter { ids.contains($0.id) }.map { $0.snapshot() })
@@ -376,8 +388,8 @@ final class CommandHandler {
         case let .deleteTask(id):
             return handleDeleteTask(id: id)
 
-        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes, allowsSleepHours):
-            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes, allowsSleepHours: allowsSleepHours)
+        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes, allowsSleepHours, category):
+            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes, allowsSleepHours: allowsSleepHours, category: category)
         case let .updateEvent(id, changes):
             return handleUpdateEvent(id: id, changes: changes)
         case let .deleteEvent(id):
@@ -397,9 +409,9 @@ final class CommandHandler {
 
         case let .createRoutine(definition):
             return handleCreateRoutine(definition: definition)
-        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays, isFlexible, dayPart):
+        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays, isFlexible, dayPart, intervalDays):
             return handleUpdateRoutine(id: id, title: title, frequency: frequency, preferredTimeOfDay: preferredTimeOfDay,
-                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays, isFlexible: isFlexible, dayPart: dayPart)
+                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays, isFlexible: isFlexible, dayPart: dayPart, intervalDays: intervalDays)
         case let .setRoutineActive(id, active):
             return handleSetRoutineActive(id: id, active: active)
         case let .deleteRoutine(id):
@@ -445,6 +457,14 @@ final class CommandHandler {
             return persist()
         case let .resolveHint(id):
             fetchAll(ChatMessage.self).first { $0.id == id }?.actionsJSON = nil
+            return persist()
+        case let .countAsRoutine(occurrenceID, eventID, title, start, minutes):
+            guard let occ = fetchAll(RoutineOccurrence.self).first(where: { $0.id == occurrenceID }) else { return .failure(.notFound(id: occurrenceID)) }
+            occ.scheduledDate = start
+            occ.status = .scheduled
+            occ.minutesOverride = minutes
+            occ.titleOverride = title.lowercased() == occ.routine?.title.lowercased() ? nil : title
+            if let event = fetchAll(CalendarEvent.self).first(where: { $0.id == eventID }) { modelContext.delete(event) }
             return persist()
         case let .createEvents(title, slots):
             let events = slots.map { CalendarEvent(title: title, startTime: $0.start, endTime: $0.end) }
@@ -568,7 +588,7 @@ final class CommandHandler {
         (try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []
     }
 
-    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false) -> CommandResult {
+    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil) -> CommandResult {
         let cal = Calendar.current
         let actualLocked = locked || isAnnual
         let actualStart: Date
@@ -590,6 +610,7 @@ final class CommandHandler {
 
         let event = CalendarEvent(title: title, startTime: actualStart, endTime: actualEnd, isLocked: actualLocked, isAnnual: isAnnual, notes: notes)
         if let prepMinutes, prepMinutes > 0, !isAnnual { event.prepTimeMinutes = prepMinutes }
+        event.categoryRaw = category.flatMap { $0 == .custom ? nil : $0.rawValue }
         modelContext.insert(event)
         createdObject = (.calendarEvent, event.id)
         return persist(warning: conflicts.overlapWarning)
@@ -888,6 +909,10 @@ final class CommandHandler {
         )
         routine.isFlexible = definition.isFlexible && definition.preferredTimeOfDay == nil
         routine.dayPartRaw = definition.dayPart?.rawValue
+        if definition.intervalDays > 1 {
+            routine.intervalDays = definition.intervalDays
+            routine.intervalStart = Date()
+        }
         modelContext.insert(routine)
         createdObject = (.routine, routine.id)
         let now = Date()
@@ -900,14 +925,21 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil) -> CommandResult {
+    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<Routine>()),
               let routine = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
         }
         let newMask = weekdays.map(Routine.mask) ?? routine.weekdayMask
-        let frequencyChanged = routine.frequency != frequency || (frequency == .custom && routine.weekdayMask != newMask)
+        // Days, weekdays or another rhythm end „every n-th day"; nil alone leaves it as it is.
+        let newInterval = frequency != .custom ? 0 : intervalDays ?? (weekdays?.isEmpty == false ? 0 : routine.intervalDays)
+        let frequencyChanged = routine.frequency != frequency || routine.intervalDays != newInterval
+            || (frequency == .custom && newInterval < 2 && routine.weekdayMask != newMask)
         routine.weekdayMask = newMask
+        if routine.intervalDays != newInterval {
+            routine.intervalDays = newInterval
+            routine.intervalStart = newInterval > 1 ? Date() : nil
+        }
         if let category { routine.category = category }
         routine.title = title
         routine.frequency = frequency
@@ -924,7 +956,7 @@ final class CommandHandler {
         if let preferred = preferredTimeOfDay {
             let cal = Calendar.current
             let comps = cal.dateComponents([.hour, .minute], from: preferred)
-            for occ in routine.occurrences where occ.status == .scheduled {
+            for occ in routine.occurrences where occ.status == .scheduled && !occ.isCounted {
                 if let moved = cal.date(bySettingHour: comps.hour ?? 0, minute: comps.minute ?? 0,
                                         second: 0, of: occ.scheduledDate) {
                     occ.scheduledDate = moved
@@ -933,7 +965,7 @@ final class CommandHandler {
         } else if !hadNoTime {
             // Times picked for single days stay when only title or length changed.
             // "No fixed time" is stored as midnight (see NotificationPlanner.hasTime).
-            for occ in routine.occurrences where occ.status == .scheduled {
+            for occ in routine.occurrences where occ.status == .scheduled && !occ.isCounted {
                 occ.scheduledDate = Calendar.current.startOfDay(for: occ.scheduledDate)
             }
         }
@@ -945,11 +977,11 @@ final class CommandHandler {
     /// missing ones. Past and settled occurrences stay. A `.custom`
     /// routine without chosen days is left alone.
     private func realignOccurrences(of routine: Routine, now: Date = Date()) {
-        guard routine.isActive, routine.frequency != .custom || routine.weekdayMask != 0,
+        guard routine.isActive, routine.frequency != .custom || routine.weekdayMask != 0 || routine.intervalDays > 1,
               let horizon = Calendar.current.date(byAdding: .day, value: 30, to: now) else { return }
         let existing = Set(routine.occurrences.map { Calendar.current.startOfDay(for: $0.scheduledDate) })
         for occ in routine.occurrences
-        where occ.status == .scheduled && occ.scheduledDate > now && !routineScheduler.occursOn(date: occ.scheduledDate, routine: routine) {
+        where occ.status == .scheduled && !occ.isCounted && occ.scheduledDate > now && !routineScheduler.occursOn(date: occ.scheduledDate, routine: routine) {
             modelContext.delete(occ)
         }
         for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: horizon, skipping: existing)
@@ -1248,4 +1280,8 @@ final class CommandHandler {
             return .failure(.validationFailed(reason: error.localizedDescription))
         }
     }
+}
+
+extension DONNACommand {
+    var isNewEvent: Bool { if case .createEvent = self { true } else { false } }
 }

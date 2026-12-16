@@ -71,6 +71,35 @@ final class ModelEvalTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(passed, cases.count - 1)
     }
 
+    /// Second round of alpha feedback. Separate, so that a check costs 7 requests and not 30.
+    func testRhythmsKindsAndAmbiguity() async throws {
+        try XCTSkipUnless(mode == "1", "set TEST_RUNNER_DONNA_EVAL=1")
+        let context = #"{"context_snapshot":{"routine_kinds":["learning","sport"]}}"#
+        let cases: [(String, ([String: Any], String) -> Bool)] = [
+            ("Neue Routine: jeden zweiten Tag um 21 Uhr 20 Minuten lesen", { o, _ in o["type"] as? String == "createRoutine" && o["intervalDays"] as? Int == 2 && o["preferredTimeHour"] as? Int == 21 }),
+            ("Meine Gymroutine lieber alle drei Tage", { o, _ in o["type"] as? String == "updateRoutine" && o["intervalDays"] as? Int == 3 }),
+            ("Morgen 18 Uhr Wakeboarden mit Tom", { o, _ in o["type"] as? String == "createEvent" && o["category"] as? String == "sport" }),
+            ("Morgen 10 bis 12 Uhr Vorlesung", { o, _ in o["type"] as? String == "createEvent" && o["category"] as? String != "learning" }),
+            ("Morgen Campus", { _, raw in raw.hasPrefix("[CLARIFICATION]") && raw.contains("[OPTIONS]") }),
+            ("Donnerstag Sportplatz", { _, raw in raw.hasPrefix("[CLARIFICATION]") }),
+            ("Morgen um 15 Uhr Zahnarzt", { o, _ in o["type"] as? String == "createEvent" && o["startHour"] as? Int == 15 }),
+        ]
+        var passed = 0
+        for (text, check) in cases {
+            let raw = (try? await InternalAssistantClient().send(contextJSON: context, userMessage: text)) ?? "Fehler"
+            var data: [String: Any] = [:]
+            if let a = raw.range(of: "[PROPOSAL_DATA]"), let b = raw.range(of: "[/PROPOSAL_DATA]") {
+                data = (try? JSONSerialization.jsonObject(with: Data(raw[a.upperBound..<b.lowerBound].utf8)) as? [String: Any]) ?? [:]
+            }
+            let ok = check(data, raw)
+            if ok { passed += 1 }
+            print("EVAL \(ok ? "OK  " : "FAIL") „\(text)“ → \(raw.replacingOccurrences(of: "\n", with: " "))")
+            try await Swift.Task.sleep(for: .seconds(4))
+        }
+        print("EVAL second round: \(passed)/\(cases.count)")
+        XCTAssertGreaterThanOrEqual(passed, cases.count - 1)
+    }
+
     func testEntryChanges() async throws {
         try XCTSkipUnless(mode != nil, "set TEST_RUNNER_DONNA_EVAL=1")
         // Sentences the rules in EntryChange do not need to cover.

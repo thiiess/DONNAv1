@@ -67,6 +67,10 @@ final class RoutineScheduler {
             return (2...6).contains(weekday)
         case .weekly:
             return calendar.component(.weekday, from: day) == referenceWeekday
+        case .custom where routine.intervalDays > 1:
+            let start = calendar.startOfDay(for: routine.intervalStart ?? routine.createdAt)
+            let days = calendar.dateComponents([.day], from: start, to: day).day ?? 0
+            return days >= 0 && days % routine.intervalDays == 0
         case .custom:
             return routine.weekdays.contains(calendar.component(.weekday, from: day))
         }

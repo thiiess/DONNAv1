@@ -29,6 +29,8 @@ struct ChatView: View {
     private var chat: some View {
         VStack(spacing: 0) {
             BriefingCardView()
+            // Not while typing (on a phone the keyboard needs the room), and one question at a time.
+            if !hidesQuestion, orchestrator?.phase != .awaitingConsent { OpenQuestionCard() }
 
             if let orchestrator {
                 ChatMessageList(orchestrator: orchestrator, isSending: isSending) { action, message in
@@ -91,15 +93,34 @@ struct ChatView: View {
                     .padding(.top, 10)
             }
 
-            // Composer: one soft capsule with the send button inside — DONNA's own, not a
-            // stock rounded-border field.
-            HStack(spacing: 8) {
-                // Single line on purpose: a vertical-axis field turns Return into a newline.
-                TextField(prompt, text: $inputText)
+            // Composer: one soft field with the send button inside — DONNA's own, not a
+            // stock rounded-border field. It grows with the text, then scrolls.
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(prompt, text: $inputText, axis: .vertical)
+                    .lineLimit(1...6)
                     .textFieldStyle(.plain)
                     .focused($isComposing)
                     .disabled(isComposerLocked)
-                    .onSubmit { handleSend() }
+                    #if os(macOS)
+                    // Return sends, Shift+Return starts a new line.
+                    .onKeyPress(keys: [.return]) { press in
+                        if press.modifiers.contains(.shift) {
+                            // At the cursor; without a key window at the end.
+                            if !NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil) { inputText += "\n" }
+                        } else {
+                            handleSend()
+                        }
+                        return .handled
+                    }
+                    #else
+                    .submitLabel(.send)
+                    // A field with several lines types a line break instead of sending.
+                    .onChange(of: inputText) { old, new in
+                        guard let text = Self.textBeforeReturn(old: old, new: new) else { return }
+                        inputText = text
+                        handleSend()
+                    }
+                    #endif
                     .padding(.leading, 16)
                     .padding(.vertical, 10)
 
@@ -112,6 +133,7 @@ struct ChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.bottom, 4)
                 .disabled(isComposerLocked)
                 .help(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
                 .accessibilityLabel(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
@@ -126,10 +148,11 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .padding(.trailing, 6)
+                .padding(.bottom, 4)
                 .accessibilityLabel("Senden")
             }
-            .background(DS.Colors.backgroundTertiary, in: Capsule())
-            .overlay(Capsule().stroke(DS.Colors.warmAccent.opacity(0.25), lineWidth: 1))
+            .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(DS.Colors.warmAccent.opacity(0.25), lineWidth: 1))
             .padding(.horizontal, DS.Spacing.horizontal)
             .padding(.vertical, 12)
         }
@@ -147,6 +170,10 @@ struct ChatView: View {
             markAllAssistantMessagesRead()
         }
         .onDisappear { speech.stop() }
+        #if os(iOS)
+        // A card with buttons needs the room, and the tab bar sits behind the keyboard.
+        .onChange(of: session.orchestrator?.phase) { _, phase in if phase == .awaitingConsent { isComposing = false } }
+        #endif
         .onChange(of: router.pendingText, initial: true) { _, _ in sendPending() }
         .onChange(of: session.orchestrator == nil) { _, _ in sendPending() }
         .onChange(of: speech.text) { _, spoken in
@@ -181,6 +208,14 @@ struct ChatView: View {
         .padding(.top, 10)
     }
 
+    private var hidesQuestion: Bool {
+        #if os(iOS)
+        isComposing
+        #else
+        false
+        #endif
+    }
+
     private var isComposerLocked: Bool { isSending || orchestrator == nil }
 
     private var prompt: String {
@@ -202,6 +237,18 @@ struct ChatView: View {
 
     private var canSend: Bool {
         !inputText.trimmingCharacters(in: .whitespaces).isEmpty && !isComposerLocked
+    }
+
+    /// The text to send if exactly one line break was typed; nil for anything else, such as
+    /// pasted lines. The keyboard may correct the last word in the same step.
+    static func textBeforeReturn(old: String, new: String) -> String? {
+        let breaks = new.filter(\.isNewline).count - old.filter(\.isNewline).count
+        guard breaks == 1, new.count > old.count, new.count - old.count <= 20 else { return nil }
+        if new.last?.isNewline == true { return String(new.dropLast()) }
+        // In the middle of the text.
+        guard new.count == old.count + 1 else { return nil }
+        let at = zip(old, new).prefix { $0 == $1 }.count
+        return new[new.index(new.startIndex, offsetBy: at)].isNewline ? old : nil
     }
 
     private func handleSend() {
@@ -352,6 +399,7 @@ private struct ChatMessageList: View {
                 _ = CommandHandler(modelContext: modelContext).execute(.markAssistantMessagesRead)
                 NotificationScheduler.shared.updateBadgeCount(modelContext: modelContext)
             }
+            .scrollDismissesKeyboard(.interactively)
             .onAppear { scrollToBottom(proxy: proxy) }
             .onChange(of: isWaiting) { _, _ in scrollToBottom(proxy: proxy) }
             .onChange(of: orchestrator.isEditingProposal) { _, _ in scrollToBottom(proxy: proxy) }

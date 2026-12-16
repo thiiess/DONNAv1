@@ -74,7 +74,7 @@ enum OverviewAnswers {
             lines.append("• \(label): \(items.joined(separator: ", "))")
         }
         if !occurrences.isEmpty {
-            let titles = Set(occurrences.compactMap { $0.routine?.title }).sorted()
+            let titles = Set(occurrences.map(\.title)).sorted()
             lines.append("Routinen: \(occurrences.count)× geplant (\(titles.joined(separator: ", "))).")
         }
         if !tasks.isEmpty {

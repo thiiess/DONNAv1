@@ -12,6 +12,7 @@ struct DayView: View {
     @State private var selectedTask: DONNATask?
     @State private var selectedOccurrence: RoutineOccurrence?
     @State private var editedRoutine: Routine?
+    @State private var timedOccurrence: RoutineOccurrence?
 
     /// Starts at 6:00, or earlier if something happens earlier that day.
     private var startHour: Int {
@@ -137,12 +138,14 @@ struct DayView: View {
         .background(DS.Colors.backgroundPrimary)
         .sheet(item: $selectedEvent) { event in AnyEventSheet(event: event) }
         .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
+        .sheet(item: $timedOccurrence) { OccurrenceTimeSheet(occurrence: $0) }
         .sheet(item: $editedRoutine) { routine in RoutineEditorSheet(routine: routine) }
-        .confirmationDialog(selectedOccurrence?.routine?.title ?? "Routine",
+        .confirmationDialog(selectedOccurrence?.title ?? "Routine",
                             isPresented: Binding(get: { selectedOccurrence != nil }, set: { if !$0 { selectedOccurrence = nil } }),
                             titleVisibility: .visible, presenting: selectedOccurrence) { occ in
             if occ.status == .scheduled {
                 Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }
+                Button("Andere Uhrzeit") { timedOccurrence = occ }
                 Button("Auslassen") { run(.skipOccurrence(id: occ.id, reason: nil)) }
             } else {
                 Button("Wieder öffnen") { run(.reopenOccurrence(id: occ.id)) }
@@ -241,7 +244,7 @@ struct DayView: View {
                                open: { selectedTask = task })
                 }
                 ForEach(untimedOccurrences) { occ in
-                    settledRow(occ.routine?.title ?? "Routine", isDone: occ.status == .completed,
+                    settledRow(occ.title, isDone: occ.status == .completed,
                                toggle: { run(occ.status == .completed ? .reopenOccurrence(id: occ.id) : .completeOccurrence(id: occ.id)) },
                                open: { selectedOccurrence = occ })
                 }
@@ -370,7 +373,7 @@ struct DayView: View {
             let settled = occ.status != .scheduled
             block(color: occ.status == .completed ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom).opacity(settled ? 0.4 : 1),
                   icon: occ.status == .completed ? "checkmark.circle.fill" : occ.routine?.category.icon,
-                  title: occ.routine?.title ?? "Routine", isQuiet: settled, start: occ.scheduledDate, height: h)
+                  title: occ.title, isQuiet: settled, start: occ.scheduledDate, height: h)
                 .frame(width: lane.width, height: h)
                 .contentShape(Rectangle())
                 .offset(x: lane.x, y: yOff)
@@ -395,7 +398,7 @@ struct DayView: View {
     }
 
     private func occurrenceMinutes(_ occ: RoutineOccurrence) -> Int {
-        max(15, occ.routine?.durationMinutes ?? 30)
+        max(15, occ.minutes)
     }
 
     private func occurrenceHeight(_ occ: RoutineOccurrence) -> CGFloat {

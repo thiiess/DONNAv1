@@ -1,8 +1,8 @@
 import Foundation
 import SwiftData
 
-/// Routines whose time changes („mal morgens, mal abends"): DONNA asks the day before and
-/// offers times that fit between the entries of that day.
+/// Routines whose time changes („mal morgens, mal abends"): DONNA asks the day before
+/// (OpenQuestionCard and a notification) and offers times that fit between the entries of that day.
 @MainActor
 enum FlexibleTime {
 
@@ -11,7 +11,7 @@ enum FlexibleTime {
         guard let routine = occurrence.routine else { return [] }
         let cal = Calendar.current
         let day = cal.startOfDay(for: occurrence.scheduledDate)
-        let length = TimeInterval(routine.durationMinutes * 60)
+        let length = TimeInterval(occurrence.minutes * 60)
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
         let others = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter {
             $0.id != occurrence.id && $0.status == .scheduled && $0.routine != nil && NotificationPlanner.hasTime($0) && cal.isDate($0.scheduledDate, inSameDayAs: day)
@@ -26,7 +26,7 @@ enum FlexibleTime {
             return !detector.checkTimedEvent(start: start, end: end, against: [], sleepWindows: sleep).hasConflicts
                 && !detector.checkTimedEvent(start: start.addingTimeInterval(-buffer), end: end.addingTimeInterval(buffer), against: events, sleepWindows: []).hasConflicts
                 && !others.contains { $0.scheduledDate < end.addingTimeInterval(buffer)
-                    && start.addingTimeInterval(-buffer) < $0.scheduledDate.addingTimeInterval(TimeInterval(($0.routine?.durationMinutes ?? 30) * 60)) }
+                    && start.addingTimeInterval(-buffer) < $0.scheduledDate.addingTimeInterval(TimeInterval(($0.minutes) * 60)) }
         }
         func at(_ minutes: Int) -> Date? { cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) }
 
@@ -55,34 +55,6 @@ enum FlexibleTime {
             }
         }
         return result.prefix(3).sorted()
-    }
-
-    /// What still needs a time: today until eight in the evening, tomorrow from five on.
-    static func openQuestion(modelContext: ModelContext, now: Date = Date()) -> RoutineOccurrence? {
-        let cal = Calendar.current
-        let hour = cal.component(.hour, from: now)
-        let open = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
-            .filter { $0.status == .scheduled && $0.routine?.isActive == true && $0.routine?.isFlexible == true && !NotificationPlanner.hasTime($0) }
-            .sorted { ($0.scheduledDate, $0.routine?.title ?? "") < ($1.scheduledDate, $1.routine?.title ?? "") }
-        if hour < 20, let today = open.first(where: { cal.isDate($0.scheduledDate, inSameDayAs: now) }) { return today }
-        guard hour >= 17, let tomorrow = cal.date(byAdding: .day, value: 1, to: now) else { return nil }
-        return open.first { cal.isDate($0.scheduledDate, inSameDayAs: tomorrow) }
-    }
-
-    static func hint(for occurrence: RoutineOccurrence, modelContext: ModelContext, now: Date = Date()) -> Hint? {
-        guard let routine = occurrence.routine else { return nil }
-        let day = Calendar.current.isDate(occurrence.scheduledDate, inSameDayAs: now) ? "Heute" : "Morgen"
-        let times = slots(for: occurrence, modelContext: modelContext, now: now)
-        var actions = times.map { start in
-            HintAction.command("Um \(clock(start))", DayAdvisor.moveOccurrence(occurrence.id, to: start),
-                               done: "„\(routine.title)“ steht \(day.lowercased()) um \(clock(start)) Uhr.")
-        }
-        actions.append(.command("\(day) nicht", ["type": "skipOccurrences", "occurrenceIDs": [occurrence.id.uuidString]],
-                                done: "Alles klar, „\(routine.title)“ entfällt \(day.lowercased())."))
-        let text = times.isEmpty
-            ? "\(day) ist „\(routine.title)“ dran, aber es ist kaum Platz. Soll es entfallen, oder schreibst du mir eine Uhrzeit?"
-            : "\(day) ist „\(routine.title)“ dran, \(routine.durationMinutes) Minuten. Wann passt es dir?"
-        return Hint(key: "flex_\(occurrence.id.uuidString)", kind: .timing, text: text, actions: actions)
     }
 
     static func clock(_ date: Date) -> String {

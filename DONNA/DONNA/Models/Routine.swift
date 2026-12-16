@@ -30,6 +30,9 @@ enum DayPart: String, Codable, CaseIterable {
     /// No fixed time: DONNA asks the day before (FlexibleTime).
     var isFlexible: Bool = false
     var dayPartRaw: String?
+    /// „Jeden 2. Tag" (2 or more), counted from `intervalStart`; only with `.custom`.
+    var intervalDays: Int = 0
+    var intervalStart: Date?
     @Relationship(deleteRule: .cascade, inverse: \RoutineOccurrence.routine) var occurrences: [RoutineOccurrence] = []
 
     init(id: UUID = UUID(), title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date? = nil, durationMinutes: Int, priority: Priority = .none, isActive: Bool = true, category: RoutineCategory = .custom, colorHex: String = "#FFFFFF", maxSkipsBeforeWarning: Int = 2, createdAt: Date = Date(), weekdays: [Int] = []) {
@@ -72,6 +75,8 @@ enum DayPart: String, Codable, CaseIterable {
         case .weekdays: return "Mo–Fr"
         case .weekly:
             return "Jeden " + (Self.weekdayShort[Calendar.current.component(.weekday, from: createdAt)] ?? "")
+        case .custom where intervalDays > 1:
+            return "Jeden \(intervalDays). Tag"
         case .custom:
             let days = Self.weekdayOrder.filter { weekdays.contains($0) }.compactMap { Self.weekdayShort[$0] }
             if days.count == 7 { return "Täglich" }

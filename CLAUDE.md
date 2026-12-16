@@ -140,9 +140,16 @@ Check every file you touch — missing guards cause build failures on macOS.
 ### Thies' iPhone
 - Only for installing DONNA when he asks (`devicectl device install app`). Never launch, test, read logs, processes, files or the screen there (his rule, 16.12.2026). Testing happens on the Mac and in the simulator.
 
+### Notifications
+- `UNUserNotificationCenterDelegate` stays with completion handlers, called on the main thread. The async variants crash iOS the moment a notification is tapped (reproduced 16.12.2026).
+
 ### Routines set up by talking, and times that change
 - Onboarding only asks which areas; `RoutineSetup` settles how often, when and how long in the chat (rules first, the model only for sentences they cannot read). Never create a routine with a time nobody chose.
-- `Routine.isFlexible`: no fixed time. `FlexibleTime` asks on the evening before (hint and notification `flexask_…` with its own buttons) and offers free times between that day's entries. Until then the occurrence sits at midnight (`hasTime` = false).
+- `Routine.isFlexible`: no fixed time. `FlexibleTime` offers times; the question is `OpenQuestionCard` (top of chat and „Routinen", until answered) plus the notification `flexask_…` with its own buttons. It offers free times between that day's entries. Until then the occurrence sits at midnight (`hasTime` = false).
+- `Routine.intervalDays` (with `.custom`): every n-th day from `intervalStart`. A rhythm the model invents („biweekly") must never fall back to daily: `RoutineSetup` asks.
+- Naming an existing routine with a rhythm or „variabel" changes it (`RoutineTalk`), never a second one. A model's `createRoutine` with an existing title becomes a change too; „Lieber zusätzlich" on the card keeps the other way open.
+- `Activities`: an appointment of the same kind as a general routine („Gym", „Sport") can count as today's entry (`countAsRoutine`, sets `titleOverride`/`minutesOverride`). Read `occurrence.title` and `.minutes`, not `routine.title`, wherever one day is shown.
+- `Ambiguity`: „morgen Uni" is asked about when a learning routine exists; an appointment time nobody said is asked for, not taken from the model.
 - The briefing time follows the waking time (`BriefingTime`) until the user picks another one.
 - Colours come from the observed `ThemeStore`. Do not rebuild the view tree on a theme change (`.id(theme)`): it throws the user back to the top.
 

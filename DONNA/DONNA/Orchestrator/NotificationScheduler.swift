@@ -173,7 +173,7 @@ final class NotificationScheduler: @unchecked Sendable {
 
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Routine-Erinnerung")
-        content.body = occurrence.routine?.title ?? String(localized: "Deine Routine startet bald")
+        content.body = occurrence.title
         content.sound = .default
 
         schedule(

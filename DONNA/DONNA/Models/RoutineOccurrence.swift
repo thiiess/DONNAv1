@@ -9,6 +9,14 @@ import SwiftData
     var completedAt: Date?
     var skippedReason: String?
     var dataLayer: DataLayer
+    /// Set when an activity counts as this routine for the day („Gym" as „Sport").
+    var titleOverride: String?
+    var minutesOverride: Int?
+
+    /// Stands for an appointment, so changes of the routine leave it alone.
+    var isCounted: Bool { minutesOverride != nil }
+    var title: String { titleOverride ?? routine?.title ?? "Routine" }
+    var minutes: Int { minutesOverride ?? routine?.durationMinutes ?? 30 }
 
     init(id: UUID = UUID(), routine: Routine? = nil, scheduledDate: Date, status: OccurrenceStatus = .scheduled, completedAt: Date? = nil, skippedReason: String? = nil, dataLayer: DataLayer = .hot) {
         self.id = id

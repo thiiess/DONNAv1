@@ -49,9 +49,9 @@ enum WidgetBridge {
         }
         for occ in (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [] {
             guard occ.status == .scheduled, let routine = occ.routine, routine.isActive, NotificationPlanner.hasTime(occ) else { continue }
-            let end = occ.scheduledDate.addingTimeInterval(TimeInterval(routine.durationMinutes * 60))
+            let end = occ.scheduledDate.addingTimeInterval(TimeInterval(occ.minutes * 60))
             guard end > now, occ.scheduledDate < until else { continue }
-            items.append(.init(id: occ.id, title: routine.title, start: occ.scheduledDate, end: end, hasTime: true, kind: .routine))
+            items.append(.init(id: occ.id, title: occ.title, start: occ.scheduledDate, end: end, hasTime: true, kind: .routine))
         }
         for task in (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [] {
             guard task.status == .open, let due = task.dueDate, due >= today, due < until, !task.dueTimeIncluded || due > now else { continue }

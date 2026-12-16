@@ -8,6 +8,7 @@ struct RoutineWish: Codable, Equatable {
     /// Calendar weekdays (1 = Sunday). All seven = daily.
     var weekdays: [Int]?
     var timesPerWeek: Int?
+    var intervalDays: Int?
     var dayPart: DayPart?
     var isFlexible: Bool?
     var hour: Int?
@@ -86,7 +87,7 @@ enum RoutineSetup {
 
     static func step(_ w: RoutineWish) -> Step {
         if w.title == nil { return .title }
-        if w.weekdays == nil, w.timesPerWeek == nil { return .rhythm }
+        if w.weekdays == nil, w.timesPerWeek == nil, w.intervalDays == nil { return .rhythm }
         if w.hour == nil, w.isFlexible != true {
             if w.dayPart == nil, !w.wantsFixedTime { return .dayPart }
             return .time
@@ -129,7 +130,7 @@ enum RoutineSetup {
             case .skincare:  ["Gesichtspflege", "Haarpflege"]
             default:         ["Sport", "Lesen", "Aufräumen"]
             }
-        case .rhythm:  options = ["1-mal pro Woche", "2-mal pro Woche", "3-mal pro Woche", "Täglich"]
+        case .rhythm:  options = ["2-mal pro Woche", "3-mal pro Woche", "Jeden 2. Tag", "Täglich"]
         case .dayPart: options = ["Morgens", "Abends", "Mal so, mal so", "Feste Uhrzeit"]
         case .time:
             let times = switch wish.dayPart {
@@ -168,7 +169,7 @@ enum RoutineSetup {
         } else {
             read(text, into: &wish)
             switch asked {
-            case .rhythm where wish.timesPerWeek == nil && wish.weekdays == nil:
+            case .rhythm where wish.timesPerWeek == nil && wish.weekdays == nil && wish.intervalDays == nil:
                 if let n = Int(t) ?? numbers[t], (1...7).contains(n) { wish.timesPerWeek = n }
             case .dayPart where t.contains("feste") || t.contains("gleichen zeit"):
                 wish.wantsFixedTime = true
@@ -216,7 +217,9 @@ enum RoutineSetup {
 
     static func read(_ text: String, into wish: inout RoutineWish) {
         let t = text.lowercased()
-        if t.firstMatch(of: /\btäglich\b|jeden tag|alle tage/) != nil { wish.weekdays = Array(1...7) }
+        if let m = t.firstMatch(of: /(?:jeden|alle|aller)\s+(\d|zweiten|dritten|vierten|zwei|drei|vier)\.?\s*(?:tage?n?)\b/),
+           let n = Int(m.1) ?? ["zweiten": 2, "zwei": 2, "dritten": 3, "drei": 3, "vierten": 4, "vier": 4][String(m.1)], (2...9).contains(n) { wish.intervalDays = n }
+        else if t.firstMatch(of: /\btäglich\b|jeden tag|alle tage/) != nil { wish.weekdays = Array(1...7) }
         else if t.firstMatch(of: /werktag|unter der woche|wochentags/) != nil { wish.weekdays = Array(2...6) }
         else if t.contains("am wochenende") { wish.weekdays = [1, 7] }
         else if case let days = weekdays(in: t), !days.isEmpty { wish.weekdays = days }
@@ -224,8 +227,8 @@ enum RoutineSetup {
 
         let morning = t.firstMatch(of: /\bmorgens\b|\bfrüh\b|vormittag/) != nil
         let midday = t.firstMatch(of: /mittags\b|nachmittag/) != nil && !t.contains("vormittag")
-        let evening = t.contains("abend")
-        if t.firstMatch(of: /mal so|variabel|unterschiedlich|flexibel|verschieden|wechsel|kommt drauf an|kommt darauf an|egal|jedes mal anders/) != nil
+        let evening = t.contains("abend") || t.firstMatch(of: /\bspät(er)?\b/) != nil
+        if t.firstMatch(of: /mal so|manchmal|variabel|unterschiedlich|flexibel|verschieden|wechsel|kommt drauf an|kommt darauf an|egal|jedes mal anders/) != nil
             || [morning, midday, evening].filter({ $0 }).count > 1 {
             wish.isFlexible = true
             wish.dayPart = nil
@@ -290,14 +293,35 @@ enum RoutineSetup {
         return new
     }
 
+    /// What a model's proposal already says; used when its rhythm makes no sense.
+    static func wish(from json: [String: Any]) -> RoutineWish {
+        var wish = RoutineWish(title: json["title"] as? String, category: (json["category"] as? String).flatMap(RoutineCategory.init(rawValue:)) ?? .custom)
+        if wish.category == .custom, let title = wish.title { wish.category = DayAdvisor.category(of: title) }
+        wish.minutes = json["durationMinutes"] as? Int
+        if json["isFlexible"] as? Bool == true { wish.isFlexible = true }
+        else if let hour = json["preferredTimeHour"] as? Int { wish.hour = hour; wish.minute = json["preferredTimeMinute"] as? Int ?? 0 }
+        wish.dayPart = (json["dayPart"] as? String).flatMap(DayPart.init(rawValue:))
+        return wish
+    }
+
+    static func hasRhythm(_ json: [String: Any]) -> Bool {
+        if let n = json["intervalDays"] as? Int, (2...30).contains(n) { return true }
+        switch (json["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
+        case .daily, .weekdays, .weekly: return true
+        case .custom: return (json["weekdays"] as? [Int])?.isEmpty == false
+        case nil: return false
+        }
+    }
+
     // MARK: Proposal
 
     static func proposal(for wish: RoutineWish, modelContext: ModelContext) -> (text: String, json: String) {
-        let days = wish.weekdays ?? suggestedDays(wish.timesPerWeek ?? 7, modelContext: modelContext)
+        let days = wish.intervalDays != nil ? [] : wish.weekdays ?? suggestedDays(wish.timesPerWeek ?? 7, modelContext: modelContext)
         let isDaily = days.count == 7
         var json: [String: Any] = ["type": "createRoutine", "title": wish.title ?? "Routine", "category": wish.category.rawValue,
                                    "frequency": isDaily ? "daily" : "custom", "durationMinutes": wish.minutes ?? 30]
-        if !isDaily { json["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted() }   // 1 = Monday, as in buildCommand
+        if let interval = wish.intervalDays { json["intervalDays"] = interval }
+        else if !isDaily { json["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted() }   // 1 = Monday, as in buildCommand
         if wish.isFlexible == true { json["isFlexible"] = true }
         else if let hour = wish.hour { json["preferredTimeHour"] = hour; json["preferredTimeMinute"] = wish.minute ?? 0 }
         if let part = wish.dayPart { json["dayPart"] = part.rawValue }
@@ -307,7 +331,7 @@ enum RoutineSetup {
     }
 
     /// Evenly spread, on the days with the fewest entries.
-    static func suggestedDays(_ count: Int, modelContext: ModelContext, now: Date = Date()) -> [Int] {
+    static func suggestedDays(_ count: Int, modelContext: ModelContext, ignoring own: UUID? = nil, now: Date = Date()) -> [Int] {
         guard (1..<7).contains(count) else { return Array(1...7) }
         let cal = Calendar.current
         let until = now.addingTimeInterval(14 * 86_400)
@@ -316,7 +340,7 @@ enum RoutineSetup {
         where event.startTime > now && event.startTime < until && !event.isAnnual && !event.spansWholeDay {
             load[cal.component(.weekday, from: event.startTime), default: 0] += 1
         }
-        for routine in ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []) where routine.isActive && routine.frequency == .custom {
+        for routine in ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []) where routine.isActive && routine.frequency == .custom && routine.id != own {
             routine.weekdays.forEach { load[$0, default: 0] += 1 }
         }
         // Positions 0 = Monday … 6 = Sunday, the pattern shifted through the week.

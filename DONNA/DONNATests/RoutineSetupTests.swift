@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import UserNotifications
 @testable import DONNA
 
 /// Routines set up by talking, and the question about the time on the evening before.
@@ -145,16 +146,27 @@ final class RoutineSetupTests: XCTestCase {
 
     func testAskedInTheEveningAndAnswered() {
         let occ = flexible(1, part: .evening)
-        XCTAssertNil(FlexibleTime.openQuestion(modelContext: context, now: at(0, 12)))
-        XCTAssertEqual(FlexibleTime.openQuestion(modelContext: context, now: at(0, 19))?.id, occ.id)
-        let hint = FlexibleTime.hint(for: occ, modelContext: context, now: at(0, 19))!
-        XCTAssertTrue(hint.text.hasPrefix("Morgen ist „Gym“ dran"))
-        _ = handler.execute(.postAssistantMessage(content: hint.text, outputType: .proposal, isLocalOnly: true, actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions).json))
-        let at18 = hint.actions.first { $0.label == "Um 18:00" }!
-        _ = InteractionOrchestrator(modelContext: context, persistsCheckIn: false).perform(at18, on: all(ChatMessage.self)[0])
-        XCTAssertEqual(occ.scheduledDate, at(1, 18))
-        XCTAssertTrue(all(ChatMessage.self).contains { $0.content == "„Gym“ steht morgen um 18:00 Uhr." })
-        XCTAssertNil(FlexibleTime.openQuestion(modelContext: context, now: at(0, 19)))
+        XCTAssertNil(OpenQuestion.next(in: [occ], focus: nil, now: at(0, 12)), "not before the evening")
+        let evening = OpenQuestion.next(in: [occ], focus: nil, now: at(0, 19))
+        XCTAssertEqual(evening?.occurrence.id, occ.id)
+        XCTAssertEqual(evening?.kind, .time)
+        // A tapped notification asks at any hour, and the day itself asks from the morning on.
+        XCTAssertEqual(OpenQuestion.next(in: [occ], focus: occ.id, now: at(0, 12))?.kind, .time)
+        XCTAssertEqual(OpenQuestion.next(in: [occ], focus: nil, now: at(1, 8))?.kind, .time)
+        _ = handler.execute(.rescheduleOccurrence(id: occ.id, newDate: at(1, 18)))
+        XCTAssertNil(OpenQuestion.next(in: [occ], focus: occ.id, now: at(0, 19)))
+        XCTAssertEqual(OpenQuestion.next(in: [occ], focus: nil, now: at(1, 20))?.kind, .review)
+        _ = handler.execute(.completeOccurrence(id: occ.id))
+        XCTAssertNil(OpenQuestion.next(in: [occ], focus: occ.id, now: at(1, 20)))
+    }
+
+    func testTappedNotificationOpensItsQuestion() {
+        let occ = flexible(1)
+        NotificationActionHandler.handle(action: UNNotificationDefaultActionIdentifier, identifier: "flexask_\(occ.id.uuidString)", occurrence: occ.id, task: nil)
+        XCTAssertEqual(AppRouter.shared.tab, .routines)
+        XCTAssertEqual(AppRouter.shared.focusedOccurrence, occ.id)
+        AppRouter.shared.focusedOccurrence = nil
+        AppRouter.shared.tab = .donna
     }
 
     func testNotificationOnTheEveningBeforeWithTimes() {

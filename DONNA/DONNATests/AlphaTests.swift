@@ -234,12 +234,12 @@ final class AlphaTests: XCTestCase {
     // MARK: Own sports, best weekday, memory
 
     func testOwnSports() {
-        XCTAssertEqual(DayAdvisor.category(of: "Padel mit Tom"), .custom)
-        CustomSport.save([CustomSport(name: "Padel", load: .legs), CustomSport(name: "Yoga", load: .light)])
-        XCTAssertEqual(DayAdvisor.category(of: "Padel mit Tom"), .sport)
+        XCTAssertEqual(DayAdvisor.category(of: "Wakeboard mit Tom"), .custom)
+        CustomSport.save([CustomSport(name: "Wakeboard", load: .legs), CustomSport(name: "Yoga", load: .light)])
+        XCTAssertEqual(DayAdvisor.category(of: "Wakeboard mit Tom"), .sport)
         let noon = cal.date(from: DateComponents(year: 2027, month: 3, day: 10, hour: 9))!
         func add(_ title: String, _ offset: Double) { context.insert(CalendarEvent(title: title, startTime: noon.addingTimeInterval(offset * 3600), endTime: noon.addingTimeInterval((offset + 1) * 3600))) }
-        add("Padel", -15); add("Yoga", 3)
+        add("Wakeboard", -15); add("Yoga", 3)
         XCTAssertTrue(DayAdvisor.hints(modelContext: context, now: noon).isEmpty)
         add("Beintraining", 5)
         XCTAssertEqual(DayAdvisor.hints(modelContext: context, now: noon).map(\.kind), [.sport])
