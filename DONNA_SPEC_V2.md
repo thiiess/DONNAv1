@@ -659,6 +659,7 @@ Leitidee: DONNA belohnt Anfangen, Dranbleiben und Wiederkommen, nicht Perfektion
 - „Aufbauen" wie bisher. „Muss sein" (Vitamine, Zähne, Haustier): erledigt oder nicht, bis zu drei Erinnerungen, gleiche Uhrzeit in einer Mitteilung, verfällt am Tagesende. „Wenn fällig" (Pflanzen, Bettwäsche): bleibt offen, das nächste Mal zählt ab dem letzten Mal
 - Mehrere Uhrzeiten am selben Tag; die Art wird nach dem Namen vorgeschlagen, bei alten Routinen einmal gefragt
 - Licht: alles aus „Muss sein" zählt zusammen wie eine Routine, „Wenn fällig" gibt nur Sterne
+- Kalender: „Muss sein" und Aufgaben mit Uhrzeit stehen an ihrer Zeit. Überblick abends und morgens nennt Sport und Lernen wie Termine, „Muss sein" nur morgens, Pflege und Ernährung nie
 - Kein Ersatz für eine Medikamenten-App: keine Dosierungen, keine Hinweise zu vergessenen Einnahmen
 
 ### V2-S7 (DONNA-Tab Redesign)

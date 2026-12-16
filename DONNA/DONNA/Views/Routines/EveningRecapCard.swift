@@ -141,6 +141,7 @@ struct EveningRecapCard: View {
         let day = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events).sorted { $0.startTime < $1.startTime }
         let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
-        return NotificationPlanner.overview(of: day, label: "Morgen", events: events, tasks: tasks)
+        let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
+        return DayOverview.sentence(of: day, label: "Morgen", events: events, occurrences: occurrences, tasks: tasks)
     }
 }

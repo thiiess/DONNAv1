@@ -69,8 +69,29 @@ final class NotificationPlannerTests: XCTestCase {
         let items = plan(.init(morning: DateComponents(hour: 7, minute: 30), evening: DateComponents(hour: 20, minute: 30)))
         let morning = try XCTUnwrap(items.first { $0.date == date(0, 7, 30) })
         let evening = try XCTUnwrap(items.first { $0.date == date(0, 20, 30) })
-        XCTAssertTrue(morning.body.hasPrefix("Heute: 2 Termine, zuerst Zahnarzt um 09:00."), morning.body)
+        XCTAssertTrue(morning.body.hasPrefix("Heute: Zahnarzt um 09:00 und Kino um 20:00."), morning.body)
         XCTAssertTrue(evening.body.hasSuffix("Morgen: Seminar um 14:00."), evening.body)
+    }
+
+    /// Sport and learning like appointments, supplements only in the morning, care not at all.
+    func testOverviewNamesWhatTakesUpTheDay() throws {
+        func add(_ title: String, _ category: RoutineCategory, _ day: Int, _ hour: Int?, minutes: Int = 60, kind: RoutineKind = .build) {
+            let routine = Routine(title: title, frequency: .daily, preferredTimeOfDay: hour.map { date(0, $0) }, durationMinutes: minutes, category: category)
+            routine.kindRaw = kind.rawValue
+            context.insert(routine)
+            context.insert(RoutineOccurrence(routine: routine, scheduledDate: date(day, hour ?? 0)))
+        }
+        for day in 0...1 {
+            add("Lernen", .learning, day, 15); add("Sport", .sport, day, nil); add("Pflege", .skincare, day, 8); add("Frühstück", .nutrition, day, 8)
+            add("Supplements", .nutrition, day, 9, minutes: 5, kind: .must); add("Notizen", .custom, day, 12, minutes: 10)
+        }
+        let items = plan(.init(morning: DateComponents(hour: 7, minute: 30), evening: DateComponents(hour: 20, minute: 30)))
+        let morning = try XCTUnwrap(items.first { $0.date == date(0, 7, 30) }).body, evening = try XCTUnwrap(items.first { $0.date == date(0, 20, 30) }).body
+        XCTAssertTrue(morning.hasPrefix("Heute: Lernen um 15:00 und Sport ohne feste Uhrzeit. Dazu: Supplements um 09:00."), morning)
+        XCTAssertTrue(evening.hasSuffix("Morgen: Lernen um 15:00 und Sport ohne feste Uhrzeit."), evening)
+        let briefing = ProactiveMonitor().buildMorningBriefingText(modelContext: context, referenceDate: date(0, 7))
+        XCTAssertTrue(briefing.hasPrefix("Guten Morgen. Heute: Lernen um 15:00 und Sport ohne feste Uhrzeit. Dazu: Supplements um 09:00."), briefing)
+        XCTAssertFalse(briefing.contains("Pflege"), briefing)
     }
 
     func testWordingDoesNotRepeatWithinTheWeekAndIsStable() {

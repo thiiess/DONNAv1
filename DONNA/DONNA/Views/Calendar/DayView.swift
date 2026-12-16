@@ -24,6 +24,7 @@ struct DayView: View {
         let cal = Calendar.current
         let hours = timedEvents.map { cal.component(.hour, from: visibleTimes($0).start) }
             + timedOccurrences.map { cal.component(.hour, from: $0.scheduledDate) }
+            + checks.map { cal.component(.hour, from: $0.start) }
         return min(6, hours.min() ?? 6)
     }
     private let endHour = 23
@@ -69,8 +70,8 @@ struct DayView: View {
 
     /// Routines without a time of day are listed above the grid, not drawn at midnight.
     private var timedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { $0.kind == .build && NotificationPlanner.hasTime($0) } }
-    private var untimedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { $0.kind == .due || !NotificationPlanner.hasTime($0) } }
-    /// A minute each: one line per time above the grid instead of slivers in it.
+    private var untimedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { $0.isOverdue || !NotificationPlanner.hasTime($0) } }
+    /// What falls on the same time is one line.
     private var mustGroups: [[RoutineOccurrence]] {
         Dictionary(grouping: dayOccurrences.filter { $0.kind == .must && NotificationPlanner.hasTime($0) }, by: \.scheduledDate)
             .sorted { $0.key < $1.key }.map { $0.value.sorted { $0.title < $1.title } }
@@ -82,9 +83,42 @@ struct DayView: View {
             .sorted { ($0.dueDate ?? date, $0.title) < ($1.dueDate ?? date, $1.title) }
     }
 
+    /// A point in time rather than a stretch: tablets at nine, a task due at six. Drawn in the
+    /// grid at that time as one line to tick off.
+    private struct Check: Identifiable {
+        let id: UUID
+        let start: Date
+        let title: String
+        let isDone: Bool
+        let toggle: () -> Void
+        let open: () -> Void
+    }
+    private static let checkHeight: CGFloat = 30
+
+    private var checks: [Check] {
+        let must = mustGroups.compactMap { group -> Check? in
+            guard let first = group.first else { return nil }
+            let done = group.allSatisfy { $0.status == .completed }
+            return Check(id: first.id, start: first.scheduledDate, title: group.map(\.title).joined(separator: ", "), isDone: done, toggle: {
+                if done { group.forEach { run(.reopenOccurrence(id: $0.id)) } }
+                else { run(.completeOccurrences(ids: group.filter { $0.status != .completed }.map(\.id))) }
+            }, open: { selectedOccurrence = group.first { $0.status == .scheduled } ?? first })
+        }
+        let due = dayOccurrences.filter { $0.kind == .due && !$0.isOverdue && NotificationPlanner.hasTime($0) }.map { occ in
+            Check(id: occ.id, start: occ.scheduledDate, title: occ.title, isDone: occ.status == .completed,
+                  toggle: { run(occ.status == .completed ? .reopenOccurrence(id: occ.id) : .completeOccurrence(id: occ.id)) }, open: { selectedOccurrence = occ })
+        }
+        let tasks = dueTasks.filter(\.dueTimeIncluded).compactMap { task in
+            task.dueDate.map { Check(id: task.id, start: $0, title: task.title, isDone: task.status == .completed,
+                                     toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) }, open: { selectedTask = task }) }
+        }
+        return must + due + tasks
+    }
+
     private enum TimelineID: Hashable {
         case event(UUID)
         case occurrence(UUID)
+        case check(UUID)
     }
 
     /// Side-by-side lanes for everything drawn on the grid, events and routines together.
@@ -99,6 +133,9 @@ struct DayView: View {
                 end: $0.scheduledDate.addingTimeInterval(TimeInterval(occurrenceMinutes($0) * 60))
             )
         }
+        items += checks.map {
+            DayTimelineLayout.Input(id: TimelineID.check($0.id), start: $0.start, end: $0.start.addingTimeInterval(TimeInterval(Self.checkHeight / hourHeight * 3600)))
+        }
         return DayTimelineLayout.slots(for: items, minimumDuration: TimeInterval(24 / hourHeight * 3600))
     }
 
@@ -108,13 +145,13 @@ struct DayView: View {
     private var focusHour: Int {
         let cal = Calendar.current
         if cal.isDateInToday(date) { return max(startHour, cal.component(.hour, from: .now) - 1) }
-        let first = (timedEvents.map { visibleTimes($0).start } + timedOccurrences.map(\.scheduledDate)).min()
+        let first = (timedEvents.map { visibleTimes($0).start } + timedOccurrences.map(\.scheduledDate) + checks.map(\.start)).min()
         return max(startHour, (first.map { cal.component(.hour, from: $0) } ?? 8) - 1)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !allDayEvents.isEmpty || !untimedOccurrences.isEmpty || !mustGroups.isEmpty || !dueTasks.isEmpty {
+            if !allDayEvents.isEmpty || !untimedOccurrences.isEmpty || dueTasks.contains(where: { !$0.dueTimeIncluded }) {
                 allDayBanner
             }
             ScrollViewReader { proxy in
@@ -130,6 +167,7 @@ struct DayView: View {
                             ZStack(alignment: .topLeading) {
                                 eventOverlays(width: geo.size.width, slots: currentSlots)
                                 occurrenceOverlays(width: geo.size.width, slots: currentSlots)
+                                checkOverlays(width: geo.size.width, slots: currentSlots)
                                 learnOverlays(width: geo.size.width, slots: currentSlots)
                                 nowLine
                             }
@@ -251,17 +289,10 @@ struct DayView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { selectedEvent = event }
                 }
-                ForEach(dueTasks) { task in
-                    settledRow(task.title, time: task.dueTimeIncluded ? task.dueDate : nil, isDone: task.status == .completed,
+                ForEach(dueTasks.filter { !$0.dueTimeIncluded }) { task in
+                    settledRow(task.title, isDone: task.status == .completed,
                                toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) },
                                open: { selectedTask = task })
-                }
-                ForEach(mustGroups, id: \.first?.id) { group in
-                    let done = group.allSatisfy { $0.status == .completed }
-                    settledRow(group.map(\.title).joined(separator: ", "), time: group.first?.scheduledDate, isDone: done, toggle: {
-                        if done, group.count == 1 { run(.reopenOccurrence(id: group[0].id)) }
-                        else if !done { run(.completeOccurrences(ids: group.filter { $0.status != .completed }.map(\.id))) }
-                    }, open: { selectedOccurrence = group.first { $0.status == .scheduled } ?? group.first })
                 }
                 ForEach(untimedOccurrences) { occ in
                     settledRow(occ.title, isDone: occ.status == .completed,
@@ -406,6 +437,18 @@ struct DayView: View {
                 .offset(x: lane.x, y: yOff)
                 .onTapGesture { selectedOccurrence = occ }
                 .animation(DS.animation, value: occ.status)
+        }
+    }
+
+    @ViewBuilder
+    private func checkOverlays(width: CGFloat, slots: [TimelineID: DayTimelineLayout.Slot]) -> some View {
+        ForEach(checks) { check in
+            let slot = slots[.check(check.id)], lane = laneFrame(slot, width: width)
+            // Beside something else the name needs the room; the place says the time.
+            settledRow(check.title, time: (slot?.columnCount ?? 1) > 1 ? nil : check.start, isDone: check.isDone, toggle: check.toggle, open: check.open)
+                .frame(width: lane.width, height: Self.checkHeight)
+                .clipShape(RoundedRectangle(cornerRadius: DS.Radius.chip))
+                .offset(x: lane.x, y: yOffset(for: check.start))
         }
     }
 

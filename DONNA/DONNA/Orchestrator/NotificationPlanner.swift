@@ -116,8 +116,8 @@ enum NotificationPlanner {
         let events = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? []
         // The overview names what is in the other calendars; reminders for it come from there.
         let allEvents = (events + ExternalCalendars.shared.events).sorted { $0.startTime < $1.startTime }
-        let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
-            .filter { $0.status == .scheduled && $0.routine?.isActive == true && hasTime($0) }
+        let allOccurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
+        let occurrences = allOccurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true && hasTime($0) }
 
         var reminders: [PlannedNotification] = []
 
@@ -165,14 +165,15 @@ enum NotificationPlanner {
             }
             if let time = settings.morning, let fire = at(notBeforeWaking(time, window: sleep), on: day) {
                 daily.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
-                                   body: overview(of: day, label: "Heute", events: allEvents, tasks: tasks)
+                                   body: ([DayOverview.sentence(of: day, label: "Heute", events: allEvents, occurrences: allOccurrences, tasks: tasks),
+                                           DayOverview.must(of: day, occurrences: allOccurrences)].compactMap { $0 }.joined(separator: " "))
                                        + " " + pick(morningLines, day: day)))
             }
             if let time = settings.evening, let fire = at(time, on: day),
                let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
                 daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Dein Abend",
                                    body: (recap(of: day, modelContext: modelContext) ?? pick(eveningLines, day: day)) + " "
-                                       + overview(of: tomorrow, label: "Morgen", events: allEvents, tasks: tasks)))
+                                       + DayOverview.sentence(of: tomorrow, label: "Morgen", events: allEvents, occurrences: allOccurrences, tasks: tasks)))
             }
         }
 
@@ -286,28 +287,6 @@ enum NotificationPlanner {
         guard done > 0 else { return open > 0 ? "Magst du kurz auf deine Routinen schauen?" : nil }
         let stars = done == 1 ? "Ein Stern für heute." : "\(done) Sterne für heute."
         return stars + (open == 0 ? "" : open == 1 ? " Eine Routine ist noch offen." : " \(open) Routinen sind noch offen.")
-    }
-
-    static func overview(of day: Date, label: String, events: [CalendarEvent], tasks: [DONNATask]) -> String {
-        let cal = Calendar.current
-        let today = events.filter { $0.occurs(on: day) }
-        let timed = today.filter { !$0.isAnnual && !$0.spansWholeDay }
-        let dueCount = tasks.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } ?? false }.count
-
-        var text: String
-        if let first = timed.first {
-            text = timed.count == 1
-                ? "\(label): \(first.title) um \(clock(first.startTime))."
-                : "\(label): \(timed.count) Termine, zuerst \(first.title) um \(clock(first.startTime))."
-        } else if let allDay = today.first {
-            text = "\(label): \(allDay.title)."
-        } else {
-            text = "\(label) stehen keine Termine an."
-        }
-        if dueCount > 0 {
-            text += dueCount == 1 ? " Eine Aufgabe ist fällig." : " \(dueCount) Aufgaben sind fällig."
-        }
-        return text
     }
 
     // MARK: Wording (V2-S11 tone: no praise, no pressure, no exclamation marks)

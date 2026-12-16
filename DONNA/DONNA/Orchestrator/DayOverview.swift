@@ -1,0 +1,49 @@
+import Foundation
+
+/// The day in one sentence, for the evening, the morning and „Was steht heute an?".
+/// One rule instead of a setting: what takes up part of the day is named like an appointment
+/// (sport, learning, own routines from half an hour on). What has to be taken is only named in
+/// the morning. Care, food and sleep run along without a word.
+@MainActor
+enum DayOverview {
+    static func isListed(_ occ: RoutineOccurrence) -> Bool {
+        guard let routine = occ.routine, routine.isActive, occ.status == .scheduled, occ.kind == .build else { return false }
+        switch routine.category {
+        case .sport, .learning: return true
+        case .custom: return occ.minutes >= 30
+        case .skincare, .nutrition, .sleep: return false
+        }
+    }
+
+    static func sentence(of day: Date, label: String, events: [CalendarEvent], occurrences: [RoutineOccurrence], tasks: [DONNATask]) -> String {
+        let cal = Calendar.current
+        let today = events.filter { $0.occurs(on: day) }
+        let routines = occurrences.filter { isListed($0) && cal.isDate($0.scheduledDate, inSameDayAs: day) }
+        let timed = today.filter { !$0.isAnnual && !$0.spansWholeDay }.map { (start: $0.startTime, title: $0.title) }
+            + routines.filter(NotificationPlanner.hasTime).map { (start: $0.scheduledDate, title: $0.title) }
+        let entries = timed.sorted { ($0.start, $0.title) < ($1.start, $1.title) }.map { "\($0.title) um \(DayPlan.clock($0.start))" }
+            + routines.filter { !NotificationPlanner.hasTime($0) }.map { "\($0.title) ohne feste Uhrzeit" }
+            + today.filter { $0.isAnnual || $0.spansWholeDay }.map { "\($0.title) (ganztägig)" }
+
+        var text = switch entries.count {
+        case 0: "\(label) steht nichts Festes an."
+        case 1...3: "\(label): \(list(entries))."
+        default: "\(label): \(entries.count) Einträge, zuerst \(entries[0])."
+        }
+        let due = tasks.filter { $0.status == .open && $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } == true }.count
+        if due > 0 { text += due == 1 ? " Eine Aufgabe ist fällig." : " \(due) Aufgaben sind fällig." }
+        return text
+    }
+
+    /// „Dazu: Supplements um 09:00." nil if there is nothing open.
+    static func must(of day: Date, occurrences: [RoutineOccurrence]) -> String? {
+        let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true && $0.kind == .must && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
+        guard !open.isEmpty else { return nil }
+        let times = Dictionary(grouping: open, by: \.scheduledDate).sorted { $0.key < $1.key }.map { date, items in
+            list(items.map(\.title).sorted()) + (NotificationPlanner.hasTime(items[0]) ? " um \(DayPlan.clock(date))" : "")
+        }
+        return "Dazu: \(times.joined(separator: ", "))."
+    }
+
+    private static func list(_ items: [String]) -> String { items.formatted(.list(type: .and).locale(Locale(identifier: "de_DE"))) }
+}

@@ -398,8 +398,8 @@ final class ProactiveMonitor {
             .filter { $0.occurs(on: referenceDate) }
             .sorted { $0.startTime < $1.startTime }
 
-        let openRoutines = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
-            .filter { cal.isDate($0.scheduledDate, inSameDayAs: referenceDate) && $0.status == .scheduled }
+        let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
+        let openRoutines = occurrences.filter { cal.isDate($0.scheduledDate, inSameDayAs: referenceDate) && DayOverview.isListed($0) }
 
         let dueTasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
             .filter { $0.status == .open }
@@ -422,37 +422,9 @@ final class ProactiveMonitor {
 
         var parts: [String] = ["Guten Morgen."]
 
-        // Termine
-        if events.isEmpty {
-            parts.append("Heute stehen keine Termine an.")
-        } else {
-            let first = events[0]
-            let descriptor = first.isAnnual || first.spansWholeDay
-                ? "\(first.title) (ganztägig)"
-                : "\(first.title) um \(Self.briefingTimeFormatter.string(from: first.startTime)) Uhr"
-            if events.count == 1 {
-                parts.append("Heute: ein Termin – \(descriptor).")
-            } else {
-                parts.append("Heute: \(events.count) Termine, zuerst \(descriptor).")
-            }
-        }
-
-        // Offene Routinen
-        if !openRoutines.isEmpty {
-            let titles = openRoutines.map(\.title)
-            if titles.isEmpty {
-                parts.append("\(openRoutines.count) Routinen sind noch offen.")
-            } else {
-                parts.append("Offene Routinen: \(titles.joined(separator: ", ")).")
-            }
-        }
-
-        // Fällige Aufgaben
-        if !dueTasks.isEmpty {
-            parts.append(dueTasks.count == 1
-                ? "Eine Aufgabe ist heute fällig."
-                : "\(dueTasks.count) Aufgaben sind heute fällig.")
-        }
+        // Termine, Sport und Lernen, fällige Aufgaben; danach, was sein muss
+        parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: dueTasks))
+        if let must = DayOverview.must(of: referenceDate, occurrences: occurrences) { parts.append(must) }
 
         // Geplantes Schlaffenster (nie „gemessen" — DONNA misst keinen Schlaf bis V2-S10)
         if let window = todaysWindow {

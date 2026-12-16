@@ -49,7 +49,7 @@ enum OverviewAnswers {
             .sorted { $0.startTime < $1.startTime }
             .filter { event in (0..<7).contains { cal.date(byAdding: .day, value: $0, to: start).map { event.occurs(on: $0) } ?? false } }
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
-            .filter { $0.routine != nil && $0.status == .scheduled && $0.scheduledDate >= now && $0.scheduledDate < end }
+            .filter { DayOverview.isListed($0) && $0.scheduledDate >= now && $0.scheduledDate < end }
         let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
             .filter { task in
                 guard task.status == .open, let due = task.dueDate else { return false }
