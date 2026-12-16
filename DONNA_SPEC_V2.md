@@ -582,13 +582,28 @@ Bevor ein neues Feature in eine Spec aufgenommen wird, muss es diese Fragen best
 - [ ] In keiner Spec: Datensicherung/Export (ohne CloudKit nur lokal), Verhalten ohne Gemini-Schlüssel/offline, Barrierefreiheit (VoiceOver, Dynamic Type)
 
 ### Design-Feedback Thies 25.11. — Auftrag für die nächste Session
-- [ ] **Farbschema nicht konsequent:** Teile der App folgen dem Thema nicht. Auf dem iPhone weiße Ränder links/rechts im Routinen-Tab (Hintergrund nicht randlos), Navigationstitel kaum lesbar. Ursache vermutlich: Asset-Farben (`TextPrimary` usw.) und System-Komponenten (List, NavigationBar, TabBar) nicht an `DONNATheme` gebunden → einmal systematisch alle Flächen durchgehen, iPhone zuerst
-- [ ] **Leerzustand im Kalender raus:** „Kein Termin heute. Schreib mir, was du planst." gehört nicht groß in den Kalender — ein leerer Kalender ist einfach leer. Leerzustände nur dort, wo sie wirklich helfen
-- [ ] **Tab-Struktur neu denken:** DONNA ist das Verbindungsstück, nicht ein Tab unter vielen.
+- [x] **Farbschema nicht konsequent:** Teile der App folgen dem Thema nicht. Auf dem iPhone weiße Ränder links/rechts im Routinen-Tab (Hintergrund nicht randlos), Navigationstitel kaum lesbar. Ursache vermutlich: Asset-Farben (`TextPrimary` usw.) und System-Komponenten (List, NavigationBar, TabBar) nicht an `DONNATheme` gebunden → einmal systematisch alle Flächen durchgehen, iPhone zuerst
+- [x] **Leerzustand im Kalender raus:** „Kein Termin heute. Schreib mir, was du planst." gehört nicht groß in den Kalender — ein leerer Kalender ist einfach leer. Leerzustände nur dort, wo sie wirklich helfen
+- [x] **Tab-Struktur neu denken:** DONNA ist das Verbindungsstück, nicht ein Tab unter vielen.
   - Vorschlag: Kalender · Aufgaben · **DONNA (Mitte, hervorgehoben)** · Routinen · Mehr
   - DONNA zusätzlich **kontextbezogen** aufrufbar: in Termin-, Aufgaben- und Routinen-Details ein „DONNA fragen"-Einstieg, der den Chat mit genau diesem Objekt als Kontext öffnet (z. B. „verschieb das auf morgen")
   - Mac-Seitenleiste analog: DONNA oben/prominent, nicht zwischen den Listen
-- [ ] Zuerst im iPhone-Simulator prüfen (Simulator läuft inzwischen), dann Mac
+- [x] Zuerst im iPhone-Simulator prüfen (Simulator läuft inzwischen), dann Mac
+
+### Abgleich Spec und Bloom-Konzept gegen den Code (16.12.2026)
+Offen und ohne bezahlten Account machbar:
+- [ ] V1 §12: „lieber 30 Minuten später" als Antwort auf einen offenen Vorschlag (bisher nur „Ändern" auf der Karte)
+- [ ] V2-S3: zeitgebundene Kontexte („Prüfung am 15. Mai" → vorher daran denken, mehr Lernzeit vorschlagen); am Erholungstag je Routine „verschieben oder streichen" fragen (bisher entfallen sie)
+- [ ] V2-S5: wiederholte Lernzeiten → Lernblock-Routine vorschlagen; eigene Sportarten und Intensitäten; Energieprofil auch nach Wochentag
+- [ ] V2-S6b: Frage nach den Kalendern im Onboarding; Hinweis auf Überschneidung schon auf der Vorschlagskarte statt erst nach dem Bestätigen
+- [ ] V2-S7: Vorschlag erst nach 3 Sekunden Ruhe, Karten-Animationen
+- [ ] V2-S8: Intent-Konfidenz
+- [ ] V2-S9: Widget mit nächstem Termin und Tagesübersicht (gebaut ist nur der Himmel), Live Activities
+- [ ] Bloom B1: Großprompt in kleine Aufgaben zerlegen, Testsammlung auf 20–30 Sätze (bisher 13)
+- [ ] Bloom B2: Ton-Prüfung läuft nur auf dem Mac (iPhone 15 hat kein Apple-Modell)
+- [ ] Bloom B5: Zusammenfassung nach jedem Gespräch (bisher nur aus dem Wochen-Check-in)
+- [ ] Bloom B6: Mitteilungstexte sind wechselnde Vorlagen mit echten Fakten, nicht frei formuliert
+- [ ] V2-S13: Release. Dazu echtes iPhone, Mikrofon, Kalenderfreigabe, Siri, VoiceOver, große Schrift
 
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
