@@ -66,6 +66,16 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Fremde Kalender: warnen statt blockieren, nichts wird gespeichert, Titel bleiben lokal, gleiche IDs nach jedem Einlesen
 - Nachricht bearbeiten / neu antworten nur beim letzten unbestätigten Wortwechsel, wartende Aufgaben eine Ebene tief, Nachtfarben, Siri-Antworten, Gemini-Tageslimit
 
+## `AlphaTests.swift`, `HintFlowTests.swift` (16.12.2026)
+- Vorschläge schriftlich beantworten (später, länger, ja, nein, etwas anderes), über Mitternacht, Überschneidung auf der Karte mit freier Zeit
+- Lernzeit vor Prüfungen, Erholungstag auf morgen, Lerngewohnheit, eigene Sportarten, bester Wochentag, „Merk dir, dass …"
+- Widget-Daten, Countdown-Auswahl, Briefing nicht vor dem Aufwachen
+- Jeder Hinweisknopf vom Erkennen bis zur Ausführung; `TEST_RUNNER_DONNA_STORE=/kopie.store` öffnet die Kopie einer echten Datenbank
+
+Gemini am 16.12.2026 mit dem kleineren Modell: 22 von 22 beantworteten Sätzen richtig, zwei Mal 503.
+
+Große Schrift: `xcrun simctl ui <gerät> content_size accessibility-large`.
+
 Nur von Hand prüfbar: Mikrofon und Kalenderfreigabe (Systemfrage), Siri-Sätze, Haptik.
 
 ## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)

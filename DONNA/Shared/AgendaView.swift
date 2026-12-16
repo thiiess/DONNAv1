@@ -59,7 +59,8 @@ struct AgendaView: View {
     private func rows(_ today: [DayPlan.Item]) -> some View {
         let room = size == .medium ? 4 : 10
         let untimed = plan.untimed(on: date)
-        let all = untimed + today
+        // With little room, what has a time comes first.
+        let all = untimed.count + today.count > room ? today + untimed : untimed + today
         if all.isEmpty {
             Text("Heute steht nichts mehr an.").font(.subheadline).foregroundStyle(primary)
         }

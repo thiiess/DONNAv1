@@ -62,7 +62,6 @@ User input → InteractionOrchestrator → CommandHandler → SwiftData models
 
 ### ⚠️ Known remaining issues
 - **No sync** between Mac and iPhone (needs the paid developer account). Export/import in the settings is the manual way.
-- **Proposal edit by voice** ("lieber 30 Minuten später" as a chat reply) is not supported — the card's „Ändern" editor covers the manual case.
 
 ---
 
@@ -76,7 +75,7 @@ Source of truth for open bugs: `DONNA_SPEC_V2.md` → „Bekannter Stand". Short
 - **V2-S6**: ✅ conflict detection, overlap lanes, recurring events (weekly/biweekly), Someday stack, preparation time (`prepTimeMinutes`). Task dependencies open
 - **V2-S7**: ✅ themes + own visual identity, inviting empty states, night note. Micro-interactions open
 - **V2-S12 CloudKit**: not started (needs the paid account)
-- **16.12.2026**: the open points above that need no paid account are done: edit/regenerate/dictation (S4), focus time and sport/learning rules (S5), other calendars read-only (S6b), task dependencies and yearly visits (S6), night colours and haptics (S7), rejection tracking, full evenings and tone by time of day (S8), Siri shortcuts (S9). Left: Live Activities, time-bound contexts, intent confidence, Apple Health (S10), CloudKit (S12).
+- **16.12.2026**: the open points above that need no paid account are done: edit/regenerate/dictation (S4), focus time and sport/learning rules (S5), other calendars read-only (S6b), task dependencies and yearly visits (S6), night colours and haptics (S7), rejection tracking, full evenings and tone by time of day (S8), Siri shortcuts (S9). Later that night also: written answers to proposals, looking ahead to exams, day widget, Live Activities, uncertain readings. Left: Apple Health (S10) and CloudKit (S12).
 
 ---
 
@@ -133,6 +132,16 @@ Check every file you touch — missing guards cause build failures on macOS.
 - `repeatEvent` turns a single event into a series; its undo restores the original first, then deletes the rest.
 - A proposal without data is asked for once more in `InternalAssistantClient.send`, then turned into a question. Never show a card that cannot be confirmed.
 
+### Answering a proposal in writing
+- While a proposal is open, every message goes to `answerProposal`, never to the normal chat. `ProposalTalk` reads it by rules; unknown capitalised words mean „something else" and must not move the open proposal. The result only changes the card, „ja" confirms.
+- Overlaps are named on the card (`proposalWarning`) with the next free time, so `confirm()` does not ask about them again. Messages about existing entries (JSON with an `…ID`) are `isLocalOnly`.
+- Gemini's `unsure` flag turns the card text into a question.
+
+### Looking ahead and remembering
+- `Preparation`: free learning slots before an exam (`createEvents`, undone together), a task before other occasions, a routine from repeated learning, „auf morgen legen" after a recovery day. Titles are matched by word endings so „Klausurvorbereitung" is not an exam.
+- `MemoryNote.fact`: only on an explicit „Merk dir, dass …". No automatic summaries of conversations: that would need a Gemini request each time and the user's yes. Decided 16.12.2026.
+- Notification texts stay hand-written and rotating: the on-device model repeated itself, and Gemini would see titles and use up the 20 daily requests. For the same reason the big chat prompt is not split into several calls.
+
 ### DONNA's own hints
 - `Hint` = key, kind, text, buttons (`HintAction`, stored as `ChatMessage.actionsJSON`). Only `ProactiveMonitor.post(_:)` creates them: one per run, none while another waits, each key once a week, always `isLocalOnly`. The button label must say exactly what happens, because tapping it is the consent.
 - `DayAdvisor` turns `ScienceEngine` rules into hints. Judge the plan, never what was not done. Sleep is only ever „eingetragen", DONNA does not measure it.
@@ -150,6 +159,9 @@ Check every file you touch — missing guards cause build failures on macOS.
 ### Sky widget (B3)
 - Target `DONNAWidget` (iOS + macOS). Code for both targets lives in `Shared/`; the widget never opens the database, it reads `sky.json` from the app group, written by `WidgetBridge`.
 - The file holds completion times and theme colours only — never titles, the widget can sit on the lock screen.
+- `DayPlan` / `day.json` is the second file: it does hold titles, for the „Was ansteht" widget and the countdown. Titles are `privacySensitive()`.
+- `LiveActivities.sync` (iOS) schedules the countdown for the next two events with the iOS 26 start date; a finished one is removed the next time DONNA runs. See it in the simulator with `-donna_live YES` and `simctl io … screenshot --mask=black`.
+- Widgets open `donna://<tab>`.
 - Rule of the picture: nothing done is ever taken away (distant stars only grow), missed routines are not drawn, no numbers.
 - App group IDs differ: Mac `TP4RP5VG9T.com.thieskleber.donna` (no profile needed), iOS `group.com.thieskleber.donna` (must be provisioned). Four entitlements files plus `SkySnapshot.appGroup` must stay in sync.
 - macOS protects the group container: Terminal gets „Operation not permitted". Check the DEBUG line `WidgetBridge: stored …` instead.

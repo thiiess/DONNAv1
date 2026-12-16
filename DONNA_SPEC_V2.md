@@ -559,7 +559,6 @@ Bevor ein neues Feature in eine Spec aufgenommen wird, muss es diese Fragen best
 - [x] 16.12.2026: V2-S5/S8 Regeln zu Erholung, Schlafzeit, Lernpausen, vollen Tagen und Abenden wirklich angeschlossen, Ablehnungen werden gezählt, produktive Zeit aus erledigten Aufgaben
 - [x] 16.12.2026: V2-S6 Aufgaben warten auf andere Aufgaben, Erinnerung an jährliche Termine nach elf Monaten; V2-S6b andere Kalender nur lesend
 - [x] 16.12.2026: V2-S7 ruhigere Farben ab 22 Uhr, Haptik beim Abhaken; V2-S8 kürzere Antworten am Abend; V2-S9 Siri-Kurzbefehle
-- [ ] Offen ohne bezahlten Account: Live Activities (V2-S9), zeitgebundene Kontexte („Prüfung am 15. Mai“, V2-S3), Intent-Konfidenz (V2-S8)
 - [ ] Offen, vermutlich erst mit bezahltem Account: CloudKit (V2-S12), Apple Health (V2-S10)
 - [x] V2-S3 Kontext-Gedächtnis: unbeantwortete Rückfrage wird nach 24 h einmal nachgefragt, danach nie wieder (noch nicht live getestet — braucht eine 24 h alte Frage)
 - [x] V2-S6 Vorbereitungszeit: per Chat („mit 30 Minuten Vorbereitung", bei Prüfung/Vorstellungsgespräch/Präsentation schlägt DONNA 30 Min von selbst vor), in beiden Termin-Sheets und im „Ändern"-Editor; gestrichelter Block im Tageskalender
@@ -591,19 +590,23 @@ Bevor ein neues Feature in eine Spec aufgenommen wird, muss es diese Fragen best
 - [x] Zuerst im iPhone-Simulator prüfen (Simulator läuft inzwischen), dann Mac
 
 ### Abgleich Spec und Bloom-Konzept gegen den Code (16.12.2026)
-Offen und ohne bezahlten Account machbar:
-- [ ] V1 §12: „lieber 30 Minuten später" als Antwort auf einen offenen Vorschlag (bisher nur „Ändern" auf der Karte)
-- [ ] V2-S3: zeitgebundene Kontexte („Prüfung am 15. Mai" → vorher daran denken, mehr Lernzeit vorschlagen); am Erholungstag je Routine „verschieben oder streichen" fragen (bisher entfallen sie)
-- [ ] V2-S5: wiederholte Lernzeiten → Lernblock-Routine vorschlagen; eigene Sportarten und Intensitäten; Energieprofil auch nach Wochentag
-- [ ] V2-S6b: Frage nach den Kalendern im Onboarding; Hinweis auf Überschneidung schon auf der Vorschlagskarte statt erst nach dem Bestätigen
-- [ ] V2-S7: Vorschlag erst nach 3 Sekunden Ruhe, Karten-Animationen
-- [ ] V2-S8: Intent-Konfidenz
-- [ ] V2-S9: Widget mit nächstem Termin und Tagesübersicht (gebaut ist nur der Himmel), Live Activities
-- [ ] Bloom B1: Großprompt in kleine Aufgaben zerlegen, Testsammlung auf 20–30 Sätze (bisher 13)
-- [ ] Bloom B2: Ton-Prüfung läuft nur auf dem Mac (iPhone 15 hat kein Apple-Modell)
-- [ ] Bloom B5: Zusammenfassung nach jedem Gespräch (bisher nur aus dem Wochen-Check-in)
-- [ ] Bloom B6: Mitteilungstexte sind wechselnde Vorlagen mit echten Fakten, nicht frei formuliert
-- [ ] V2-S13: Release. Dazu echtes iPhone, Mikrofon, Kalenderfreigabe, Siri, VoiceOver, große Schrift
+Umgesetzt am 16.12.2026:
+- [x] V1 §12: „lieber 30 Minuten später", „eine Stunde länger", „ja", „nein" als Antwort auf einen offenen Vorschlag
+- [x] V2-S3: Lernzeit vor Prüfungen, Aufgabe vor Vorstellungsgespräch und Präsentation; Erholungstag bietet morgen an
+- [x] V2-S5: wiederholte Lernzeiten → Routine; eigene Sportarten; bester Wochentag
+- [x] V2-S6b: Kalenderfrage im Onboarding; Überschneidung auf der Vorschlagskarte mit freier Zeit
+- [x] V2-S7: Hinweise erst nach einem ruhigen Moment, Karten-Animationen
+- [x] V2-S8: unsichere Deutungen werden als Frage gestellt (statt Zahlenwert: Modelle schätzen Prozentwerte schlecht)
+- [x] V2-S9: Widget „Was ansteht", Countdown auf Sperrbildschirm und Dynamic Island
+- [x] V2-S10 ohne Health: Briefing nie vor der Aufwachzeit
+- [x] Bloom B1: Testsammlung mit 24 Sätzen. B2: deutliche Vorwürfe werden auch auf dem iPhone erkannt. B5: „Merk dir, dass …"
+
+Bewusst nicht gebaut:
+- Bloom B1 Zerlegung des Prompts in mehrere Aufrufe, B5 automatische Gesprächs-Zusammenfassungen, B6 frei formulierte Mitteilungen: Gemini erlaubt gratis nur etwa 20 Anfragen am Tag, und bei B5/B6 müssten Titel an Gemini gehen. Das Modell auf dem Gerät wurde für B6 getestet und wiederholte sich.
+
+Offen:
+- [ ] V2-S10 Apple Health und Fokus-Modi, V2-S12 CloudKit (bezahlter Account)
+- [ ] V2-S13: Alpha auf echten Geräten. Dazu Mikrofon, Kalenderfreigabe, Siri, VoiceOver, Haptik, Widgets
 
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal

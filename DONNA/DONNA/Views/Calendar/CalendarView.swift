@@ -118,6 +118,7 @@ struct CalendarView: View {
 
             Spacer()
 
+            Group {
             switch calendarMode {
             case .day:
                 VStack(spacing: 3) {
@@ -139,6 +140,8 @@ struct CalendarView: View {
                     .font(DS.Typography.subheading)
                     .foregroundStyle(DS.Colors.textPrimary)
             }
+            }
+            .multilineTextAlignment(.center)
 
             Spacer()
 

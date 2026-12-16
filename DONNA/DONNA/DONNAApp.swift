@@ -92,8 +92,12 @@ struct DONNAApp: App {
                     #endif
                     guard !TestEnvironment.isRunningTests else { return }
                     deleteTestMessagesOnce()
-                    NotificationScheduler.shared.requestPermissionIfNeeded()
+                    // Not on top of the first questions.
+                    if onboardingCompleted { NotificationScheduler.shared.requestPermissionIfNeeded() }
                     runProactiveMonitor()
+                }
+                .onChange(of: onboardingCompleted) { _, done in
+                    if done, !TestEnvironment.isIsolated { NotificationScheduler.shared.requestPermissionIfNeeded() }
                 }
                 // The app stays in memory for days: without this, briefing, routines and
                 // reminders would only be brought up to date after a restart.

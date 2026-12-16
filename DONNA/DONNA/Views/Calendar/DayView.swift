@@ -202,6 +202,8 @@ struct DayView: View {
             Text("ganzt.")
                 .font(.caption2)
                 .foregroundStyle(DS.Colors.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .frame(width: timeLabelWidth, alignment: .trailing)
                 .padding(.trailing, 6)
                 .padding(.top, 5)
@@ -267,6 +269,9 @@ struct DayView: View {
                 Text(String(format: "%02d:00", hour))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(DS.Colors.textTertiary)
+                    // The column is narrow: with large system text it would wrap.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .padding(.top, 2)
                     // Padding inside the fixed height: outside it added 2 pt per hour and
                     // pushed the labels away from the grid (half an hour by the evening).

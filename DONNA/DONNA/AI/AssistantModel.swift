@@ -82,14 +82,14 @@ struct GeminiModel: AssistantModel {
     }
 
     /// On overload (429/5xx) or a network error such as a timeout it moves on to the next
-    /// model, and tries the last one again after a pause: Google's 503 spikes usually last
+    /// model, and tries the last one twice more after a pause (2 s, 5 s): Google's 503 spikes usually last
     /// seconds and can hit both models. Other errors are thrown at once, and a cancelled
     /// request is never retried.
     private func performWithFallback(bodyData: Data, apiKey: String) async throws -> Data {
         var lastError: Error = AssistantError.invalidURL
         let available = models.filter { !GeminiQuota.isUsedUp($0) }
         let candidates = available.isEmpty ? models.suffix(1) : available[...]
-        let attempts = Array(candidates + candidates.suffix(1))
+        let attempts = Array(candidates + candidates.suffix(1) + candidates.suffix(1))
         for (index, model) in attempts.enumerated() {
             do {
                 return try await Self.perform(model: model, bodyData: bodyData, apiKey: apiKey, timeout: index == 0 ? 15 : 20)
@@ -100,7 +100,7 @@ struct GeminiModel: AssistantModel {
                 #if DEBUG
                 print("[DEBUG] GeminiModel: \(model) failed (\(error)), trying \(attempts[index + 1])")
                 #endif
-                if attempts[index + 1] == model { try await Swift.Task.sleep(for: .seconds(2)) }
+                if attempts[index + 1] == model { try await Swift.Task.sleep(for: .seconds(index == attempts.count - 2 ? 5 : 2)) }
             }
         }
         throw lastError

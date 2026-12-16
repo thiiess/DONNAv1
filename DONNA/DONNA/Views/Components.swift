@@ -39,7 +39,8 @@ struct DonnaButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.callout.weight(.semibold))
-                .lineLimit(1)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
                 .foregroundStyle(foreground)
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
                 .padding(.horizontal, 16)

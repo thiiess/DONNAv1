@@ -54,6 +54,12 @@ enum DemoData {
             (id: "b", title: "Statistik-Übung", start: at(1, 12), end: at(1, 13, 30), isAllDay: false, calendar: "Uni", notes: nil),
             (id: "c", title: "Semesterferien", start: cal.startOfDay(for: at(2, 0)), end: cal.startOfDay(for: at(4, 0)), isAllDay: true, calendar: "Uni", notes: nil),
         ])
+        #if os(iOS)
+        if UserDefaults.standard.bool(forKey: "donna_live") {
+            let start = Date().addingTimeInterval(20 * 60)
+            LiveActivities.sync(DayPlan(items: [.init(id: UUID(), title: "Seminar CHI", start: start, end: start.addingTimeInterval(5400), hasTime: true, kind: .event)]))
+        }
+        #endif
         try? context.save()
         DONNAUndoManager.shared.clear()
     }

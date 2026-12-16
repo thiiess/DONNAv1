@@ -183,7 +183,8 @@ struct ChatView: View {
 
     private var prompt: String {
         if speech.isListening { return "Ich höre zu …" }
-        return orchestrator?.phase == .awaitingConsent ? "Ja, nein oder „lieber später“" : "Schreib an DONNA …"
+        guard let orchestrator, orchestrator.phase == .awaitingConsent else { return "Schreib an DONNA …" }
+        return orchestrator.makeProposalDraft() == nil ? "Ja oder nein" : "Ja, nein oder „lieber später“"
     }
 
     private func toggleSpeech() {
