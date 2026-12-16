@@ -26,6 +26,8 @@ struct ProposalDraft {
     var end: Date
     /// Events stored as whole-day markers (all-day or annual) only edit the day.
     private(set) var isWholeDay: Bool
+    /// „doch um 15 Uhr" turns a whole day into a timed event.
+    mutating func makeTimed() { isWholeDay = false; extraDays = 0 }
     /// Whole-day events over several days: the last one. Keeps its distance when the day moves.
     private var extraDays = 0
     private var lastDay: Date { Calendar.current.date(byAdding: .day, value: extraDays, to: date) ?? date }
@@ -119,6 +121,7 @@ struct ProposalDraft {
             out.removeValue(forKey: "allowSleepHours")   // was given for the old time
             if extraDays > 0 { out["endDate"] = DateFormatter.isoDate.string(from: lastDay) }
             if !isWholeDay {
+                out["isAllDay"] = false
                 let (s, e) = normalizedEventTimes
                 put(s, hour: "startHour", minute: "startMinute")
                 put(e, hour: "endHour", minute: "endMinute")
@@ -153,6 +156,9 @@ struct ProposalDraft {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Set when the length is known and the end really is after midnight.
+    private var endDayFollows: Bool { end > start && !Calendar.current.isDate(end, inSameDayAs: start) }
+
     /// Start/end on the same clock as the pickers; an end at or before the start keeps
     /// the originally proposed length instead of producing a negative event.
     var normalizedEventTimes: (start: Date, end: Date) {
@@ -161,7 +167,7 @@ struct ProposalDraft {
         let e = cal.dateComponents([.hour, .minute], from: end)
         let startMin = (s.hour ?? 0) * 60 + (s.minute ?? 0)
         var endMin = (e.hour ?? 0) * 60 + (e.minute ?? 0)
-        if endMin < startMin, Self.isOvernight(raw) || endMin <= 6 * 60 {
+        if endMin < startMin, Self.isOvernight(raw) || endMin <= 6 * 60 || endDayFollows {
             endMin += 24 * 60   // „22 bis 2 Uhr"
         } else if endMin <= startMin {
             let original = Self.originalLength(raw) ?? 60

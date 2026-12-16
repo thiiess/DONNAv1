@@ -17,7 +17,15 @@ struct ProposalCard: View {
                     Text(proposal)
                         .font(.body)
                         .foregroundStyle(DS.Colors.textPrimary)
+                    if let warning = orchestrator.proposalWarning {
+                        Label(warning, systemImage: "exclamationmark.circle")
+                            .font(.callout)
+                            .foregroundStyle(DS.Colors.textSecondary)
+                    }
                     actions
+                    if let note = orchestrator.proposalNote {
+                        Text(note).font(.callout).foregroundStyle(DS.Colors.textSecondary)
+                    }
                 }
             }
             .padding(16)
@@ -38,6 +46,10 @@ struct ProposalCard: View {
         FlowLayout(spacing: 8) {
             Button("Bestätigen") { orchestrator.confirm() }
                 .buttonStyle(.donna)
+            if let free = orchestrator.freeAlternative, orchestrator.proposalWarning != nil {
+                Button("Lieber um \(Self.clock(free.start))") { orchestrator.applyProposalEdit(free) }
+                    .buttonStyle(.donna(.secondary))
+            }
             if orchestrator.makeProposalDraft() != nil {
                 Button("Ändern") {
                     draft = orchestrator.makeProposalDraft()
@@ -49,6 +61,11 @@ struct ProposalCard: View {
             Button("Ablehnen") { orchestrator.reject() }
                 .buttonStyle(.donna(.secondary))
         }
+    }
+
+    private static func clock(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
     // MARK: - Inline editor

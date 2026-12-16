@@ -36,7 +36,8 @@ final class InternalAssistantClient {
     Du bist DONNAs interner Assistent. Du erhältst anonymisierten Kalender-Kontext und eine Nutzernachricht.
 
     ANTWORTFORMAT — GILT FÜR JEDE ANTWORT, AUCH IN MEHRZUG-GESPRÄCHEN:
-    Du antwortest immer als JSON-Objekt mit den Feldern "type", "text" und "proposal".
+    Du antwortest immer als JSON-Objekt mit den Feldern "type", "text", "unsure" und "proposal".
+    "unsure" ist nur dann true, wenn der Satz mehrdeutig ist und du bei einem Vorschlag raten musstest, was gemeint ist. Bei klaren Sätzen immer false.
     "type" ist einer von: interpretation, clarification, proposal, explanation (entspricht den Tags [INTERPRETATION], [CLARIFICATION], [PROPOSAL], [EXPLANATION] unten).
     "text" ist die kurze deutsche Beschreibung, ohne Tag. Kein "Alles klar", kein "Verstanden", kein "Danke".
     "proposal" ist nur bei type=proposal gesetzt und enthält genau das Objekt, das unten im [PROPOSAL_DATA]-Block steht; sonst null.
@@ -315,6 +316,7 @@ final class InternalAssistantClient {
             "properties": [
                 "type": ["type": "string", "enum": ["interpretation", "clarification", "proposal", "explanation"]],
                 "text": ["type": "string"],
+                "unsure": ["type": "boolean"],
                 "proposal": [
                     "type": ["object", "null"],
                     "properties": proposalProperties,
@@ -323,7 +325,7 @@ final class InternalAssistantClient {
                     "required": Array(proposalProperties.keys).sorted()
                 ] as [String: Any]
             ],
-            "required": ["type", "text", "proposal"]
+            "required": ["type", "text", "unsure", "proposal"]
         ]
     }()
 
@@ -350,8 +352,11 @@ final class InternalAssistantClient {
         let text = (obj["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var result = tagPrefix(for: outputType) + " " + text
         if outputType == .proposal,
-           let proposal = obj["proposal"] as? [String: Any],
-           let data = try? JSONSerialization.data(withJSONObject: proposal.filter { !($0.value is NSNull) }, options: [.sortedKeys]),
+           var proposal = obj["proposal"] as? [String: Any],
+           let data = { () -> Data? in
+               if obj["unsure"] as? Bool == true { proposal["unsure"] = true }
+               return try? JSONSerialization.data(withJSONObject: proposal.filter { !($0.value is NSNull) }, options: [.sortedKeys])
+           }(),
            let json = String(data: data, encoding: .utf8) {
             result += "\n[PROPOSAL_DATA]" + json + "[/PROPOSAL_DATA]"
         }

@@ -35,6 +35,12 @@ final class InteractionOrchestrator {
     /// Raw JSON string from the AI's [PROPOSAL_DATA] block.
     var pendingProposalJSON: String?
 
+    /// Shown on the card when a written answer to the proposal was not understood.
+    var proposalNote: String?
+
+    /// The open proposal was already answered in writing; the exchange cannot be taken back as one.
+    private var wasRevised = false
+
     /// True while the proposal card shows its inline „Ändern" editor.
     var isEditingProposal = false
 
@@ -86,7 +92,7 @@ final class InteractionOrchestrator {
     /// The user's last message, if taking it back changes nothing but the chat: DONNA has
     /// answered at most once and nothing was carried out since.
     func retractable(in messages: [ChatMessage]) -> (question: ChatMessage, canRegenerate: Bool)? {
-        guard checkIn == nil, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        guard checkIn == nil, !wasRevised, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
         let question = messages[index], replies = messages[(index + 1)...]
         guard replies.count <= 1, replies.allSatisfy({ $0.actionsJSON == nil }) else { return nil }
         // Answers from the device would be the same again.
@@ -98,6 +104,7 @@ final class InteractionOrchestrator {
 
     func process(userInput: String, conversationHistory: [ChatMessage] = []) async {
         clearTransientState()
+        wasRevised = false
         phase = .interpreting
 
         // Messages that speak of wanting to die get a fixed pointer to real help,
@@ -257,13 +264,15 @@ final class InteractionOrchestrator {
             return
         }
 
+        // The card has named the overlap already, so it is not asked about again.
+        let wasTold = proposalWarning != nil
         let handler = CommandHandler(modelContext: modelContext)
         let result = handler.execute(command)
         var succeeded = false
         switch result {
         case .success(let warning):
             succeeded = true
-            if let warning {
+            if let warning, !wasTold {
                 // Soft conflict: the event exists, but the user gets the last word on it.
                 persistSystemMessage("Erledigt. \(warning) Soll ich ihn so lassen oder verschieben?")
             } else {
@@ -386,7 +395,7 @@ final class InteractionOrchestrator {
 
     private func persistSystemMessage(_ text: String) {
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: checkIn != nil))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: checkIn != nil || isAboutExistingEntry))
         if case .failure(let error) = result {
             // The chat can't carry the message — surface it through the error banner instead.
             lastError = error.localizedDescription
@@ -416,7 +425,80 @@ final class InteractionOrchestrator {
         pendingProposalJSON = json
         currentProposal = draft.summary
         isEditingProposal = false
+        proposalNote = nil
         persistSystemMessage("Angepasst: \(draft.summary)")
+    }
+
+    // MARK: - Overlaps on the card (V2-S6b)
+
+    /// Titles of existing entries must not reach Gemini's history.
+    private var isAboutExistingEntry: Bool { pendingProposalJSON?.contains("ID\"") == true }
+
+    private func overlap(of draft: ProposalDraft) -> ConflictResult {
+        guard draft.kind == .event, !draft.isWholeDay, let json = draft.json(), let command = buildCommand(from: json) else { return .none }
+        let own: UUID?
+        switch command {
+        case .createEvent:           own = nil
+        case .updateEvent(let id, _): own = id
+        default:                     return .none
+        }
+        let events = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events
+        let times = draft.normalizedEventTimes
+        return ConflictDetector().checkTimedEvent(start: times.start, end: times.end, against: events, sleepWindows: [], excludingEventId: own)
+    }
+
+    /// Said before the user confirms, not afterwards.
+    var proposalWarning: String? { makeProposalDraft().flatMap { overlap(of: $0).overlapWarning } }
+
+    /// The same proposal right after whatever is in the way, if that is still a reasonable time.
+    var freeAlternative: ProposalDraft? {
+        guard var draft = makeProposalDraft() else { return nil }
+        let cal = Calendar.current
+        let day = draft.date
+        for _ in 0..<6 {
+            guard let busyUntil = overlap(of: draft).overlappingEvents.map(\.endTime).max() else { break }
+            let length = draft.normalizedEventTimes.end.timeIntervalSince(draft.normalizedEventTimes.start)
+            draft.start = busyUntil
+            draft.end = busyUntil.addingTimeInterval(length)
+        }
+        guard !overlap(of: draft).hasConflicts, cal.isDate(draft.start, inSameDayAs: day), draft.start > Date(),
+              let latest = cal.date(bySettingHour: 22, minute: 0, second: 0, of: day), draft.end <= latest else { return nil }
+        return draft
+    }
+
+    // MARK: - Answering a proposal in writing
+
+    /// „ja", „lieber 30 Minuten später", „nein". Changes only the card; the user still confirms.
+    func answerProposal(_ text: String) async {
+        guard phase == .awaitingConsent else { return }
+        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: checkIn != nil || isAboutExistingEntry))
+        wasRevised = true
+        proposalNote = nil
+        let draft = makeProposalDraft()
+        var changed = draft
+        var understood = false
+        switch ProposalTalk.read(text, title: draft?.title ?? "", start: draft?.moment) {
+        case .yes: return confirm()
+        case .no:  return reject()
+        case .change(let change):  understood = changed?.apply(change) ?? false
+        case .longer(let minutes): understood = changed?.lengthen(by: minutes) ?? false
+        case .somethingElse: break
+        case .askModel:
+            guard let draft, let kind: ChatSubject.Kind = [.event: .event, .task: .task, .routine: .routine, .routineUpdate: .routine][draft.kind] else { break }
+            let times = draft.normalizedEventTimes
+            let request = EntryChange.request(
+                text: EntryTalk.withoutTitle(text, draft.title), kind: kind, start: draft.moment,
+                durationMinutes: draft.kind == .event && !draft.isWholeDay ? Int(times.end.timeIntervalSince(times.start) / 60) : nil)
+            let change = (try? await ModelChoice.entryChange.answerObject(request)).flatMap(EntryChange.init(answer:))
+            guard phase == .awaitingConsent else { return }
+            if change?.action == .delete { return reject() }
+            understood = change.map { changed?.apply($0) ?? false } ?? false
+        }
+        if understood, let changed {
+            applyProposalEdit(changed)
+        } else {
+            proposalNote = "Dieser Vorschlag ist noch offen. Bestätige ihn, lehne ihn ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+        }
     }
 
     // MARK: - Buttons below DONNA's own messages
@@ -699,7 +781,9 @@ final class InteractionOrchestrator {
 
         case .proposal:
             if let json = parsed.proposalJSON {
-                currentProposal     = parsed.content
+                // V2-S8: an uncertain reading is offered as a question.
+                let isUnsure = json.contains("\"unsure\":true")
+                currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + parsed.content
                 pendingProposalJSON  = json
                 phase = .awaitingConsent
             } else {
@@ -722,6 +806,7 @@ final class InteractionOrchestrator {
 
     private func clearTransientState() {
         isEditingProposal   = false
+        proposalNote        = nil
         quickReplies        = []
         lastReplyIsLocalOnly = false
         currentProposal     = nil

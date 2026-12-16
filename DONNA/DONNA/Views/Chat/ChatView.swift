@@ -95,7 +95,7 @@ struct ChatView: View {
             // stock rounded-border field.
             HStack(spacing: 8) {
                 // Single line on purpose: a vertical-axis field turns Return into a newline.
-                TextField(speech.isListening ? "Ich höre zu …" : "Schreib an DONNA …", text: $inputText)
+                TextField(prompt, text: $inputText)
                     .textFieldStyle(.plain)
                     .focused($isComposing)
                     .disabled(isComposerLocked)
@@ -179,9 +179,11 @@ struct ChatView: View {
         .padding(.top, 10)
     }
 
-    /// While a proposal is open only its card is answered, unless the question itself changes.
-    private var isComposerLocked: Bool {
-        isSending || orchestrator == nil || (orchestrator?.phase == .awaitingConsent && editedMessage == nil)
+    private var isComposerLocked: Bool { isSending || orchestrator == nil }
+
+    private var prompt: String {
+        if speech.isListening { return "Ich höre zu …" }
+        return orchestrator?.phase == .awaitingConsent ? "Ja, nein oder „lieber später“" : "Schreib an DONNA …"
     }
 
     private func toggleSpeech() {
@@ -211,8 +213,17 @@ struct ChatView: View {
     }
 
     private func send(_ text: String) {
-        guard let orchestrator, !isSending, orchestrator.phase != .awaitingConsent else { return }
+        guard let orchestrator, !isSending else { return }
         session.isSending = true
+        // A message while a proposal is open answers that proposal.
+        if orchestrator.phase == .awaitingConsent {
+            session.sendTask = Swift.Task { @MainActor in
+                await orchestrator.answerProposal(text)
+                session.isSending = false
+                session.sendTask = nil
+            }
+            return
+        }
 
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
         // Error notices are stored as assistant messages; feeding them back to Gemini as

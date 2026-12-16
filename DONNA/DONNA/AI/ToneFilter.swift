@@ -12,7 +12,16 @@ import FoundationModels
 /// reply counts as fine and is shown unchanged.
 enum ToneFilter {
 
+    /// The clearest cases without any model, so the iPhone 15 is covered too.
+    static func soundsPushy(_ text: String) -> Bool {
+        let t = text.lowercased()
+        let phrases = ["schon wieder", "du hast nicht", "hast du nicht geschafft", "nicht geschafft", "du solltest", "du musst", "du hättest", "endlich", "wieder vergessen",
+                       "nicht gemacht", "reiß dich", "streng dich", "enttäusch", "faul", "immer noch nicht", "versagt"]
+        return t.contains("!") || phrases.contains { t.contains($0) }
+    }
+
     static func hasPressure(_ text: String) async -> Bool {
+        if soundsPushy(text) { return true }
         #if canImport(FoundationModels)
         guard case .available = SystemLanguageModel.default.availability else { return false }
         let verdict: Bool?? = await withTaskGroup(of: Bool?.self) { group in
