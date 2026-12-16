@@ -52,7 +52,8 @@ struct NotificationSettings {
         if defaults.bool(forKey: Self.eveningEnabledKey) {
             evening = time(Self.eveningTimeKey, fallback: DateComponents(hour: 20, minute: 30))
         }
-        followUps = defaults.bool(forKey: Self.followUpEnabledKey)
+        // On unless switched off: a routine has to be settled somehow.
+        followUps = defaults.object(forKey: Self.followUpEnabledKey) as? Bool ?? true
     }
 }
 
@@ -145,7 +146,7 @@ enum NotificationPlanner {
                                    title: event.title,
                                    body: prep > 0
                                        ? "Zeit zur Vorbereitung – los geht's um \(clock(event.startTime))."
-                                       : "Beginnt um \(clock(event.startTime))."))
+                                       : "Beginnt um \(clock(event.startTime))." + (event.location.map { " Ort: \($0)" } ?? "")))
         }
         if settings.followUps {
             reminders += followUps(for: occurrences, after: now)
@@ -217,7 +218,8 @@ enum NotificationPlanner {
         let cal = Calendar.current
         var perDay: [Date: Int] = [:]
         var result: [PlannedNotification] = []
-        for occ in occurrences.sorted(by: { $0.scheduledDate < $1.scheduledDate }) {
+        // What was arranged for that one day comes first.
+        for occ in occurrences.sorted(by: { ($0.isCounted ? 0 : 1, $0.scheduledDate) < ($1.isCounted ? 0 : 1, $1.scheduledDate) }) {
             guard let routine = occ.routine else { continue }
             let fire = occ.scheduledDate.addingTimeInterval(TimeInterval((occ.minutes + 10) * 60))
             let day = cal.startOfDay(for: fire)

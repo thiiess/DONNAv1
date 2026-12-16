@@ -117,6 +117,7 @@ struct ProposalCard: View {
                 StepperRow(label: d.wrappedValue.prepMinutes == 0 ? "Keine Vorbereitung davor" : "Vorbereitung davor: \(d.wrappedValue.prepMinutes) Min",
                            value: d.prepMinutes, range: 0...120, step: 15)
             }
+            PlaceField(place: d.place, showsMaps: false)
         case .task:
             titleField(d)
             Toggle("Datum", isOn: d.hasDate)

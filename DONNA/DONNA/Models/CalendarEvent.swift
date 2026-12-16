@@ -20,6 +20,8 @@ import SwiftData
     var prepTimeMinutes: Int?
     /// What kind of activity it is, as understood in the chat („Padel" is sport).
     var categoryRaw: String?
+    /// Address or place as the user wrote it. Stays on the device.
+    var location: String?
 
     init(id: UUID = UUID(), title: String, startTime: Date, endTime: Date, isLocked: Bool = false, isAnnual: Bool = false, notes: String? = nil, createdAt: Date = Date(), dataLayer: DataLayer = .hot) {
         self.id = id

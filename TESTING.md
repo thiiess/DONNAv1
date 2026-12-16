@@ -85,6 +85,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Wochentage und Daten auf dem Gerät, Korrektur statt zweitem Termin, keine Tags im Text, ein Tag einer Routine, Rhythmus ab einem Tag, Ablehnen
 - Gemini: `ModelEvalTests/testScreenshotSentences` (5 Anfragen, ganzer Weg durch den Chat)
 
+## `PlaceTests.swift` (16.12.2026)
+- Ort an Terminen, Serien, Karte und per Chat; Links zu Apple Karten und Google Maps
+- „Fußball" als „Sport" abhaken: Karte nach dem echten Ende und am Morgen danach, Mitteilung
+
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.

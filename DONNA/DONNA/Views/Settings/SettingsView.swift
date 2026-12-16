@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     @AppStorage(NotificationSettings.eveningEnabledKey) private var eveningEnabled = false
     @AppStorage(NotificationSettings.eveningTimeKey) private var eveningTimeInterval: Double = NotificationSettings.defaultEveningTime
-    @AppStorage(NotificationSettings.followUpEnabledKey) private var followUpEnabled = false
+    @AppStorage(NotificationSettings.followUpEnabledKey) private var followUpEnabled = true
 
     private var eveningTime: Binding<Date> {
         Binding(
@@ -163,7 +163,7 @@ struct SettingsView: View {
         } header: {
             DonnaSectionHeader("Datenschutz")
         } footer: {
-            Text("An Gemini gehen Nachrichten, die DONNA nicht selbst versteht, im Wortlaut, dazu der letzte Chatverlauf, die Zeiten deiner nächsten 12 Stunden ohne Titel, deine Schlafzeiten und die Arten deiner Routinen. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
+            Text("An Gemini gehen Nachrichten, die DONNA nicht selbst versteht, im Wortlaut, dazu der letzte Chatverlauf, die Zeiten deiner nächsten 12 Stunden ohne Titel, deine Schlafzeiten und die Arten deiner Routinen. Gespeicherte Orte gehen nicht mit. Ortsvorschläge beim Tippen kommen von Apple Karten. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

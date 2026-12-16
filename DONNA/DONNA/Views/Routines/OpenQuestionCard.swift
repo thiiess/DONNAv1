@@ -22,6 +22,7 @@ struct OpenQuestionCard: View {
 
     private func card(_ question: OpenQuestion, now: Date) -> some View {
         let occ = question.occurrence
+        let cal = Calendar.current
         let day = Calendar.current.isDate(occ.scheduledDate, inSameDayAs: now) ? "heute" : "morgen"
         return VStack(alignment: .leading, spacing: 10) {
             DonnaSectionHeader(question.kind == .time ? "Uhrzeit offen" : "Wie lief es?")
@@ -37,11 +38,10 @@ struct OpenQuestionCard: View {
                     Button("\(day.capitalized) nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
                 }
             case .review:
-                Text("„\(occ.title)“ war für \(FlexibleTime.clock(occ.scheduledDate)) Uhr geplant.").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
+                Text("\(name(occ)) war \(cal.isDate(occ.scheduledDate, inSameDayAs: now) ? "" : "gestern ")für \(FlexibleTime.clock(occ.scheduledDate)) Uhr geplant.").font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
                 FlowLayout(spacing: 8) {
                     Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }.buttonStyle(.donna)
-                    Button("Andere Uhrzeit") { picked = occ }.buttonStyle(.donna(.secondary))
-                    Button("Heute nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
+                    Button("Diesmal nicht") { run(.skipOccurrence(id: occ.id, reason: nil)) }.buttonStyle(.donna(.secondary))
                 }
             }
         }
@@ -50,6 +50,11 @@ struct OpenQuestionCard: View {
         .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
         .overlay(RoundedRectangle(cornerRadius: DS.Radius.card).stroke(DS.Colors.warmAccent.opacity(0.35), lineWidth: 1))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// „Fußball“ (Sport): the routine it counts for.
+    private func name(_ occ: RoutineOccurrence) -> String {
+        occ.titleOverride != nil ? "„\(occ.title)“ (\(occ.routine?.title ?? "Routine"))" : "„\(occ.title)“"
     }
 
     private func run(_ command: DONNACommand) {
@@ -70,8 +75,10 @@ struct OpenQuestion {
         let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true }
             .sorted { ($0.scheduledDate, $0.title) < ($1.scheduledDate, $1.title) }
         func needsTime(_ o: RoutineOccurrence) -> Bool { o.routine?.isFlexible == true && !NotificationPlanner.hasTime(o) }
+        // Until the end of the next day; a late training is often answered the morning after.
+        let since = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) ?? now
         func isOver(_ o: RoutineOccurrence) -> Bool {
-            NotificationPlanner.hasTime(o) && o.scheduledDate.addingTimeInterval(TimeInterval(o.minutes * 60)) < now && cal.isDate(o.scheduledDate, inSameDayAs: now)
+            NotificationPlanner.hasTime(o) && o.scheduledDate.addingTimeInterval(TimeInterval(o.minutes * 60)) < now && o.scheduledDate >= since
         }
         // The one whose notification was tapped.
         if let focus, let occ = open.first(where: { $0.id == focus }) {
@@ -93,9 +100,11 @@ struct OccurrenceTimeSheet: View {
     let occurrence: RoutineOccurrence
     @Environment(\.modelContext) private var modelContext
     @State private var date: Date
+    @State private var place: String
 
     init(occurrence: RoutineOccurrence) {
         self.occurrence = occurrence
+        _place = State(initialValue: occurrence.place ?? "")
         let cal = Calendar.current
         _date = State(initialValue: NotificationPlanner.hasTime(occurrence) ? occurrence.scheduledDate
             : cal.date(bySettingHour: 18, minute: 0, second: 0, of: occurrence.scheduledDate) ?? occurrence.scheduledDate)
@@ -104,7 +113,8 @@ struct OccurrenceTimeSheet: View {
     var body: some View {
         EditorSheet(title: occurrence.title, canSave: true, onSave: {
             AppRouter.shared.focusedOccurrence = nil
-            _ = CommandHandler(modelContext: modelContext).execute(.rescheduleOccurrence(id: occurrence.id, newDate: date))
+            let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+            _ = CommandHandler(modelContext: modelContext).execute(.rescheduleOccurrence(id: occurrence.id, newDate: date, place: typed.isEmpty ? .clear : .set(typed)))
         }) {
             DatePicker("Tag", selection: $date, displayedComponents: .date)
             DatePicker("Um", selection: $date, displayedComponents: .hourAndMinute)
@@ -118,6 +128,7 @@ struct OccurrenceTimeSheet: View {
                     }
                 }
             }
+            PlaceField(place: $place)
             Text("Gilt nur für dieses Mal. Die Routine bleibt, wie sie ist.").font(.caption).foregroundStyle(DS.Colors.textTertiary)
         }
     }

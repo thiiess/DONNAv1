@@ -30,6 +30,7 @@ struct EventChanges {
     var isAnnual: FieldChange<Bool> = .unchanged
     var notes: FieldChange<String> = .unchanged
     var prepTimeMinutes: FieldChange<Int> = .unchanged
+    var location: FieldChange<String> = .unchanged
 }
 
 struct RoutineDefinition {
@@ -92,11 +93,11 @@ enum DONNACommand {
     case deleteTask(id: UUID)
 
     // Calendar
-    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil)
+    case createEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil, location: String? = nil)
     case updateEvent(id: UUID, changes: EventChanges)
     case deleteEvent(id: UUID)
     /// Creates a recurring series: one CalendarEvent per occurrence, `eventSeriesHorizonWeeks` ahead.
-    case createEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false)
+    case createEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false, location: String? = nil)
     /// Saves `changes` and turns the single event into the first one of a series.
     case repeatEvent(id: UUID, changes: EventChanges, recurrence: EventRecurrence)
     /// Deletes the series instances starting on or after `from` and ends the series there.
@@ -119,7 +120,7 @@ enum DONNACommand {
     /// Back to open after a completion or skip by mistake.
     case reopenOccurrence(id: UUID)
     case skipOccurrence(id: UUID, reason: String?)
-    case rescheduleOccurrence(id: UUID, newDate: Date)
+    case rescheduleOccurrence(id: UUID, newDate: Date, place: FieldChange<String> = .unchanged)
     /// Deletes occurrences whose routine no longer exists (leftovers from before the
     /// `.cascade` delete rule). Housekeeping, run on app start.
     case purgeOrphanedOccurrences
@@ -298,7 +299,7 @@ final class CommandHandler {
         case .completeOccurrence:       return "Routine erledigt"
         case .reopenOccurrence:         return "Routine wieder offen"
         case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
-        case .rescheduleOccurrence, .moveToTomorrow: return "Routine verschoben"
+        case .rescheduleOccurrence, .moveToTomorrow: return "Routine geändert"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
         case .startRecoveryDay:         return "Erholungstag"
         case .confirmPreference,
@@ -343,7 +344,7 @@ final class CommandHandler {
             let siblings = occ.routine.map { r in all.filter { $0.routine?.id == r.id } } ?? [occ]
             return .occurrences(siblings.map { $0.snapshot() })
 
-        case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _), let .reopenOccurrence(id):
+        case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
 
         case let .countAsRoutine(occurrenceID, eventID, _, _, _):
@@ -394,14 +395,14 @@ final class CommandHandler {
         case let .deleteTask(id):
             return handleDeleteTask(id: id)
 
-        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes, allowsSleepHours, category):
-            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes, allowsSleepHours: allowsSleepHours, category: category)
+        case let .createEvent(title, start, end, locked, notes, isAnnual, prepMinutes, allowsSleepHours, category, location):
+            return handleCreateEvent(title: title, start: start, end: end, locked: locked, notes: notes, isAnnual: isAnnual, prepMinutes: prepMinutes, allowsSleepHours: allowsSleepHours, category: category, location: location)
         case let .updateEvent(id, changes):
             return handleUpdateEvent(id: id, changes: changes)
         case let .deleteEvent(id):
             return handleDeleteEvent(id: id)
-        case let .createEventSeries(title, start, end, locked, notes, recurrence, allowsSleepHours):
-            return handleCreateEventSeries(title: title, start: start, end: end, locked: locked, notes: notes, recurrence: recurrence, allowsSleepHours: allowsSleepHours)
+        case let .createEventSeries(title, start, end, locked, notes, recurrence, allowsSleepHours, location):
+            return handleCreateEventSeries(title: title, start: start, end: end, locked: locked, notes: notes, recurrence: recurrence, allowsSleepHours: allowsSleepHours, location: location)
         case let .repeatEvent(id, changes, recurrence):
             return handleRepeatEvent(id: id, changes: changes, recurrence: recurrence)
         case let .deleteEventSeries(seriesID, from):
@@ -428,8 +429,8 @@ final class CommandHandler {
             return handleReopenOccurrence(id: id)
         case let .skipOccurrence(id, reason):
             return handleSkipOccurrence(id: id, reason: reason)
-        case let .rescheduleOccurrence(id, newDate):
-            return handleRescheduleOccurrence(id: id, newDate: newDate)
+        case let .rescheduleOccurrence(id, newDate, place):
+            return handleRescheduleOccurrence(id: id, newDate: newDate, place: place)
         case .purgeOrphanedOccurrences:
             return handlePurgeOrphanedOccurrences()
 
@@ -470,7 +471,10 @@ final class CommandHandler {
             occ.status = .scheduled
             occ.minutesOverride = minutes
             occ.titleOverride = title.lowercased() == occ.routine?.title.lowercased() ? nil : title
-            if let event = fetchAll(CalendarEvent.self).first(where: { $0.id == eventID }) { modelContext.delete(event) }
+            if let event = fetchAll(CalendarEvent.self).first(where: { $0.id == eventID }) {
+                occ.place = event.location
+                modelContext.delete(event)
+            }
             return persist()
         case let .planRoutineOnce(routineID, title, start, minutes):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == routineID }) else { return .failure(.notFound(id: routineID)) }
@@ -605,7 +609,7 @@ final class CommandHandler {
         (try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []
     }
 
-    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil) -> CommandResult {
+    private func handleCreateEvent(title: String, start: Date, end: Date, locked: Bool, notes: String?, isAnnual: Bool = false, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, category: RoutineCategory? = nil, location: String? = nil) -> CommandResult {
         let cal = Calendar.current
         let actualLocked = locked || isAnnual
         let actualStart: Date
@@ -627,6 +631,7 @@ final class CommandHandler {
 
         let event = CalendarEvent(title: title, startTime: actualStart, endTime: actualEnd, isLocked: actualLocked, isAnnual: isAnnual, notes: notes)
         if let prepMinutes, prepMinutes > 0, !isAnnual { event.prepTimeMinutes = prepMinutes }
+        event.location = location
         event.categoryRaw = category.flatMap { $0 == .custom ? nil : $0.rawValue }
         modelContext.insert(event)
         createdObject = (.calendarEvent, event.id)
@@ -669,6 +674,11 @@ final class CommandHandler {
         case .clear:      event.prepTimeMinutes = nil
         case .unchanged:  break
         }
+        switch changes.location {
+        case .set(let v): event.location = v
+        case .clear:      event.location = nil
+        case .unchanged:  break
+        }
         switch changes.notes {
         case .set(let v): event.notes = v
         case .clear:      event.notes = nil
@@ -695,7 +705,7 @@ final class CommandHandler {
     /// Returns (created, skipped, overlapping).
     private func materializeSeries(
         seriesID: UUID, title: String, first: Date, duration: TimeInterval, locked: Bool,
-        notes: String?, recurrence: EventRecurrence, horizon: Date, prepMinutes: Int? = nil, allowsSleepHours: Bool = false
+        notes: String?, recurrence: EventRecurrence, horizon: Date, prepMinutes: Int? = nil, allowsSleepHours: Bool = false, location: String? = nil
     ) -> (created: Int, skipped: Int, overlaps: Int) {
         let cal = Calendar.current
         var created = 0, skipped = 0, overlaps = 0
@@ -715,6 +725,7 @@ final class CommandHandler {
                 event.seriesID = seriesID
                 event.recurrenceRaw = recurrence.rawValue
                 event.prepTimeMinutes = prepMinutes
+                event.location = location
                 modelContext.insert(event)
                 created += 1
             }
@@ -732,13 +743,13 @@ final class CommandHandler {
         Calendar.current.date(byAdding: .weekOfYear, value: Self.eventSeriesHorizonWeeks, to: date) ?? date
     }
 
-    private func handleCreateEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false) -> CommandResult {
+    private func handleCreateEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false, location: String? = nil) -> CommandResult {
         guard end > start else { return .failure(.validationFailed(reason: "Ende liegt vor dem Beginn.")) }
         let seriesID = UUID()
         let result = materializeSeries(
             seriesID: seriesID, title: title, first: start, duration: end.timeIntervalSince(start),
             locked: locked, notes: notes, recurrence: recurrence,
-            horizon: max(seriesHorizon(), start), allowsSleepHours: allowsSleepHours
+            horizon: max(seriesHorizon(), start), allowsSleepHours: allowsSleepHours, location: location
         )
         guard result.created > 0 else {
             modelContext.rollback()
@@ -779,7 +790,7 @@ final class CommandHandler {
         _ = materializeSeries(
             seriesID: seriesID, title: event.title, first: next, duration: event.endTime.timeIntervalSince(event.startTime),
             locked: event.isLocked, notes: event.notes, recurrence: recurrence, horizon: max(seriesHorizon(), next),
-            prepMinutes: event.prepTimeMinutes, allowsSleepHours: changes.allowsSleepHours)
+            prepMinutes: event.prepTimeMinutes, allowsSleepHours: changes.allowsSleepHours, location: event.location)
         createdSeries = seriesID
         return persist(warning: warning)
     }
@@ -838,6 +849,11 @@ final class CommandHandler {
             case .clear:      event.prepTimeMinutes = nil
             case .unchanged:  break
             }
+            switch changes.location {
+            case .set(let v): event.location = v
+            case .clear:      event.location = nil
+            case .unchanged:  break
+            }
             switch changes.notes {
             case .set(let v): event.notes = v
             case .clear:      event.notes = nil
@@ -883,7 +899,8 @@ final class CommandHandler {
                 duration: latest.endTime.timeIntervalSince(latest.startTime),
                 locked: latest.isLocked, notes: latest.notes, recurrence: recurrence, horizon: horizon, prepMinutes: latest.prepTimeMinutes,
                 // Whoever put the series there wanted that time.
-                allowsSleepHours: conflictDetector.checkTimedEvent(start: latest.startTime, end: latest.endTime, against: [], sleepWindows: fetchSleepWindows()).isBlocked
+                allowsSleepHours: conflictDetector.checkTimedEvent(start: latest.startTime, end: latest.endTime, against: [], sleepWindows: fetchSleepWindows()).isBlocked,
+                location: latest.location
             )
             changed = changed || result.created > 0
         }
@@ -1086,7 +1103,7 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handleRescheduleOccurrence(id: UUID, newDate: Date) -> CommandResult {
+    private func handleRescheduleOccurrence(id: UUID, newDate: Date, place: FieldChange<String>) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>()),
               let occ = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
@@ -1094,6 +1111,11 @@ final class CommandHandler {
         // Still open, just later — as `.rescheduled` it lost its reminder and its place in „Heute".
         occ.scheduledDate = newDate
         occ.status = .scheduled
+        switch place {
+        case .set(let v): occ.place = v
+        case .clear:      occ.place = nil
+        case .unchanged:  break
+        }
         return persist()
     }
 

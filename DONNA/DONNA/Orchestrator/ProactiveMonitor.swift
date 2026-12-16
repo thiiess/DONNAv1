@@ -297,8 +297,11 @@ final class ProactiveMonitor {
         let now = Date()
         let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
 
+        // With a time, OpenQuestionCard asks today and tomorrow; this is for what is older.
+        let today = Calendar.current.startOfDay(for: now)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today
         let forgotten = occurrences.filter {
-            $0.status == .scheduled && $0.scheduledDate < (NotificationPlanner.hasTime($0) ? now : Calendar.current.startOfDay(for: now))
+            $0.status == .scheduled && $0.scheduledDate < (NotificationPlanner.hasTime($0) ? yesterday : today)
         }
 
         // RoutineScheduler pre-generates one occurrence per calendar day, so a routine
@@ -321,12 +324,7 @@ final class ProactiveMonitor {
                 .sorted()
                 .joined(separator: "_")
 
-            let cal = Calendar.current
             var actions: [HintAction] = [.command("Erledigt", ["type": "completeOccurrence", "occurrenceID": newest.id.uuidString])]
-            let next = Date.suggestedStart(now: now)
-            if cal.isDateInToday(newest.scheduledDate), NotificationPlanner.hasTime(newest), next > now, cal.component(.hour, from: next) < 22 {
-                actions.append(.command("Heute um \(Self.briefingTimeFormatter.string(from: next))", DayAdvisor.moveOccurrence(newest.id, to: next)))
-            }
             actions.append(.command("Auslassen", ["type": "skipOccurrences", "occurrenceIDs": sorted.map(\.id.uuidString)]))
             post(Hint(key: key, kind: .routine,
                       text: sorted.count == 1 ? "„\(title)“ ist noch offen. Was soll damit passieren?" : "„\(title)“ ist an \(sorted.count) Tagen offen geblieben. Was soll damit passieren?",

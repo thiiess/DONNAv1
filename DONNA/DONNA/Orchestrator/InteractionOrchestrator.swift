@@ -169,6 +169,10 @@ final class InteractionOrchestrator {
             }
             routineSetup = nil
         }
+        if let place = placeProposal(userInput) {
+            offer(place.text, place.json)
+            return
+        }
         if await handleCorrection(userInput) { return }
 
         // „Morgen Sport von 17-19 Uhr" is about that day only.
@@ -415,6 +419,10 @@ final class InteractionOrchestrator {
         }
     }
 
+    private func placeProposal(_ text: String) -> (text: String, json: String)? {
+        PlaceTalk.proposal(in: text, subject: AppRouter.shared.subject, last: correctable?.subject, modelContext: modelContext)
+    }
+
     private var correctable: EntryTalk.Entry? {
         guard let last = lastCreated, Date().timeIntervalSince(last.at) < Self.correctionWindow else { return nil }
         return EntryTalk.entry(for: last.subject, modelContext: modelContext)
@@ -521,6 +529,7 @@ final class InteractionOrchestrator {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
         if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
         if RoutineTalk.change(in: text, modelContext: modelContext) != nil || RoutineTalk.once(in: text, modelContext: modelContext) != nil { return true }
+        if placeProposal(text) != nil { return true }
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
@@ -604,9 +613,9 @@ final class InteractionOrchestrator {
         apply(reply)
     }
 
-    private func persistSystemMessage(_ text: String) {
+    private func persistSystemMessage(_ text: String, isPrivate: Bool = false) {
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: isInDialog || isAboutExistingEntry))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: isPrivate || isInDialog || isAboutExistingEntry))
         if case .failure(let error) = result {
             // The chat can't carry the message — surface it through the error banner instead.
             lastError = error.localizedDescription
@@ -641,7 +650,7 @@ final class InteractionOrchestrator {
         currentProposal = draft.summary
         isEditingProposal = false
         proposalNote = nil
-        persistSystemMessage("Angepasst: \(draft.summary)")
+        persistSystemMessage("Angepasst: \(draft.summary)", isPrivate: !draft.place.isEmpty)
     }
 
     // MARK: - The other reading of a proposal
@@ -867,6 +876,7 @@ final class InteractionOrchestrator {
             let isLocked = data["isLocked"] as? Bool ?? false
             let isAnnual = data["isAnnual"] as? Bool ?? false
             let notes    = data["notes"]    as? String
+            let place    = (data["location"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             guard let base = DateFormatter.isoDate.date(from: dateStr) else { return nil }
             let start: Date
             let end: Date
@@ -887,12 +897,12 @@ final class InteractionOrchestrator {
             }
             if !(isAllDay || isAnnual),
                let recurrence = (data["recurrence"] as? String).flatMap(EventRecurrence.init(rawValue:)) {
-                return .createEventSeries(title: title, start: start, end: end, locked: isLocked, notes: notes, recurrence: recurrence, allowsSleepHours: data["allowSleepHours"] as? Bool ?? false)
+                return .createEventSeries(title: title, start: start, end: end, locked: isLocked, notes: notes, recurrence: recurrence, allowsSleepHours: data["allowSleepHours"] as? Bool ?? false, location: place)
             }
             let prep = (data["prepMinutes"] as? Int).flatMap { $0 > 0 ? $0 : nil }
             return .createEvent(title: title, start: start, end: end, locked: isLocked, notes: notes, isAnnual: isAnnual, prepMinutes: prep,
                                 allowsSleepHours: data["allowSleepHours"] as? Bool ?? false,
-                                category: (data["category"] as? String).flatMap(RoutineCategory.init(rawValue:)))
+                                category: (data["category"] as? String).flatMap(RoutineCategory.init(rawValue:)), location: place)
 
         case "createTask":
             let title      = data["title"]    as? String ?? "Aufgabe"
@@ -958,6 +968,16 @@ final class InteractionOrchestrator {
                 intervalDays: data["intervalDays"] as? Int,
                 startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
             )
+        case "setPlace":
+            guard let place = data["place"] as? String else { return nil }
+            if let event = id("eventID") {
+                var changes = EventChanges()
+                changes.location = .set(place)
+                return .updateEvent(id: event, changes: changes)
+            }
+            guard let id = id("occurrenceID"),
+                  let occ = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).first(where: { $0.id == id }) else { return nil }
+            return .rescheduleOccurrence(id: id, newDate: occ.scheduledDate, place: .set(place))
         case "planRoutineOnce":
             guard let routine = id("routineID"), let start = data["start"] as? Double else { return nil }
             return .planRoutineOnce(routineID: routine, title: data["title"] as? String ?? "Routine", start: Date(timeIntervalSince1970: start), minutes: data["durationMinutes"] as? Int ?? 60)
@@ -984,6 +1004,7 @@ final class InteractionOrchestrator {
                 if let prep = data["prepMinutes"] as? Int { changes.prepTimeMinutes = prep > 0 ? .set(prep) : .clear }
             }
             changes.allowsSleepHours = data["allowSleepHours"] as? Bool ?? false
+            if let place = data["location"] as? String { changes.location = place.isEmpty ? .clear : .set(place) }
             return .updateEvent(id: id, changes: changes)
         case "deleteEvent":        return id("eventID").map { .deleteEvent(id: $0) }
         case "completeTask":       return id("taskID").map { .completeTask(id: $0) }

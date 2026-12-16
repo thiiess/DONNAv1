@@ -35,6 +35,8 @@ struct ProposalDraft {
     var durationMinutes: Int
     /// Timed events: preparation time before the event (0 = none).
     var prepMinutes: Int = 0
+    /// Events: address or place.
+    var place = ""
 
     /// Routines: no fixed time, DONNA asks the day before.
     var isFlexible = false
@@ -66,6 +68,7 @@ struct ProposalDraft {
         durationMinutes = dict["durationMinutes"] as? Int ?? 30
         hasDate = true
         isWholeDay = false
+        place = dict["location"] as? String ?? ""
         startDate = (dict["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
         if let n = dict["intervalDays"] as? Int, n > 1 {
             rhythm = .everyOther
@@ -170,6 +173,9 @@ struct ProposalDraft {
         case .event:
             if !trimmed.isEmpty { out["title"] = trimmed }
             out["date"] = DateFormatter.isoDate.string(from: date)
+            let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Empty only if there was one: „no change" for an existing entry.
+            if !typed.isEmpty || raw["location"] is String { out["location"] = typed }
             out.removeValue(forKey: "allowSleepHours")   // was given for the old time
             if extraDays > 0 { out["endDate"] = DateFormatter.isoDate.string(from: lastDay) }
             if !isWholeDay {
@@ -246,6 +252,11 @@ struct ProposalDraft {
     /// One German sentence describing the edited proposal, shown on the card and logged
     /// in the chat so the history reflects what was actually confirmed.
     var summary: String {
+        let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        return sentence + (kind == .event && !typed.isEmpty ? " Ort: \(typed)." : "")
+    }
+
+    private var sentence: String {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         switch kind {
         case .event:

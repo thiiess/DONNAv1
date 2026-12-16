@@ -71,7 +71,7 @@ final class InternalAssistantClient {
     Auch nach einer Klärungsantwort: IMMER zuerst die kurze Beschreibung, niemals direkt mit [PROPOSAL_DATA] beginnen.
 
     UNTERSTÜTZTE TYPEN:
-    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null","category":"sport|learning|nutrition|skincare|custom"}
+    createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null","location":"string oder null","category":"sport|learning|nutrition|skincare|custom"}
     createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
     createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"intervalDays":int oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
@@ -124,6 +124,7 @@ final class InternalAssistantClient {
     Enduhrzeit explizit genannt → direkt übernehmen, nie nachfragen
     Geht es über Mitternacht ("Party von 22 bis 2 Uhr") → date = Tag des Beginns, endHour darf kleiner als startHour sein
     Dauer genannt ("2 Stunden", "90 Minuten") → Endzeit berechnen
+    Adresse, Gebäude, Raum oder Ort des Termins ("in der Bahnhofstr. 3", "im Raum 214") → location, nicht in den Titel und nicht in notes. Sonst location: null.
     Zusatzkontext / Beschreibung → als notes übergeben
     "jeden Dienstag", "immer dienstags", "wöchentlich", "jede Woche" → recurrence: "weekly"
     "alle zwei Wochen", "jede zweite Woche", "14-tägig" → recurrence: "biweekly"
@@ -318,7 +319,7 @@ final class InternalAssistantClient {
             "endHour": nullable("integer"), "endMinute": nullable("integer"),
             "isAllDay": nullable("boolean"), "isLocked": nullable("boolean"),
             "isAnnual": nullable("boolean"), "recurrence": nullable("string"),
-            "prepMinutes": nullable("integer"), "notes": nullable("string"),
+            "prepMinutes": nullable("integer"), "notes": nullable("string"), "location": nullable("string"),
             "dueDate": nullable("string"), "dueHour": nullable("integer"), "dueMinute": nullable("integer"),
             "weekdays": ["type": ["array", "null"], "items": ["type": "integer"]],
             "priority": nullable("string"),

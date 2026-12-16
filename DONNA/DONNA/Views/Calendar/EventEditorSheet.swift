@@ -25,6 +25,7 @@ struct EventEditorSheet: View {
 
     @State private var title: String
     @State private var notes: String
+    @State private var place: String
     @State private var day: Date
     /// Last day of a whole-day entry.
     @State private var lastDay: Date
@@ -42,6 +43,7 @@ struct EventEditorSheet: View {
         let start = event?.startTime ?? .suggestedStart(on: initialDate)
         _title = State(initialValue: event?.title ?? "")
         _notes = State(initialValue: event?.notes ?? "")
+        _place = State(initialValue: event?.location ?? "")
         _day = State(initialValue: start)
         _lastDay = State(initialValue: event?.isMultiDay == true ? event!.endTime : start)
         _isLocked = State(initialValue: event?.isLocked ?? false)
@@ -178,6 +180,8 @@ struct EventEditorSheet: View {
                 }
             }
 
+            PlaceField(place: $place)
+
             EditorSection("Wiederholen") {
                 if event?.seriesID != nil {
                     Text("\(event?.recurrence == nil ? "Teil einer beendeten Serie" : "Serie, " + event!.recurrence!.label). Beim Speichern wählst du, ob es für alle folgenden gilt.")
@@ -212,6 +216,8 @@ struct EventEditorSheet: View {
         guard canSave else { return }
         let handler = CommandHandler(modelContext: modelContext)
         let text = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        let location = typed.isEmpty ? nil : typed
         let (from, to) = times
         let prep = wholeDay || prepMinutes == 0 ? nil : prepMinutes
         if let event {
@@ -223,6 +229,7 @@ struct EventEditorSheet: View {
             changes.isAnnual = .set(isYearly)
             changes.prepTimeMinutes = prep.map { .set($0) } ?? .clear
             changes.notes = text.isEmpty ? .clear : .set(text)
+            changes.location = location.map { .set($0) } ?? .clear
             changes.allowsSleepHours = true
             if case .series(let recurrence) = rhythm {
                 _ = handler.execute(.repeatEvent(id: event.id, changes: changes, recurrence: recurrence))
@@ -231,10 +238,10 @@ struct EventEditorSheet: View {
             _ = handler.execute(wholeSeries ? .updateEventSeries(from: event.id, changes: changes) : .updateEvent(id: event.id, changes: changes))
         } else if case .series(let recurrence) = rhythm {
             _ = handler.execute(.createEventSeries(title: trimmedTitle, start: from, end: to, locked: isLocked,
-                                                   notes: text.isEmpty ? nil : text, recurrence: recurrence, allowsSleepHours: true))
+                                                   notes: text.isEmpty ? nil : text, recurrence: recurrence, allowsSleepHours: true, location: location))
         } else {
             _ = handler.execute(.createEvent(title: trimmedTitle, start: from, end: to, locked: isLocked || isYearly,
-                                             notes: text.isEmpty ? nil : text, isAnnual: isYearly, prepMinutes: prep, allowsSleepHours: true))
+                                             notes: text.isEmpty ? nil : text, isAnnual: isYearly, prepMinutes: prep, allowsSleepHours: true, location: location))
         }
     }
 }

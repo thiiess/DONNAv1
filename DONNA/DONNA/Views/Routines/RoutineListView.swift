@@ -108,6 +108,7 @@ struct OccurrenceRow: View {
                         Text("Uhrzeit offen")
                     }
                     Text("\(occurrence.minutes) Min")
+                    if let place = occurrence.place { Text(place).lineLimit(1) }
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(DS.Colors.textTertiary)
@@ -118,7 +119,7 @@ struct OccurrenceRow: View {
                     Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
                 } else {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
-                    Button("Uhrzeit für heute …") { picksTime = true }
+                    Button("Uhrzeit und Ort für heute …") { picksTime = true }
                     Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
                     Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
                         .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later))

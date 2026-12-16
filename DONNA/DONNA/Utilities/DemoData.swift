@@ -24,7 +24,7 @@ enum DemoData {
         }
         _ = h.execute(.setSleepWindow(bedtime: at(0, 23, 30), wakeTime: at(0, 7, 30)))
         _ = h.execute(.createEvent(title: "Seminar CHI", start: at(0, 10, 15), end: at(0, 11, 45), locked: true, notes: "Raum 108"))
-        _ = h.execute(.createEvent(title: "Mittag mit Jonas", start: at(0, 13), end: at(0, 14), locked: false, notes: nil))
+        _ = h.execute(.createEvent(title: "Mittag mit Jonas", start: at(0, 13), end: at(0, 14), locked: false, notes: nil, location: "Mensa, Von-Melle-Park 5, Hamburg"))
         _ = h.execute(.createEvent(title: "Zahnarzt", start: at(1, 9, 30), end: at(1, 10, 15), locked: false, notes: nil, prepMinutes: 30))
         _ = h.execute(.createEvent(title: "Geburtstag Oma", start: at(0, 0), end: at(0, 23, 59), locked: true, notes: nil, isAnnual: true))
         _ = h.execute(.createEvent(title: "Urlaub", start: cal.startOfDay(for: at(5, 0)), end: CalendarEvent.endOfDay(at(9, 0)), locked: false, notes: nil))
@@ -59,9 +59,9 @@ enum DemoData {
             }
         }
         ExternalCalendars.shared.show([
-            (id: "a", title: "Schicht im Café", start: at(0, 15), end: at(0, 17), isAllDay: false, calendar: "Arbeit", notes: "Osterstraße 12"),
-            (id: "b", title: "Statistik-Übung", start: at(1, 12), end: at(1, 13, 30), isAllDay: false, calendar: "Uni", notes: nil),
-            (id: "c", title: "Semesterferien", start: cal.startOfDay(for: at(2, 0)), end: cal.startOfDay(for: at(4, 0)), isAllDay: true, calendar: "Uni", notes: nil),
+            (id: "a", title: "Schicht im Café", start: at(0, 15), end: at(0, 17), isAllDay: false, calendar: "Arbeit", place: "Osterstraße 12"),
+            (id: "b", title: "Statistik-Übung", start: at(1, 12), end: at(1, 13, 30), isAllDay: false, calendar: "Uni", place: nil),
+            (id: "c", title: "Semesterferien", start: cal.startOfDay(for: at(2, 0)), end: cal.startOfDay(for: at(4, 0)), isAllDay: true, calendar: "Uni", place: nil),
         ])
         #if os(iOS)
         if UserDefaults.standard.bool(forKey: "donna_live") {

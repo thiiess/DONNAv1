@@ -84,7 +84,7 @@ final class ExternalCalendars {
         let to = cal.date(byAdding: .month, value: 12, to: now) ?? now
         let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: shown))
         show(found.filter { $0.status != .canceled }.map {
-            (id: $0.calendarItemIdentifier, title: $0.title ?? "Termin", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay, calendar: $0.calendar.title, notes: $0.location)
+            (id: $0.calendarItemIdentifier, title: $0.title ?? "Termin", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay, calendar: $0.calendar.title, place: $0.location)
         })
     }
 
@@ -98,7 +98,7 @@ final class ExternalCalendars {
                            digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
     }
 
-    typealias Entry = (id: String, title: String, start: Date, end: Date, isAllDay: Bool, calendar: String, notes: String?)
+    typealias Entry = (id: String, title: String, start: Date, end: Date, isAllDay: Bool, calendar: String, place: String?)
 
     func show(_ entries: [Entry]) {
         var names: [UUID: String] = [:]
@@ -112,7 +112,8 @@ final class ExternalCalendars {
                 start = cal.startOfDay(for: start)
                 end = CalendarEvent.endOfDay(max(start, end.addingTimeInterval(-1)))
             }
-            let event = CalendarEvent(id: Self.stableID(entry), title: entry.title, startTime: start, endTime: max(end, start.addingTimeInterval(60)), notes: entry.notes)
+            let event = CalendarEvent(id: Self.stableID(entry), title: entry.title, startTime: start, endTime: max(end, start.addingTimeInterval(60)))
+            event.location = entry.place
             names[event.id] = entry.calendar
             return event
         }

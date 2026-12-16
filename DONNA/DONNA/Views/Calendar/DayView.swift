@@ -145,7 +145,7 @@ struct DayView: View {
                             titleVisibility: .visible, presenting: selectedOccurrence) { occ in
             if occ.status == .scheduled {
                 Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }
-                Button("Andere Uhrzeit") { timedOccurrence = occ }
+                Button("Uhrzeit und Ort …") { timedOccurrence = occ }
                 Button("Auslassen") { run(.skipOccurrence(id: occ.id, reason: nil)) }
             } else {
                 Button("Wieder öffnen") { run(.reopenOccurrence(id: occ.id)) }
@@ -302,7 +302,7 @@ struct DayView: View {
 
     /// One look for everything on the grid: quiet surface, coloured edge. Events carry
     /// the accent, routines the colour of their area.
-    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, isEnd: Bool = false, height: CGFloat) -> some View {
+    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, isEnd: Bool = false, place: String? = nil, height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             DS.Colors.backgroundTertiary
             Rectangle().fill(color).frame(width: 3).frame(maxHeight: .infinity)
@@ -318,6 +318,9 @@ struct DayView: View {
                     Text(isEnd ? "bis \(start, format: .dateTime.hour().minute())" : "\(start, format: .dateTime.hour().minute())")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(DS.Colors.textSecondary)
+                }
+                if height > 56, let place, !place.isEmpty {
+                    Label(place, systemImage: "mappin").font(.caption2).foregroundStyle(DS.Colors.textSecondary).lineLimit(1).labelStyle(.titleAndIcon)
                 }
             }
             .padding(.leading, 10)
@@ -356,7 +359,7 @@ struct DayView: View {
                     .allowsHitTesting(false)
             }
             block(color: event.isExternal ? DS.Colors.textTertiary : DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
-                  title: event.title, isQuiet: event.isExternal, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, height: h)
+                  title: event.title, isQuiet: event.isExternal, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, place: event.location, height: h)
             .frame(width: lane.width, height: h)
             .contentShape(Rectangle())
             .offset(x: lane.x, y: yOff)
@@ -373,7 +376,7 @@ struct DayView: View {
             let settled = occ.status != .scheduled
             block(color: occ.status == .completed ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom).opacity(settled ? 0.4 : 1),
                   icon: occ.status == .completed ? "checkmark.circle.fill" : occ.routine?.category.icon,
-                  title: occ.title, isQuiet: settled, start: occ.scheduledDate, height: h)
+                  title: occ.title, isQuiet: settled, start: occ.scheduledDate, place: occ.place, height: h)
                 .frame(width: lane.width, height: h)
                 .contentShape(Rectangle())
                 .offset(x: lane.x, y: yOff)

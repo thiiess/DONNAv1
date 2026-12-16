@@ -17,7 +17,7 @@ final class ExternalCalendarTests: XCTestCase {
         ])
         container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
         context = container.mainContext
-        ExternalCalendars.shared.show([(id: "x", title: "Schicht", start: at(1, 12), end: at(1, 14), isAllDay: false, calendar: "Arbeit", notes: nil)])
+        ExternalCalendars.shared.show([(id: "x", title: "Schicht", start: at(1, 12), end: at(1, 14), isAllDay: false, calendar: "Arbeit", place: nil)])
     }
     override func tearDown() async throws { ExternalCalendars.shared.show([]) }
 
@@ -58,7 +58,7 @@ final class ExternalCalendarTests: XCTestCase {
 
     func testWholeDaysAndStableIDs() {
         let start = cal.startOfDay(for: at(2, 0))
-        let entry: ExternalCalendars.Entry = (id: "f", title: "Ferien", start: start, end: cal.date(byAdding: .day, value: 2, to: start)!, isAllDay: true, calendar: "Uni", notes: nil)
+        let entry: ExternalCalendars.Entry = (id: "f", title: "Ferien", start: start, end: cal.date(byAdding: .day, value: 2, to: start)!, isAllDay: true, calendar: "Uni", place: nil)
         ExternalCalendars.shared.show([entry, entry])
         let first = ExternalCalendars.shared.events
         XCTAssertEqual(first.count, 1)

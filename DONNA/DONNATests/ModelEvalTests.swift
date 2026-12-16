@@ -128,6 +128,18 @@ final class ModelEvalTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testPlaces() async throws {
+        try XCTSkipUnless(mode == "1", "set TEST_RUNNER_DONNA_EVAL=1")
+        for (text, place) in [("Morgen 16 Uhr Arzt in der Bahnhofstraße 3 in Hamburg", "Bahnhofstraße 3"), ("Freitag 10:50-11:20 Studie im Raum 214", "Raum 214"), ("Morgen 20 Uhr Kino mit Tom", nil as String?)] {
+            let raw = (try? await InternalAssistantClient().send(contextJSON: "{}", userMessage: text)) ?? "Fehler"
+            let data = raw.range(of: "[PROPOSAL_DATA]").flatMap { a in raw.range(of: "[/PROPOSAL_DATA]").flatMap { b in
+                try? JSONSerialization.jsonObject(with: Data(raw[a.upperBound..<b.lowerBound].utf8)) as? [String: Any] } }
+            let found = data?["location"] as? String
+            print("EVAL \(data != nil && (place.map { found?.contains($0) == true } ?? (found == nil)) ? "OK  " : "FAIL") „\(text)“ → \(data?["title"] ?? raw), Ort: \(found ?? "–")")
+            try await Swift.Task.sleep(for: .seconds(4))
+        }
+    }
+
     func testEntryChanges() async throws {
         try XCTSkipUnless(mode != nil, "set TEST_RUNNER_DONNA_EVAL=1")
         // Sentences the rules in EntryChange do not need to cover.

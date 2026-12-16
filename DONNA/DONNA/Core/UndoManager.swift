@@ -35,6 +35,7 @@ struct CalendarEventSnapshot: Codable {
     let recurrenceRaw: String?
     let prepTimeMinutes: Int?
     var categoryRaw: String?
+    var location: String?
 }
 
 struct RoutineSnapshot: Codable {
@@ -66,6 +67,7 @@ struct OccurrenceSnapshot: Codable {
     let dataLayer: DataLayer
     var titleOverride: String?
     var minutesOverride: Int?
+    var place: String?
 }
 
 struct PreferenceSnapshot: Codable {
@@ -213,6 +215,7 @@ final class DONNAUndoManager {
             occ.dataLayer = s.dataLayer
             occ.titleOverride = s.titleOverride
             occ.minutesOverride = s.minutesOverride
+            occ.place = s.place
         }
         let sleep = Set(fetch(SleepWindow.self, context).map(\.id))
         for s in backup.sleep where !sleep.contains(s.id) {
@@ -311,6 +314,7 @@ final class DONNAUndoManager {
         event.recurrenceRaw = s.recurrenceRaw
         event.prepTimeMinutes = s.prepTimeMinutes
         event.categoryRaw = s.categoryRaw
+        event.location = s.location
     }
 
     private func restoreRoutine(_ s: RoutineSnapshot, context: ModelContext) -> Routine {
@@ -351,6 +355,7 @@ final class DONNAUndoManager {
         occ.dataLayer = s.dataLayer
         occ.titleOverride = s.titleOverride
         occ.minutesOverride = s.minutesOverride
+        occ.place = s.place
     }
 
     private func restorePreference(key: String, previous: PreferenceSnapshot?, context: ModelContext) {
@@ -417,7 +422,7 @@ extension CalendarEvent {
             isLocked: isLocked, isAnnual: isAnnual, notes: notes,
             createdAt: createdAt, dataLayer: dataLayer,
             seriesID: seriesID, recurrenceRaw: recurrenceRaw,
-            prepTimeMinutes: prepTimeMinutes, categoryRaw: categoryRaw
+            prepTimeMinutes: prepTimeMinutes, categoryRaw: categoryRaw, location: location
         )
     }
 }
@@ -440,7 +445,7 @@ extension RoutineOccurrence {
         OccurrenceSnapshot(
             id: id, routineID: routine?.id, scheduledDate: scheduledDate,
             status: status, completedAt: completedAt,
-            skippedReason: skippedReason, dataLayer: dataLayer, titleOverride: titleOverride, minutesOverride: minutesOverride
+            skippedReason: skippedReason, dataLayer: dataLayer, titleOverride: titleOverride, minutesOverride: minutesOverride, place: place
         )
     }
 }

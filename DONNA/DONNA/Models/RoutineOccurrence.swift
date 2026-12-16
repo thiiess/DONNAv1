@@ -12,6 +12,8 @@ import SwiftData
     /// Set when an activity counts as this routine for the day („Gym" as „Sport").
     var titleOverride: String?
     var minutesOverride: Int?
+    /// Where it takes place this time.
+    var place: String?
 
     /// Stands for an appointment, so changes of the routine leave it alone.
     var isCounted: Bool { minutesOverride != nil }

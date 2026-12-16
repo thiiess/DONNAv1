@@ -21,8 +21,9 @@ struct ExternalEventSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(event.title).font(DS.Typography.heading).foregroundStyle(DS.Colors.textPrimary)
                 Text(when).foregroundStyle(DS.Colors.textSecondary)
-                if let place = event.notes, !place.isEmpty {
+                if let place = event.location, !place.isEmpty {
                     Label(place, systemImage: "mappin.and.ellipse").font(.callout).foregroundStyle(DS.Colors.textSecondary)
+                    MapButtons(place: place)
                 }
             }
             Text("Aus deinem Kalender „\(ExternalCalendars.shared.calendarNames[event.id] ?? "")“. DONNA liest ihn nur, ändern kannst du den Termin dort.")
@@ -37,9 +38,9 @@ struct ExternalEventSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Colors.backgroundPrimary)
         #if os(macOS)
-        .frame(width: 420, height: 280)
+        .frame(width: 420, height: 330)
         #else
-        .presentationDetents([.height(320)])
+        .presentationDetents([.height(380)])
         #endif
     }
 }
