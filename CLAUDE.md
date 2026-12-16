@@ -137,6 +137,15 @@ Check every file you touch — missing guards cause build failures on macOS.
 - Overlaps are named on the card (`proposalWarning`) with the next free time, so `confirm()` does not ask about them again. Messages about existing entries (JSON with an `…ID`) are `isLocalOnly`.
 - Gemini's `unsure` flag turns the card text into a question.
 
+### Thies' iPhone
+- Only for installing DONNA when he asks (`devicectl device install app`). Never launch, test, read logs, processes, files or the screen there (his rule, 16.12.2026). Testing happens on the Mac and in the simulator.
+
+### Routines set up by talking, and times that change
+- Onboarding only asks which areas; `RoutineSetup` settles how often, when and how long in the chat (rules first, the model only for sentences they cannot read). Never create a routine with a time nobody chose.
+- `Routine.isFlexible`: no fixed time. `FlexibleTime` asks on the evening before (hint and notification `flexask_…` with its own buttons) and offers free times between that day's entries. Until then the occurrence sits at midnight (`hasTime` = false).
+- The briefing time follows the waking time (`BriefingTime`) until the user picks another one.
+- Colours come from the observed `ThemeStore`. Do not rebuild the view tree on a theme change (`.id(theme)`): it throws the user back to the top.
+
 ### Looking ahead and remembering
 - `Preparation`: free learning slots before an exam (`createEvents`, undone together), a task before other occasions, a routine from repeated learning, „auf morgen legen" after a recovery day. Titles are matched by word endings so „Klausurvorbereitung" is not an exam.
 - `MemoryNote.fact`: only on an explicit „Merk dir, dass …". No automatic summaries of conversations: that would need a Gemini request each time and the user's yes. Decided 16.12.2026.

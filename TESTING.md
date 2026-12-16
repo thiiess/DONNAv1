@@ -72,6 +72,12 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Widget-Daten, Countdown-Auswahl, Briefing nicht vor dem Aufwachen
 - Jeder Hinweisknopf vom Erkennen bis zur Ausführung; `TEST_RUNNER_DONNA_STORE=/kopie.store` öffnet die Kopie einer echten Datenbank
 
+## `RoutineSetupTests.swift` (16.12.2026)
+- Gespräch von „Ich möchte ins Gym" bis zur Routine, mehrere Bereiche aus der Einrichtung, Aussteigen, Termine werden nicht verwechselt
+- Uhrzeit am Vortag: freie Zeiten zwischen Terminen, Frage im Chat und als Mitteilung mit Knöpfen, Briefing folgt der Aufstehzeit
+
+Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.
+
 Gemini am 16.12.2026 mit dem kleineren Modell: 22 von 22 beantworteten Sätzen richtig, zwei Mal 503.
 
 Große Schrift: `xcrun simctl ui <gerät> content_size accessibility-large`.

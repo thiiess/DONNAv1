@@ -36,6 +36,9 @@ struct ProposalDraft {
     /// Timed events: preparation time before the event (0 = none).
     var prepMinutes: Int = 0
 
+    /// Routines: no fixed time, DONNA asks the day before.
+    var isFlexible = false
+
     private let raw: [String: Any]
 
     // MARK: - Parsing
@@ -79,6 +82,7 @@ struct ProposalDraft {
 
         case "createRoutine":
             kind = .routine
+            isFlexible = dict["isFlexible"] as? Bool ?? false
             date = today
             start = time("preferredTimeHour", "preferredTimeMinute", default: 9)
             end = start
@@ -142,7 +146,13 @@ struct ProposalDraft {
             }
         case .routine:
             if !trimmed.isEmpty { out["title"] = trimmed }
-            put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
+            out["isFlexible"] = isFlexible
+            if isFlexible {
+                out.removeValue(forKey: "preferredTimeHour")
+                out.removeValue(forKey: "preferredTimeMinute")
+            } else {
+                put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
+            }
             out["durationMinutes"] = durationMinutes
         case .routineUpdate:
             put(start, hour: "preferredTimeHour", minute: "preferredTimeMinute")
@@ -211,7 +221,10 @@ struct ProposalDraft {
                 ? "Aufgabe „\(name)“, fällig am \(Self.dayFormatter.string(from: date))\(hasTime ? " um \(Self.clock(start)) Uhr" : "")."
                 : "Aufgabe „\(name)“ ohne Fälligkeitsdatum."
         case .routine:
-            return "Routine „\(name)“ um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
+            let part = (raw["dayPart"] as? String).flatMap(DayPart.init(rawValue:)).map { " (\($0.label))" } ?? ""
+            return isFlexible
+                ? "Routine „\(name)“\(Self.rhythm(raw)), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
+                : "Routine „\(name)“\(Self.rhythm(raw)) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
         case .routineUpdate:
             return "Routine „\(name)“ künftig um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten\(Self.frequencySuffix(raw))."
         case .sleep:
@@ -224,6 +237,18 @@ struct ProposalDraft {
         case .weekdays: return ", nur werktags"
         case .weekly:   return ", einmal pro Woche"
         default:        return ""
+        }
+    }
+
+    private static func rhythm(_ raw: [String: Any]) -> String {
+        switch (raw["frequency"] as? String).flatMap(RoutineFrequency.init(rawValue:)) {
+        case .daily:    return " täglich"
+        case .weekdays: return " montags bis freitags"
+        case .weekly:   return " einmal pro Woche"
+        case .custom:
+            let days = (raw["weekdays"] as? [Int] ?? []).sorted().compactMap { Routine.weekdayShort[$0 % 7 + 1] }
+            return days.isEmpty ? "" : " " + days.joined(separator: ", ")
+        case nil:       return ""
         }
     }
 

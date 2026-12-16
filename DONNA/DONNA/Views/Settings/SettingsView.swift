@@ -18,12 +18,8 @@ struct SettingsView: View {
     @AppStorage("donna_science_learning") private var scienceLearning = true
     @AppStorage("donna_science_general")  private var scienceGeneral  = true
 
-    @AppStorage(DONNATheme.storageKey) private var themeRaw = DONNATheme.default.rawValue
     @AppStorage("donna_briefing_enabled") private var briefingEnabled = false
-    @AppStorage("donna_briefing_time")    private var briefingTimeInterval: Double = {
-        var c = DateComponents(); c.hour = 7; c.minute = 30
-        return Calendar.current.date(from: c)?.timeIntervalSinceReferenceDate ?? 0
-    }()
+    @AppStorage("donna_briefing_time")    private var briefingTimeInterval = BriefingTime.fallback
 
     @AppStorage(ProactiveMonitor.weeklySummaryEnabledKey) private var weeklySummaryEnabled = false
     @AppStorage(ProactiveMonitor.weeklySummaryTimeKey) private var weeklySummaryTimeInterval: Double = ProactiveMonitor.defaultWeeklySummaryTime
@@ -267,9 +263,9 @@ struct SettingsView: View {
         Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 12)], spacing: 12) {
                 ForEach(DONNATheme.allCases) { theme in
-                    let isOn = theme.rawValue == themeRaw
+                    let isOn = theme == ThemeStore.shared.theme
                     Button {
-                        withAnimation(DS.animation) { themeRaw = theme.rawValue }
+                        withAnimation(DS.animation) { ThemeStore.shared.select(theme) }
                     } label: {
                         VStack(spacing: 6) {
                             ZStack {

@@ -1,6 +1,18 @@
 import Foundation
 import SwiftData
 
+/// Roughly when a routine with a changing time fits.
+enum DayPart: String, Codable, CaseIterable {
+    case morning, midday, evening
+    var label: String {
+        switch self {
+        case .morning: "morgens"
+        case .midday: "mittags"
+        case .evening: "abends"
+        }
+    }
+}
+
 @Model class Routine {
     @Attribute(.unique) var id: UUID
     var title: String
@@ -15,6 +27,9 @@ import SwiftData
     var createdAt: Date
     /// Chosen weekdays for `.custom`, one bit per Calendar weekday (1 = Sunday … 7 = Saturday).
     var weekdayMask: Int = 0
+    /// No fixed time: DONNA asks the day before (FlexibleTime).
+    var isFlexible: Bool = false
+    var dayPartRaw: String?
     @Relationship(deleteRule: .cascade, inverse: \RoutineOccurrence.routine) var occurrences: [RoutineOccurrence] = []
 
     init(id: UUID = UUID(), title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date? = nil, durationMinutes: Int, priority: Priority = .none, isActive: Bool = true, category: RoutineCategory = .custom, colorHex: String = "#FFFFFF", maxSkipsBeforeWarning: Int = 2, createdAt: Date = Date(), weekdays: [Int] = []) {
@@ -30,6 +45,17 @@ import SwiftData
         self.maxSkipsBeforeWarning = maxSkipsBeforeWarning
         self.createdAt = createdAt
         self.weekdayMask = Routine.mask(weekdays)
+    }
+
+    var dayPart: DayPart? { dayPartRaw.flatMap(DayPart.init(rawValue:)) }
+
+    /// „18:00", „Uhrzeit am Vortag, abends" or nothing.
+    var timeLabel: String? {
+        if isFlexible { return "Uhrzeit am Vortag" + (dayPart.map { ", \($0.label)" } ?? "") }
+        return preferredTimeOfDay.map { time in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+            return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+        }
     }
 
     static func mask(_ weekdays: [Int]) -> Int { weekdays.reduce(0) { $0 | (1 << $1) } }

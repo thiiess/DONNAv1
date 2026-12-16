@@ -122,6 +122,7 @@ struct ProposalCard: View {
             }
         case .routine:
             titleField(d)
+            Toggle("Uhrzeit am Vortag klären", isOn: d.isFlexible)
             timeAndDuration(d)
         case .routineUpdate:
             timeAndDuration(d)
@@ -137,7 +138,7 @@ struct ProposalCard: View {
 
     private func timeAndDuration(_ d: Binding<ProposalDraft>) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            DatePicker("Um", selection: d.start, displayedComponents: .hourAndMinute)
+            if !d.wrappedValue.isFlexible { DatePicker("Um", selection: d.start, displayedComponents: .hourAndMinute) }
             StepperRow(label: "Dauer: \(d.wrappedValue.durationMinutes) Min", value: d.durationMinutes, range: 5...480, step: 5)
         }
     }

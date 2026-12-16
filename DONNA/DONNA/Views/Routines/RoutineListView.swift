@@ -54,8 +54,8 @@ struct RoutineListView: View {
 
     private var emptyState: some View {
         DonnaEmptyState(icon: "arrow.clockwise", title: "Noch keine Routinen",
-                        text: "Eine Routine ist etwas, das regelmäßig wiederkommt, zum Beispiel Sport oder Lernen.",
-                        button: "Routine anlegen") { isCreating = true }
+                        text: "Etwas, das regelmäßig wiederkommt, zum Beispiel Sport oder Lernen. DONNA fragt dich nach und nach, wie es aussehen soll.",
+                        button: "Mit DONNA einrichten") { AppRouter.shared.say(RoutineSetup.startLabel) }
     }
 
     @ViewBuilder
@@ -100,6 +100,8 @@ struct OccurrenceRow: View {
                 HStack(spacing: 8) {
                     if NotificationPlanner.hasTime(occurrence) {
                         Text(occurrence.scheduledDate, format: .dateTime.hour().minute())
+                    } else if !isSettled, occurrence.routine?.isFlexible == true {
+                        Text("Uhrzeit offen")
                     }
                     if let minutes = occurrence.routine?.durationMinutes { Text("\(minutes) Min") }
                 }
@@ -112,6 +114,11 @@ struct OccurrenceRow: View {
                     Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
                 } else {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
+                    if occurrence.routine?.isFlexible == true {
+                        ForEach(FlexibleTime.slots(for: occurrence, modelContext: modelContext), id: \.self) { start in
+                            Button("Um \(FlexibleTime.clock(start))") { run(.rescheduleOccurrence(id: occurrence.id, newDate: start)) }
+                        }
+                    }
                     Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
                     Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
                         .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later))
@@ -159,9 +166,7 @@ private struct RoutineRow: View {
                 Text(routine.title).foregroundStyle(routine.isActive ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                 HStack(spacing: 8) {
                     Text(routine.isActive ? routine.frequencyLabel : "Pausiert")
-                    if routine.isActive, let time = routine.preferredTimeOfDay {
-                        Text(time, format: .dateTime.hour().minute())
-                    }
+                    if routine.isActive, let time = routine.timeLabel { Text(time) }
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(DS.Colors.textTertiary)

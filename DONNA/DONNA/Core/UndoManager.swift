@@ -49,6 +49,8 @@ struct RoutineSnapshot: Codable {
     let maxSkipsBeforeWarning: Int
     let createdAt: Date
     let weekdayMask: Int
+    var isFlexible: Bool?
+    var dayPartRaw: String?
 }
 
 struct OccurrenceSnapshot: Codable {
@@ -320,6 +322,8 @@ final class DONNAUndoManager {
         routine.maxSkipsBeforeWarning = s.maxSkipsBeforeWarning
         routine.createdAt = s.createdAt
         routine.weekdayMask = s.weekdayMask
+        routine.isFlexible = s.isFlexible ?? false
+        routine.dayPartRaw = s.dayPartRaw
         return routine
     }
 
@@ -413,7 +417,7 @@ extension Routine {
             preferredTimeOfDay: preferredTimeOfDay, durationMinutes: durationMinutes,
             priority: priority, isActive: isActive, category: category,
             colorHex: colorHex, maxSkipsBeforeWarning: maxSkipsBeforeWarning, createdAt: createdAt,
-            weekdayMask: weekdayMask
+            weekdayMask: weekdayMask, isFlexible: isFlexible, dayPartRaw: dayPartRaw
         )
     }
 }

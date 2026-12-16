@@ -8,6 +8,14 @@ import SwiftData
 enum DemoData {
     static func fill(_ context: ModelContext) {
         AppRouter.shared.tab = UserDefaults.standard.string(forKey: "donna_tab").flatMap(AppTab.init(rawValue:)) ?? .donna
+        // `-donna_switch salbei`: changes the theme while running, to see that every surface follows in place.
+        if let theme = UserDefaults.standard.string(forKey: "donna_switch").flatMap(DONNATheme.init(rawValue:)) {
+            let before = UserDefaults.standard.object(forKey: DONNATheme.storageKey)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                ThemeStore.shared.select(theme)
+                UserDefaults.standard.set(before, forKey: DONNATheme.storageKey)
+            }
+        }
         if UserDefaults.standard.bool(forKey: "donna_empty") { return }
         let h = CommandHandler(modelContext: context)
         let cal = Calendar.current
@@ -41,6 +49,7 @@ enum DemoData {
                 title: title, frequency: frequency, preferredTimeOfDay: at(0, hour), durationMinutes: minutes, category: category, weekdays: days)))
         }
         _ = h.execute(.createRoutine(definition: RoutineDefinition(title: "Wasser trinken", frequency: .daily, durationMinutes: 5, category: .nutrition)))
+        _ = h.execute(.createRoutine(definition: RoutineDefinition(title: "Yoga", frequency: .daily, durationMinutes: 45, category: .sport, isFlexible: true, dayPart: nil)))
         // A past week, so history and check-in have something to show.
         for routine in (try? context.fetch(FetchDescriptor<Routine>())) ?? [] where routine.title != "Gym" {
             for day in 1...6 {

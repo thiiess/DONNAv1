@@ -24,8 +24,7 @@ struct RoutineDetailView: View {
                 VStack(spacing: 0) {
                     row("Rhythmus", "repeat", routine.frequencyLabel)
                     divider
-                    row("Uhrzeit", "clock", routine.preferredTimeOfDay?.formatted(
-                        Date.FormatStyle(locale: Locale(identifier: "de_DE")).hour().minute()) ?? "Ohne feste Uhrzeit")
+                    row("Uhrzeit", "clock", routine.timeLabel ?? "Ohne feste Uhrzeit")
                     divider
                     row("Dauer", "timer", "\(routine.durationMinutes) Minuten")
                     divider

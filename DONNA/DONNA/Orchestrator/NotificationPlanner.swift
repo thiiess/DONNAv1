@@ -12,6 +12,8 @@ struct PlannedNotification: Equatable {
     var occurrenceID: UUID? = nil
     /// Set on task reminders: enables the „Erledigt" button.
     var taskID: UUID? = nil
+    /// Times to choose from, as buttons (routines without a fixed time).
+    var choices: [Date] = []
 }
 
 // MARK: - Settings
@@ -51,6 +53,39 @@ struct NotificationSettings {
             evening = time(Self.eveningTimeKey, fallback: DateComponents(hour: 20, minute: 30))
         }
         followUps = defaults.bool(forKey: Self.followUpEnabledKey)
+    }
+}
+
+// MARK: - Briefing time
+
+/// The briefing comes when the user gets up, unless they chose another time.
+@MainActor
+enum BriefingTime {
+    private static let adoptedKey = "donna_briefing_time_adopted"
+
+    /// 7:30, before anything is known.
+    nonisolated static var fallback: Double {
+        Calendar.current.date(from: DateComponents(hour: 7, minute: 30))?.timeIntervalSinceReferenceDate ?? 0
+    }
+
+    private static func minutes(_ date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
+    /// Moves along with the waking time as long as the briefing still follows it.
+    static func wakeTimeChanged(from old: Date?, to new: Date, defaults: UserDefaults = .standard) {
+        let key = NotificationSettings.briefingTimeKey
+        let current = defaults.object(forKey: key) == nil ? nil : Date(timeIntervalSinceReferenceDate: defaults.double(forKey: key))
+        let follows = current.map { minutes($0) == old.map(minutes) || minutes($0) == minutes(Date(timeIntervalSinceReferenceDate: fallback)) } ?? true
+        if follows { defaults.set(new.timeIntervalSinceReferenceDate, forKey: key) }
+    }
+
+    /// For those who set DONNA up before this rule existed.
+    static func adoptWakeTimeOnce(modelContext: ModelContext, defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: adoptedKey), let window = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max(by: { $0.date < $1.date }) else { return }
+        defaults.set(true, forKey: adoptedKey)
+        wakeTimeChanged(from: nil, to: window.wakeTime, defaults: defaults)
     }
 }
 
@@ -102,6 +137,7 @@ enum NotificationPlanner {
             reminders.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
                                    title: routine.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt."))
         }
+        reminders += timeQuestions(modelContext: modelContext, evening: settings.evening, now: now, horizon: horizon)
         for event in events where !event.isAnnual && !event.spansWholeDay {
             let prep = event.prepTimeMinutes ?? 0
             reminders.append(.init(id: "event_reminder_\(event.id.uuidString)",
@@ -140,6 +176,25 @@ enum NotificationPlanner {
         let due: (PlannedNotification) -> Bool = { $0.date > now && $0.date < horizon }
         return (reminders.filter(due).sorted { $0.date < $1.date }.prefix(maxReminders) + daily.filter(due))
             .sorted { $0.date < $1.date }
+    }
+
+    /// „Morgen: Gym. Wann passt es dir?" on the evening before, at the latest an hour before bedtime.
+    private static func timeQuestions(modelContext: ModelContext, evening: DateComponents?, now: Date, horizon: Date) -> [PlannedNotification] {
+        let cal = Calendar.current
+        let window = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+        var minutes = evening.map { ($0.hour ?? 19) * 60 + ($0.minute ?? 0) } ?? 19 * 60
+        if let window, window.isProtected {
+            let bed = cal.component(.hour, from: window.bedtime) * 60 + cal.component(.minute, from: window.bedtime)
+            if bed > 17 * 60 { minutes = min(minutes, bed - 60) }
+        }
+        minutes = max(17 * 60, minutes)
+        return ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).compactMap { occ in
+            guard occ.status == .scheduled, let routine = occ.routine, routine.isActive, routine.isFlexible, !hasTime(occ), occ.scheduledDate < horizon.addingTimeInterval(86_400),
+                  let before = cal.date(byAdding: .day, value: -1, to: occ.scheduledDate),
+                  let fire = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: before), fire > now, fire < horizon else { return nil }
+            return PlannedNotification(id: "flexask_\(occ.id.uuidString)", date: fire, title: "Morgen: \(routine.title)", body: "Wann passt es dir?",
+                                       occurrenceID: occ.id, choices: FlexibleTime.slots(for: occ, modelContext: modelContext, now: now))
+        }
     }
 
     /// V2-S10: nobody is woken by a briefing. During the sleep hours it waits until waking time.

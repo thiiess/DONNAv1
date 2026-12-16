@@ -147,6 +147,8 @@ struct ChatView: View {
             markAllAssistantMessagesRead()
         }
         .onDisappear { speech.stop() }
+        .onChange(of: router.pendingText, initial: true) { _, _ in sendPending() }
+        .onChange(of: session.orchestrator == nil) { _, _ in sendPending() }
         .onChange(of: speech.text) { _, spoken in
             guard !spoken.isEmpty else { return }
             inputText = typedBefore.isEmpty ? spoken : typedBefore + " " + spoken
@@ -185,6 +187,12 @@ struct ChatView: View {
         if speech.isListening { return "Ich höre zu …" }
         guard let orchestrator, orchestrator.phase == .awaitingConsent else { return "Schreib an DONNA …" }
         return orchestrator.makeProposalDraft() == nil ? "Ja oder nein" : "Ja, nein oder „lieber später“"
+    }
+
+    private func sendPending() {
+        guard let text = router.pendingText, orchestrator != nil else { return }
+        router.pendingText = nil
+        send(text)
     }
 
     private func toggleSpeech() {

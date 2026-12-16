@@ -6,6 +6,9 @@ struct RoutineEditorSheet: View {
     private enum Rhythm: String, CaseIterable {
         case daily = "Täglich", weekdays = "Mo–Fr", custom = "Bestimmte Tage"
     }
+    private enum Timing: String, CaseIterable {
+        case fixed = "Feste Uhrzeit", flexible = "Am Vortag fragen", none = "Ohne Uhrzeit"
+    }
 
     let routine: Routine?
 
@@ -14,7 +17,9 @@ struct RoutineEditorSheet: View {
     @State private var category: RoutineCategory
     @State private var rhythm: Rhythm
     @State private var days: Set<Int>
-    @State private var hasTime: Bool
+    @State private var timing: Timing
+    @State private var dayPart: DayPart?
+    private var hasTime: Bool { timing == .fixed }
     @State private var time: Date
     @State private var minutes: Int
 
@@ -23,7 +28,8 @@ struct RoutineEditorSheet: View {
         let cal = Calendar.current
         _title    = State(initialValue: routine?.title ?? "")
         _category = State(initialValue: routine?.category ?? .custom)
-        _hasTime  = State(initialValue: routine.map { $0.preferredTimeOfDay != nil } ?? true)
+        _timing   = State(initialValue: routine.map { $0.isFlexible ? .flexible : $0.preferredTimeOfDay != nil ? .fixed : .none } ?? .fixed)
+        _dayPart  = State(initialValue: routine?.dayPart)
         _time     = State(initialValue: routine?.preferredTimeOfDay
             ?? cal.date(bySettingHour: 18, minute: 0, second: 0, of: .now) ?? .now)
         _minutes  = State(initialValue: routine?.durationMinutes ?? 30)
@@ -61,11 +67,15 @@ struct RoutineEditorSheet: View {
                         }
                     }
                 }
-                Toggle("Feste Uhrzeit", isOn: $hasTime.animation())
+                ChipRow(options: Timing.allCases, label: \.rawValue, selection: $timing.animation())
                 if hasTime {
                     DatePicker("Um", selection: $time, displayedComponents: .hourAndMinute)
+                } else if timing == .flexible {
+                    ChipRow(options: [nil, .morning, .midday, .evening] as [DayPart?], label: { $0?.label.capitalized ?? "Egal wann" }, selection: $dayPart)
                 }
-                Text(hasTime ? "Erinnerung 15 Minuten vorher." : "Ohne Uhrzeit gibt es keine Erinnerung.")
+                Text(hasTime ? "Erinnerung 15 Minuten vorher."
+                     : timing == .flexible ? "Am Abend vorher schlägt DONNA freie Zeiten vor, die zu deinen Terminen passen."
+                     : "Ohne Uhrzeit gibt es keine Erinnerung.")
                     .font(.caption)
                     .foregroundStyle(DS.Colors.textTertiary)
             }
@@ -108,11 +118,13 @@ struct RoutineEditorSheet: View {
         if let routine {
             _ = handler.execute(.updateRoutine(id: routine.id, title: trimmedTitle, frequency: frequency,
                                                preferredTimeOfDay: hasTime ? time : nil, durationMinutes: minutes,
-                                               category: category, weekdays: chosen))
+                                               category: category, weekdays: chosen, isFlexible: timing == .flexible,
+                                               dayPart: timing == .flexible ? dayPart : nil))
         } else {
             _ = handler.execute(.createRoutine(definition: RoutineDefinition(
                 title: trimmedTitle, frequency: frequency, preferredTimeOfDay: hasTime ? time : nil,
-                durationMinutes: minutes, category: category, weekdays: chosen)))
+                durationMinutes: minutes, category: category, weekdays: chosen, isFlexible: timing == .flexible,
+                dayPart: timing == .flexible ? dayPart : nil)))
         }
     }
 }

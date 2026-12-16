@@ -62,6 +62,12 @@ final class InteractionOrchestrator {
     }
     private let persistsCheckIn: Bool
 
+    /// The running conversation about new routines, if any.
+    private(set) var routineSetup: RoutineSetupState? {
+        didSet { if persistsCheckIn { RoutineSetupState.save(routineSetup) } }
+    }
+    private var isInDialog: Bool { checkIn != nil || routineSetup != nil }
+
     // MARK: - Dependencies
 
     private let modelContext: ModelContext
@@ -80,6 +86,10 @@ final class InteractionOrchestrator {
            ((try? modelContext.fetchCount(FetchDescriptor<ChatMessage>())) ?? 0) > 0 {
             checkIn = saved
             quickReplies = WeeklyCheckIn.quickReplies(for: saved, modelContext: modelContext)
+        } else if persistsCheckIn, let saved = RoutineSetupState.load(), let wish = saved.queue.first,
+                  ((try? modelContext.fetchCount(FetchDescriptor<ChatMessage>())) ?? 0) > 0 {
+            routineSetup = saved
+            quickReplies = RoutineSetup.quickReplies(for: wish)
         }
     }
 
@@ -92,7 +102,7 @@ final class InteractionOrchestrator {
     /// The user's last message, if taking it back changes nothing but the chat: DONNA has
     /// answered at most once and nothing was carried out since.
     func retractable(in messages: [ChatMessage]) -> (question: ChatMessage, canRegenerate: Bool)? {
-        guard checkIn == nil, !wasRevised, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+        guard !isInDialog, !wasRevised, let index = messages.lastIndex(where: { $0.role == .user }) else { return nil }
         let question = messages[index], replies = messages[(index + 1)...]
         guard replies.count <= 1, replies.allSatisfy({ $0.actionsJSON == nil }) else { return nil }
         // Answers from the device would be the same again.
@@ -111,6 +121,7 @@ final class InteractionOrchestrator {
         // never a calendar proposal. Checked before everything else.
         if CrisisSupport.detect(userInput) {
             checkIn = nil
+            routineSetup = nil
             lastAssistantMessage = CrisisSupport.answer
             lastReplyIsLocalOnly = true
             phase = .idle
@@ -134,6 +145,30 @@ final class InteractionOrchestrator {
                 return
             }
             checkIn = nil
+        }
+
+        // Setting up routines by talking.
+        if let state = routineSetup {
+            if RoutineSetup.isLater(userInput) {
+                routineSetup = nil
+                lastAssistantMessage = "Kein Problem. Mit „\(RoutineSetup.startLabel)“ geht es jederzeit weiter."
+                lastReplyIsLocalOnly = true
+                phase = .idle
+                return
+            }
+            if !RoutineSetup.isUnrelated(userInput) {
+                await continueSetup(userInput, state: state)
+                return
+            }
+            routineSetup = nil
+        }
+        if RoutineSetup.isStart(userInput) {
+            apply(RoutineSetup.start(RoutineSetup.pendingWishes, modelContext: modelContext))
+            return
+        }
+        if AppRouter.shared.subject == nil, let wish = RoutineSetup.wish(in: userInput) {
+            apply(RoutineSetup.start([wish], modelContext: modelContext))
+            return
         }
 
         // „Merk dir, dass …" is an order, so it is carried out at once, on the device.
@@ -369,6 +404,7 @@ final class InteractionOrchestrator {
     /// Check-in answers and crisis messages are never part of Gemini's history.
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
+        if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
@@ -397,8 +433,49 @@ final class InteractionOrchestrator {
         }
     }
 
+    private func apply(_ reply: RoutineSetup.Reply) {
+        routineSetup = reply.state
+        quickReplies = reply.proposalJSON == nil ? reply.quickReplies : []
+        lastReplyIsLocalOnly = true
+        if let json = reply.proposalJSON {
+            currentProposal = reply.text
+            pendingProposalJSON = json
+            phase = .awaitingConsent
+        } else if reply.state != nil {
+            currentClarification = reply.text
+            phase = .clarifying
+        } else {
+            lastAssistantMessage = reply.text
+            phase = .idle
+        }
+    }
+
+    private func continueSetup(_ text: String, state: RoutineSetupState) async {
+        var next = RoutineSetup.answer(text, state: state)
+        if next == nil, let wish = state.queue.first {
+            next = (try? await ModelChoice.entryChange.answerObject(RoutineSetup.request(text, step: RoutineSetup.step(wish)))).flatMap { RoutineSetup.merge($0, into: state) }
+        }
+        if Swift.Task.isCancelled {
+            quickReplies = state.queue.first.map(RoutineSetup.quickReplies) ?? []
+            lastAssistantMessage = "Abgebrochen."
+            phase = .idle
+            return
+        }
+        if let next { return apply(RoutineSetup.ask(next, modelContext: modelContext)) }
+        var again = state
+        again.misses += 1
+        apply(RoutineSetup.ask(again, modelContext: modelContext, prefix: "Das habe ich nicht verstanden. "))
+    }
+
     /// The proposal card was answered: go on with the next routine or close the check-in.
     private func continueCheckIn(accepted: Bool) {
+        if let setup = routineSetup {
+            clearTransientState()
+            let reply = RoutineSetup.afterProposal(accepted: accepted, state: setup, modelContext: modelContext)
+            _ = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+                content: reply.text, outputType: reply.state == nil ? .interpretation : .clarification, isLocalOnly: true))
+            return apply(reply)
+        }
         guard let state = checkIn else { return }
         clearTransientState()
         let reply = WeeklyCheckIn.afterProposal(accepted: accepted, state: state, modelContext: modelContext)
@@ -412,7 +489,7 @@ final class InteractionOrchestrator {
 
     private func persistSystemMessage(_ text: String) {
         let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: checkIn != nil || isAboutExistingEntry))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: isInDialog || isAboutExistingEntry))
         if case .failure(let error) = result {
             // The chat can't carry the message — surface it through the error banner instead.
             lastError = error.localizedDescription
@@ -488,7 +565,7 @@ final class InteractionOrchestrator {
     /// „ja", „lieber 30 Minuten später", „nein". Changes only the card; the user still confirms.
     func answerProposal(_ text: String) async {
         guard phase == .awaitingConsent else { return }
-        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: checkIn != nil || isAboutExistingEntry))
+        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: isInDialog || isAboutExistingEntry))
         wasRevised = true
         proposalNote = nil
         let draft = makeProposalDraft()
@@ -537,7 +614,7 @@ final class InteractionOrchestrator {
             guard let command = buildCommand(from: action.value) else { return nil }
             // First the command, then the reply: the undo hint belongs to the command.
             switch handler.execute(command) {
-            case .success(let warning): reply(["\(action.label): erledigt.", warning].compactMap { $0 }.joined(separator: " "))
+            case .success(let warning): reply([action.done ?? "\(action.label): erledigt.", warning].compactMap { $0 }.joined(separator: " "))
             case .blocked(let reason):  reply(reason)
             case .failure:              reply("Das geht nicht mehr, der Eintrag hat sich inzwischen geändert.")
             }
@@ -635,7 +712,9 @@ final class InteractionOrchestrator {
                 title: title, frequency: freq,
                 preferredTimeOfDay: preferred, durationMinutes: duration, category: category,
                 // The model counts 1 = Monday, Calendar 1 = Sunday.
-                weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 }
+                weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 },
+                isFlexible: data["isFlexible"] as? Bool ?? false,
+                dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:))
             ))
 
         case "skipRoutine":

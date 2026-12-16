@@ -601,6 +601,12 @@ Umgesetzt am 16.12.2026:
 - [x] V2-S10 ohne Health: Briefing nie vor der Aufwachzeit
 - [x] Bloom B1: Testsammlung mit 24 Sätzen. B2: deutliche Vorwürfe werden auch auf dem iPhone erkannt. B5: „Merk dir, dass …"
 
+Rückmeldung vom ersten Alpha-Abend (16.12.2026):
+- [x] Routinen werden im Chat eingerichtet statt mit geratenen Uhrzeiten angelegt
+- [x] Wechselnde Uhrzeiten: DONNA fragt am Vortag und schlägt freie Zeiten vor
+- [x] Morgenbriefing folgt der Aufstehzeit
+- [x] Farbwechsel ohne Sprung an den Anfang
+
 Bewusst nicht gebaut:
 - Bloom B1 Zerlegung des Prompts in mehrere Aufrufe, B5 automatische Gesprächs-Zusammenfassungen, B6 frei formulierte Mitteilungen: Gemini erlaubt gratis nur etwa 20 Anfragen am Tag, und bei B5/B6 müssten Titel an Gemini gehen. Das Modell auf dem Gerät wurde für B6 getestet und wiederholte sich.
 

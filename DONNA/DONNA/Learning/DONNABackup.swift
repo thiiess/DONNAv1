@@ -78,6 +78,7 @@ struct DONNABackup: Codable {
     func applySettings(to defaults: UserDefaults = .standard) {
         guard let values = try? PropertyListSerialization.propertyList(from: settings, format: nil) as? [String: Any] else { return }
         for key in Self.settingKeys { if let value = values[key] { defaults.set(value, forKey: key) } }
+        ThemeStore.shared.reload()
     }
 }
 

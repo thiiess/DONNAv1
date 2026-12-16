@@ -5,7 +5,7 @@ import SwiftData
 /// with a setting or by turning the same kind down three times (V2-S8).
 enum HintKind: String, Codable, CaseIterable {
     case conflict, routine, series, recovery, someday, checkup
-    case sport, sleep, learning, load, preparation
+    case sport, sleep, learning, load, preparation, timing
 
     /// „Soll ich Hinweise zu … weglassen?"
     var topic: String {
@@ -20,6 +20,7 @@ enum HintKind: String, Codable, CaseIterable {
         case .sleep:    "Schlaf"
         case .learning: "Lernpausen"
         case .load:     "vollen Tagen"
+        case .timing:   "Uhrzeiten von Routinen"
         case .preparation: "Vorbereitung auf Prüfungen und Termine"
         }
     }
@@ -66,10 +67,12 @@ struct HintAction: Codable, Equatable {
     let label: String
     let effect: Effect
     var value = ""
+    /// What DONNA says afterwards; nil = „<label>: erledigt."
+    var done: String? = nil
 
-    static func command(_ label: String, _ json: [String: Any]) -> HintAction {
+    static func command(_ label: String, _ json: [String: Any], done: String? = nil) -> HintAction {
         let data = (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])) ?? Data()
-        return HintAction(label: label, effect: .command, value: String(decoding: data, as: UTF8.self))
+        return HintAction(label: label, effect: .command, value: String(decoding: data, as: UTF8.self), done: done)
     }
     static func reject(_ label: String) -> HintAction { HintAction(label: label, effect: .reject) }
 }

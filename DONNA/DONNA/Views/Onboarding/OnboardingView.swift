@@ -75,38 +75,6 @@ private enum RoutineChoice: String, CaseIterable, Identifiable {
         }
     }
 
-    var defaultDurationMinutes: Int {
-        switch self {
-        case .sport:     return 45
-        case .learning:  return 60
-        case .skincare:  return 15
-        case .nutrition: return 30
-        }
-    }
-
-    var colorHex: String {
-        switch self {
-        case .sport:     return "#FF6B35"
-        case .learning:  return "#4A90D9"
-        case .skincare:  return "#BF5AF2"
-        case .nutrition: return "#30D158"
-        }
-    }
-
-    func preferredTime(for productive: ProductiveTime) -> Date? {
-        let hour: Int
-        switch self {
-        case .sport:
-            hour = (productive == .evening) ? 18 : 7
-        case .learning:
-            hour = productive.preferredStart
-        case .skincare:
-            hour = 8
-        case .nutrition:
-            hour = 7
-        }
-        return Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date())
-    }
 }
 
 // MARK: - OnboardingView
@@ -220,18 +188,19 @@ struct OnboardingView: View {
             _ = handler.execute(.setExplicitPreference(key: pref.key, value: pref.value))
         }
 
-        // Selected starter routines (createRoutine also generates 30 days of occurrences)
-        for choice in selectedRoutines {
-            let definition = RoutineDefinition(
-                title: choice.title,
-                frequency: .daily,
-                preferredTimeOfDay: choice.preferredTime(for: productiveTime),
-                durationMinutes: choice.defaultDurationMinutes,
-                priority: .medium,
-                category: choice.category,
-                colorHex: choice.colorHex
-            )
-            _ = handler.execute(.createRoutine(definition: definition))
+        // How often and when is settled in the chat, not guessed here.
+        if !selectedRoutines.isEmpty {
+            let chosen = RoutineChoice.allCases.filter(selectedRoutines.contains)
+            UserDefaults.standard.set(chosen.map(\.category.rawValue), forKey: RoutineSetup.wishesKey)
+            let names = chosen.map(\.title)
+            let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " und " + (names.last ?? "")
+            _ = handler.execute(.postAssistantMessage(
+                content: "Du möchtest dir regelmäßig Zeit nehmen für \(list). Sollen wir kurz klären, wie oft und wann?",
+                outputType: .interpretation, isLocalOnly: true,
+                actionsJSON: HintPayload(kind: .timing, actions: [
+                    HintAction(label: "Ja, gern", effect: .say, value: RoutineSetup.startLabel),
+                    HintAction(label: "Später", effect: .close),
+                ]).json))
         }
 
         completed = true
@@ -342,8 +311,8 @@ private struct RoutinesStep: View {
         VStack(spacing: DS.Spacing.section) {
             StepHeader(
                 icon: "arrow.clockwise",
-                title: "Erste Routinen",
-                subtitle: "Wähle aus, was regelmäßig vorkommen soll.\nAlles lässt sich später ändern."
+                title: "Was soll regelmäßig vorkommen?",
+                subtitle: "Wie oft und wann, klärst du gleich mit DONNA im Chat."
             )
 
             VStack(spacing: DS.Spacing.vertical) {

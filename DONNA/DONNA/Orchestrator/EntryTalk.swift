@@ -205,6 +205,16 @@ enum EntryTalk {
         case .rename:
             return c.title.flatMap { make("Routine „\(routine.title)“ in „\($0)“ umbenennen?", ["type": "updateRoutine", "routineID": id, "routineTitle": routine.title, "newTitle": $0]) }
         case .move:
+            if routine.isFlexible, c.hour != nil {
+                // „Gym morgen um 18 Uhr": the time for one day, the routine stays open.
+                let next = routine.occurrences.filter { $0.status == .scheduled && $0.scheduledDate >= cal.startOfDay(for: now) }.sorted { $0.scheduledDate < $1.scheduledDate }
+                guard let occ = c.day.map({ day in next.first { cal.isDate($0.scheduledDate, inSameDayAs: day) } }) ?? next.first,
+                      let start = moved(occ.scheduledDate, by: c) else { return nil }
+                return make("„\(routine.title)“ am \(day(start)) um \(clock(start)) Uhr?", [
+                    "type": "moveOccurrence", "occurrenceID": occ.id.uuidString, "date": DateFormatter.isoDate.string(from: start),
+                    "startHour": cal.component(.hour, from: start), "startMinute": cal.component(.minute, from: start),
+                ])
+            }
             if c.day != nil || c.shiftMinutes != nil {
                 // A day or „eine Stunde später" is about today's entry, not about the routine.
                 guard let today, NotificationPlanner.hasTime(today) || c.hour != nil, let start = moved(today.scheduledDate, by: c) else { return nil }

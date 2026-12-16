@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 
 // MARK: - Themes
@@ -11,11 +12,9 @@ enum DONNATheme: String, CaseIterable, Identifiable {
     static let storageKey = "donna_theme"
     static let `default`: DONNATheme = .bernstein
 
-    /// Read on every access, so views pick up a change on their next render. The app
-    /// root re-creates the view tree when the stored theme changes (see DONNAApp).
-    static var current: DONNATheme {
-        UserDefaults.standard.string(forKey: storageKey).flatMap(DONNATheme.init(rawValue:)) ?? .default
-    }
+    /// Observed: every view that reads a colour redraws when the theme changes, in place.
+    /// (Rebuilding the whole tree threw the user back to the top of the screen.)
+    static var current: DONNATheme { ThemeStore.shared.theme }
 
     var id: String { rawValue }
 
@@ -49,6 +48,22 @@ enum DONNATheme: String, CaseIterable, Identifiable {
     var surface: Color    { Color(hex: palette.2) }
     var elevated: Color   { Color(hex: palette.3) }
     var bubble: Color     { Color(hex: palette.4) }
+}
+
+@Observable
+final class ThemeStore {
+    static let shared = ThemeStore()
+    private(set) var theme: DONNATheme = stored
+
+    private static var stored: DONNATheme {
+        UserDefaults.standard.string(forKey: DONNATheme.storageKey).flatMap(DONNATheme.init(rawValue:)) ?? .default
+    }
+    func select(_ theme: DONNATheme) {
+        UserDefaults.standard.set(theme.rawValue, forKey: DONNATheme.storageKey)
+        self.theme = theme
+    }
+    /// After an import wrote the settings.
+    func reload() { theme = Self.stored }
 }
 
 // MARK: - Design System

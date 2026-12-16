@@ -65,6 +65,13 @@ final class AppRouter {
 
     var tab: AppTab = .donna
     var subject: ChatSubject?
+    /// A sentence another tab wants to start the chat with.
+    var pendingText: String?
+
+    func say(_ text: String) {
+        pendingText = text
+        tab = .donna
+    }
 
     func ask(about subject: ChatSubject) {
         self.subject = subject
@@ -75,7 +82,7 @@ final class AppRouter {
     func open(notification id: String) {
         let targets: [(String, AppTab)] = [
             ("event_", .calendar), ("evening_", .calendar), ("task_", .tasks),
-            ("routine_", .routines), ("morning_", .donna), ("weekly_", .donna),
+            ("routine_", .routines), ("flexask_", .donna), ("morning_", .donna), ("weekly_", .donna),
         ]
         if let target = targets.first(where: { id.hasPrefix($0.0) })?.1 { tab = target }
     }

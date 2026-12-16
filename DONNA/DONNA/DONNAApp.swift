@@ -14,8 +14,6 @@ import BackgroundTasks
 @main
 struct DONNAApp: App {
     @AppStorage("donna_onboarding_completed") private var onboardingCompleted = false
-    /// Changing the theme rebuilds the view tree so every DS colour is read fresh.
-    @AppStorage(DONNATheme.storageKey) private var themeRaw = DONNATheme.default.rawValue
     @Environment(\.scenePhase) private var scenePhase
     @State private var lastRefresh = Date.distantPast
 
@@ -51,7 +49,6 @@ struct DONNAApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .id(themeRaw)
                 .tint(DS.Colors.warmAccent)
                 .overlay { NightDimming() }
                 .preferredColorScheme(.dark)
@@ -73,7 +70,7 @@ struct DONNAApp: App {
                     OnboardingView()
                         .modelContainer(sharedModelContainer)
                 }
-                .onChange(of: themeRaw) { _, _ in
+                .onChange(of: ThemeStore.shared.theme) { _, _ in
                     WidgetBridge.refresh(modelContext: sharedModelContainer.mainContext)
                 }
                 // Tapping a widget: donna://calendar
@@ -146,6 +143,7 @@ struct DONNAApp: App {
     @MainActor
     private func runProactiveMonitor() {
         lastRefresh = Date()
+        BriefingTime.adoptWakeTimeOnce(modelContext: sharedModelContainer.mainContext)
         ExternalCalendars.shared.refresh()
         let context = sharedModelContainer.mainContext
         // First of all, before anything touches the data.

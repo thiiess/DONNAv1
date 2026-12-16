@@ -112,7 +112,11 @@ extension ProposalDraft {
             return true
         case .routine, .routineUpdate:
             guard change.day == nil, change.shiftMinutes.map({ abs($0) < 1440 }) ?? true else { return false }
-            if let minutes = change.durationMinutes { durationMinutes = minutes } else { start = moved(start) }
+            if let minutes = change.durationMinutes { durationMinutes = minutes } else {
+                guard !isFlexible || change.hour != nil else { return false }
+                start = moved(start)
+                isFlexible = false
+            }
             return true
         case .sleep:
             return false

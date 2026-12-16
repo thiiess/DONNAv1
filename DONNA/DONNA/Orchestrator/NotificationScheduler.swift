@@ -102,7 +102,7 @@ final class NotificationScheduler: @unchecked Sendable {
             content.body = item.body
             content.sound = .default
             if let id = item.occurrenceID {
-                content.categoryIdentifier = NotificationActionHandler.category
+                content.categoryIdentifier = item.id.hasPrefix("flexask_") ? item.id : NotificationActionHandler.category
                 content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
             } else if let id = item.taskID {
                 content.categoryIdentifier = NotificationActionHandler.taskCategory
@@ -111,6 +111,7 @@ final class NotificationScheduler: @unchecked Sendable {
             schedule(identifier: item.id, content: content, at: item.date)
         }
         defaults.set(planned.map(\.id), forKey: Self.reminderIDsKey)
+        NotificationActionHandler.shared.registerCategories(questions: planned.filter { $0.id.hasPrefix("flexask_") })
         removeOrphans(keeping: Set(planned.map(\.id)))
     }
 
@@ -129,7 +130,7 @@ final class NotificationScheduler: @unchecked Sendable {
     }
 
     /// Identifiers NotificationPlanner creates. `morning_briefing` (legacy) is included.
-    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "event_reminder_", "morning_", "evening_"]
+    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "flexask_", "event_reminder_", "morning_", "evening_"]
 
     /// Clears „Wie lief es?" from the notification centre once the routine was settled in the app.
     @MainActor

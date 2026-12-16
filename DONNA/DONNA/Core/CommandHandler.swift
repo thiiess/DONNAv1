@@ -43,6 +43,8 @@ struct RoutineDefinition {
     var maxSkipsBeforeWarning: Int
     /// Calendar weekdays (1 = Sunday), only for `.custom`.
     var weekdays: [Int]
+    var isFlexible = false
+    var dayPart: DayPart?
 
     init(
         title: String,
@@ -53,7 +55,9 @@ struct RoutineDefinition {
         category: RoutineCategory = .custom,
         colorHex: String = "#FFFFFF",
         maxSkipsBeforeWarning: Int = 2,
-        weekdays: [Int] = []
+        weekdays: [Int] = [],
+        isFlexible: Bool = false,
+        dayPart: DayPart? = nil
     ) {
         self.title = title
         self.frequency = frequency
@@ -64,6 +68,8 @@ struct RoutineDefinition {
         self.colorHex = colorHex
         self.maxSkipsBeforeWarning = maxSkipsBeforeWarning
         self.weekdays = weekdays
+        self.isFlexible = isFlexible
+        self.dayPart = dayPart
     }
 }
 
@@ -98,7 +104,7 @@ enum DONNACommand {
 
     // Routines
     case createRoutine(definition: RoutineDefinition)
-    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil)
+    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil)
     /// Pausing keeps the history and drops the planned days; resuming plans them again.
     case setRoutineActive(id: UUID, active: Bool)
     case deleteRoutine(id: UUID)
@@ -313,7 +319,7 @@ final class CommandHandler {
             guard let seriesID = all.first(where: { $0.id == id })?.seriesID else { return nil }
             return .calendarEvents(all.filter { $0.seriesID == seriesID }.map { $0.snapshot() })
 
-        case let .updateRoutine(id, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
+        case let .updateRoutine(id, _, _, _, _, _, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
             return .routine(routine.snapshot(), occurrences: routine.occurrences.map { $0.snapshot() })
 
@@ -391,9 +397,9 @@ final class CommandHandler {
 
         case let .createRoutine(definition):
             return handleCreateRoutine(definition: definition)
-        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays):
+        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays, isFlexible, dayPart):
             return handleUpdateRoutine(id: id, title: title, frequency: frequency, preferredTimeOfDay: preferredTimeOfDay,
-                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays)
+                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays, isFlexible: isFlexible, dayPart: dayPart)
         case let .setRoutineActive(id, active):
             return handleSetRoutineActive(id: id, active: active)
         case let .deleteRoutine(id):
@@ -880,6 +886,8 @@ final class CommandHandler {
             maxSkipsBeforeWarning: definition.maxSkipsBeforeWarning,
             weekdays: definition.weekdays
         )
+        routine.isFlexible = definition.isFlexible && definition.preferredTimeOfDay == nil
+        routine.dayPartRaw = definition.dayPart?.rawValue
         modelContext.insert(routine)
         createdObject = (.routine, routine.id)
         let now = Date()
@@ -892,7 +900,7 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil) -> CommandResult {
+    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<Routine>()),
               let routine = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
@@ -903,7 +911,11 @@ final class CommandHandler {
         if let category { routine.category = category }
         routine.title = title
         routine.frequency = frequency
+        let hadNoTime = routine.preferredTimeOfDay == nil
         routine.preferredTimeOfDay = preferredTimeOfDay
+        // A fixed time ends the asking.
+        if preferredTimeOfDay != nil { routine.isFlexible = false } else if let isFlexible { routine.isFlexible = isFlexible }
+        if isFlexible != nil { routine.dayPartRaw = dayPart?.rawValue }
         if let durationMinutes {
             routine.durationMinutes = durationMinutes
         }
@@ -918,7 +930,8 @@ final class CommandHandler {
                     occ.scheduledDate = moved
                 }
             }
-        } else {
+        } else if !hadNoTime {
+            // Times picked for single days stay when only title or length changed.
             // "No fixed time" is stored as midnight (see NotificationPlanner.hasTime).
             for occ in routine.occurrences where occ.status == .scheduled {
                 occ.scheduledDate = Calendar.current.startOfDay(for: occ.scheduledDate)
@@ -1075,6 +1088,9 @@ final class CommandHandler {
 
     private func handleSetSleepWindow(bedtime: Date, wakeTime: Date, isProtected: Bool) -> CommandResult {
         // The exact moment, not the day: the newest window counts, also after two changes in one day.
+        if !TestEnvironment.isIsolated {
+            BriefingTime.wakeTimeChanged(from: fetchSleepWindows().max { $0.date < $1.date }?.wakeTime, to: wakeTime)
+        }
         let window = SleepWindow(date: Date(), bedtime: bedtime, wakeTime: wakeTime, isProtected: isProtected)
         modelContext.insert(window)
         createdObject = (.sleepWindow, window.id)

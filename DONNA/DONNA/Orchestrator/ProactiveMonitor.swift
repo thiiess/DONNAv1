@@ -43,6 +43,7 @@ final class ProactiveMonitor {
                 // … or when its buttons are still waiting for an answer from today.
                 || ($0.actionsJSON != nil && Date().timeIntervalSince($0.timestamp) < 86_400)) }
         runLearningCycle(modelContext: modelContext)
+        askForTimes(modelContext: modelContext)
         detectCalendarConflicts(modelContext: modelContext)
         detectForgottenRoutines(modelContext: modelContext)
         detectRecoveryPattern(modelContext: modelContext)
@@ -54,6 +55,13 @@ final class ProactiveMonitor {
         if let hint = Preparation.learningHabit(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         postNightNoteIfLate(modelContext: modelContext)
         reaskUnansweredQuestion(modelContext: modelContext)
+    }
+
+    /// Also called when the user taps the evening question.
+    func askForTimes(modelContext: ModelContext, now: Date = Date()) {
+        guard let open = FlexibleTime.openQuestion(modelContext: modelContext, now: now),
+              let hint = FlexibleTime.hint(for: open, modelContext: modelContext, now: now) else { return }
+        post(hint, modelContext: modelContext)
     }
 
     // MARK: - Context memory: re-ask once (V2-S3)
@@ -349,8 +357,7 @@ final class ProactiveMonitor {
         if defaults.object(forKey: Self.briefingTimeKey) != nil {
             interval = defaults.double(forKey: Self.briefingTimeKey)
         } else {
-            var c = DateComponents(); c.hour = 7; c.minute = 30
-            interval = Calendar.current.date(from: c)?.timeIntervalSinceReferenceDate ?? 0
+            interval = BriefingTime.fallback
         }
 
         let cal = Calendar.current

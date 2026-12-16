@@ -92,6 +92,7 @@ final class InternalAssistantClient {
     updateRoutine: nur Felder setzen, die der Nutzer ändern will, alle anderen auf null.
     Beim Verschieben einer Routine NICHT nach der Dauer fragen – die vorhandene Dauer bleibt (durationMinutes: null).
     createRoutine nur, wenn der Nutzer ausdrücklich eine NEUE Routine anlegen will.
+    Wechselnde Uhrzeit ("mal morgens, mal abends", "flexibel") → isFlexible: true und keine Uhrzeit. Sonst isFlexible: null.
     Routine an bestimmten Wochentagen ("montags und donnerstags Gym") → frequency: "custom" und weekdays als Liste, 1 = Montag bis 7 = Sonntag. Sonst weekdays: null.
 
     AUFGABEN:
@@ -307,6 +308,7 @@ final class InternalAssistantClient {
             "frequency": nullable("string"), "durationMinutes": nullable("integer"),
             "category": nullable("string"),
             "preferredTimeHour": nullable("integer"), "preferredTimeMinute": nullable("integer"),
+            "isFlexible": nullable("boolean"),
             "routineTitle": nullable("string"), "reason": nullable("string"),
             "bedtimeHour": nullable("integer"), "bedtimeMinute": nullable("integer"),
             "wakeHour": nullable("integer"), "wakeMinute": nullable("integer")

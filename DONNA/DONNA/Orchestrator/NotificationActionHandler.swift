@@ -12,6 +12,7 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     static let category = "routine_followup"
     static let doneAction = "routine_done"
     static let skipAction = "routine_skip"
+    static let slotPrefix = "slot_"
     static let occurrenceKey = "occurrenceID"
     static let taskCategory = "task_reminder"
     static let taskKey = "taskID"
@@ -21,9 +22,22 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     /// Must run in App.init: iOS may launch DONNA in the background just for a button.
     @MainActor func install(container: ModelContainer) {
         self.container = container
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.setNotificationCategories([
+        UNUserNotificationCenter.current().delegate = self
+        registerCategories(questions: [])
+    }
+
+    /// Each evening question has its own buttons, with the times that were free when it was planned.
+    @MainActor func registerCategories(questions: [PlannedNotification]) {
+        guard !TestEnvironment.isRunningTests else { return }
+        let asked = questions.map { question in
+            UNNotificationCategory(
+                identifier: question.id,
+                actions: question.choices.map { UNNotificationAction(identifier: Self.slotPrefix + String(Int($0.timeIntervalSince1970)), title: FlexibleTime.clock($0)) }
+                    + [UNNotificationAction(identifier: Self.skipAction, title: "Morgen nicht")],
+                intentIdentifiers: []
+            )
+        }
+        UNUserNotificationCenter.current().setNotificationCategories(Set(asked + [
             UNNotificationCategory(
                 identifier: Self.category,
                 actions: [
@@ -37,7 +51,7 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
                 actions: [UNNotificationAction(identifier: Self.doneAction, title: "Erledigt")],
                 intentIdentifiers: []
             ),
-        ])
+        ]))
     }
 
     /// Ignores occurrences that were already settled in the app in the meantime.
@@ -49,6 +63,9 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         switch action {
         case doneAction: _ = handler.execute(.completeOccurrence(id: occurrenceID))
         case skipAction: _ = handler.execute(.skipOccurrence(id: occurrenceID, reason: nil))
+        case let slot where slot.hasPrefix(slotPrefix):
+            guard let seconds = TimeInterval(slot.dropFirst(slotPrefix.count)) else { return }
+            _ = handler.execute(.rescheduleOccurrence(id: occurrenceID, newDate: Date(timeIntervalSince1970: seconds)))
         default: break
         }
     }
@@ -79,6 +96,7 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         await MainActor.run {
             if action == UNNotificationDefaultActionIdentifier { AppRouter.shared.open(notification: identifier) }
             guard let context = Self.shared.container?.mainContext else { return }
+            if action == UNNotificationDefaultActionIdentifier, identifier.hasPrefix("flexask_") { ProactiveMonitor().askForTimes(modelContext: context) }
             if let occurrence { Self.apply(action: action, occurrenceID: occurrence, modelContext: context) }
             if let task, action == Self.doneAction { Self.completeTask(task, modelContext: context) }
         }
