@@ -41,7 +41,7 @@ enum Preparation {
                             actions: [.command("\(slots.count) Termine eintragen", [
                                 "type": "createEvents", "title": "Lernen: \(event.title)",
                                 "events": slots.map { ["start": $0.start.timeIntervalSince1970, "end": $0.end.timeIntervalSince1970] },
-                            ]), .reject("Nicht nötig")])
+                            ]), .reject("Nicht nötig")], day: event.startTime, entries: [event.id])
             }
             if matches(event.title, occasions), (2...10).contains(days),
                !tasks.contains(where: { $0.title.lowercased().contains(event.title.lowercased()) }),
@@ -50,7 +50,7 @@ enum Preparation {
                             text: "„\(event.title)“ ist in \(days) Tagen. Soll ich eine Aufgabe zur Vorbereitung anlegen, fällig am \(day(due))?",
                             actions: [.command("Aufgabe anlegen", [
                                 "type": "createTask", "title": "\(event.title) vorbereiten", "dueDate": DateFormatter.isoDate.string(from: due), "priority": "none",
-                            ]), .reject("Nicht nötig")])
+                            ]), .reject("Nicht nötig")], day: event.startTime, entries: [event.id])
             }
         }
         return nil

@@ -9,6 +9,8 @@ struct SkySnapshot: Codable, Equatable {
     var older: Int = 0
     var accentHex = "#E8A06A"
     var backgroundHex = "#16120F"
+    /// What stays in the sky; nil in files from before.
+    var finds: [SkyFind]?
 
     static let retainedDays = 14
 
@@ -67,6 +69,8 @@ struct Sky: Equatable {
         var size: Double
         /// 0 = six days ago … 6 = today; nil = distant star.
         var day: Int?
+        /// Decides shape and colour.
+        var seed: UInt64 = 0
         /// The first star of each day carries the constellation line.
         var isAnchor = false
     }
@@ -80,8 +84,13 @@ struct Sky: Equatable {
         others.map { abs($0.v - p.v) + 0.2 * abs($0.u - p.u) }.min() ?? 1
     }
 
+    static func seed(_ moment: Date) -> UInt64 { UInt64(bitPattern: Int64(moment.timeIntervalSince1970)) }
+
     var week: [Star]
     var distant: [Star]
+    var finds: [SkyFind] = []
+    /// 0…1: a faint band that grows with everything ever done.
+    var milkyWay = 0.0
 
     init(snapshot: SkySnapshot, at date: Date) {
         let cal = Calendar.current
@@ -93,7 +102,7 @@ struct Sky: Equatable {
             let ago = cal.dateComponents([.day], from: cal.startOfDay(for: moment), to: today).day ?? 0
             guard ago < 7 else { aged += 1; continue }
             let day = 6 - ago
-            var random = SeededRandom(seed: UInt64(bitPattern: Int64(moment.timeIntervalSince1970)))
+            var random = SeededRandom(seed: Self.seed(moment))
             let size = 0.75 + 0.5 * random.next()
             // Stars of one day share a narrow column: of a few candidates, take the one
             // farthest from those already there.
@@ -111,14 +120,17 @@ struct Sky: Equatable {
                 y: Self.weekTop + Self.weekHeight * spot.v,
                 size: size,
                 day: day,
+                seed: Self.seed(moment),
                 isAnchor: neighbours.isEmpty
             ))
         }
         self.week = week
         distant = (0..<min(aged, Self.maxDistant)).map { index in
             var random = SeededRandom(seed: UInt64(index) &* 7919 &+ 17)
-            return Star(x: random.next(), y: 0.04 + 0.70 * random.next(), size: 0.3 + 0.7 * random.next())
+            return Star(x: random.next(), y: 0.04 + 0.70 * random.next(), size: 0.3 + 0.7 * random.next(), seed: UInt64(index))
         }
+        finds = snapshot.finds ?? []
+        milkyWay = aged < 30 ? 0 : min(1, Double(aged) / 300)
     }
 
     var accessibilityText: String {

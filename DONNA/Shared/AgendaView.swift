@@ -18,7 +18,8 @@ struct AgendaView: View {
         let today = plan.upcoming(on: date, at: date)
         VStack(alignment: .leading, spacing: size == .small ? 6 : 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(date, format: style(.dateTime.weekday(size == .small ? .abbreviated : .wide).day().month(size == .small ? .defaultDigits : .wide)))
+                // As text: `Text(_:format:)` would take the language of the widget's surroundings („Wed").
+                Text(date.formatted(style(.dateTime.weekday(size == .small ? .abbreviated : .wide).day().month(size == .small ? .defaultDigits : .wide))))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(accent)
                 Spacer(minLength: 0)
@@ -41,7 +42,8 @@ struct AgendaView: View {
             Text(next.title).font(.subheadline.weight(.medium)).foregroundStyle(primary).lineLimit(2).privacySensitive()
             if today.count > 1 {
                 Spacer(minLength: 0)
-                Text("danach \(DayPlan.clock(today[1].start))").font(.caption).foregroundStyle(secondary)
+                Text("danach \(DayPlan.clock(today[1].start))").font(.caption2).foregroundStyle(secondary)
+                Text(today[1].title).font(.caption.weight(.medium)).foregroundStyle(secondary).lineLimit(1).privacySensitive()
             }
         } else {
             Text("Heute steht nichts mehr an.").font(.subheadline).foregroundStyle(primary)

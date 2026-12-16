@@ -137,6 +137,8 @@ enum DONNACommand {
     // Preferences & Profile
     case confirmPreference(key: String, value: String)
     case setExplicitPreference(key: String, value: String)
+    /// The find of a week. Not undoable: taking it back would only mean drawing again.
+    case keepSkyFind(key: String, value: String)
     case deleteLearnedItem(key: String)
     /// Stores what the user agreed to let DONNA remember after a check-in. Not undoable, so
     /// it cannot replace the undo of the routine change right before; deletable in Settings.
@@ -152,7 +154,7 @@ enum DONNACommand {
     case postUserMessage(content: String, isLocalOnly: Bool = false)
     /// Inserts an assistant-authored ChatMessage (e.g. the morning briefing).
     /// Routed through CommandHandler so all persistent writes stay in one place.
-    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false, actionsJSON: String? = nil)
+    case postAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool = false, isLocalOnly: Bool = false, actionsJSON: String? = nil, tab: String? = nil)
     /// Removes the buttons below one of DONNA's messages after one was tapped.
     case resolveHint(id: UUID)
     /// Deletes a chat message and everything after it (edit and regenerate).
@@ -302,6 +304,7 @@ final class CommandHandler {
         case .rescheduleOccurrence, .moveToTomorrow: return "Routine geändert"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
         case .startRecoveryDay:         return "Erholungstag"
+        case .keepSkyFind: return nil
         case .confirmPreference,
              .setExplicitPreference:    return "Präferenz gespeichert"
         case .deleteLearnedItem:        return "Präferenz gelöscht"
@@ -441,7 +444,7 @@ final class CommandHandler {
 
         case let .confirmPreference(key, value):
             return handleConfirmPreference(key: key, value: value)
-        case let .setExplicitPreference(key, value):
+        case let .setExplicitPreference(key, value), let .keepSkyFind(key, value):
             return handleSetExplicitPreference(key: key, value: value)
         case let .deleteLearnedItem(key):
             return handleDeleteLearnedItem(key: key)
@@ -455,8 +458,8 @@ final class CommandHandler {
 
         case let .postUserMessage(content, isLocalOnly):
             return handlePostUserMessage(content: content, isLocalOnly: isLocalOnly)
-        case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly, actionsJSON):
-            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly, actionsJSON: actionsJSON)
+        case let .postAssistantMessage(content, outputType, isBriefing, isLocalOnly, actionsJSON, tab):
+            return handlePostAssistantMessage(content: content, outputType: outputType, isBriefing: isBriefing, isLocalOnly: isLocalOnly, actionsJSON: actionsJSON, tab: tab)
         case let .deleteMessages(id):
             let messages = fetchAll(ChatMessage.self)
             guard let first = messages.first(where: { $0.id == id }) else { return .failure(.notFound(id: id)) }
@@ -1260,10 +1263,11 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool, actionsJSON: String?) -> CommandResult {
-        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: false, isBriefing: isBriefing,
-                                  isLocalOnly: isLocalOnly || ExternalCalendars.shared.isQuoted(in: content))
+    private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool, actionsJSON: String?, tab: String?) -> CommandResult {
+        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: tab != nil, isBriefing: isBriefing,
+                                  isLocalOnly: isLocalOnly || tab != nil || ExternalCalendars.shared.isQuoted(in: content))
         message.actionsJSON = actionsJSON
+        message.tabRaw = tab
         modelContext.insert(message)
         return persist()
     }

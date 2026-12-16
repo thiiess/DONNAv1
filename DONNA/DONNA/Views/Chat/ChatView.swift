@@ -30,7 +30,10 @@ struct ChatView: View {
         VStack(spacing: 0) {
             BriefingCardView()
             // Not while typing (on a phone the keyboard needs the room), and one question at a time.
-            if !hidesQuestion, orchestrator?.phase != .awaitingConsent { OpenQuestionCard() }
+            if !hidesQuestion, orchestrator?.phase != .awaitingConsent {
+                WeekFindCard()
+                OpenQuestionCard()
+            }
 
             if let orchestrator {
                 ChatMessageList(orchestrator: orchestrator, isSending: isSending) { action, message in
@@ -284,7 +287,7 @@ struct ChatView: View {
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
         // Error notices are stored as assistant messages; feeding them back to Gemini as
         // model turns would teach it to answer with error text, so they stay out of the history.
-        let history = Array(allMessages.filter { !Self.isErrorNotice($0) }.suffix(30))
+        let history = Array(allMessages.filter { !Self.isErrorNotice($0) && $0.tabRaw == nil }.suffix(30))
 
         _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: orchestrator.staysLocal(text)))
 
@@ -340,7 +343,7 @@ private struct ChatMessageList: View {
     // Briefing messages are surfaced as a pinned card (BriefingCardView), so they are
     // excluded from the chronological feed to avoid a duplicate bubble.
     @Query(
-        filter: #Predicate<ChatMessage> { !$0.isBriefing },
+        filter: #Predicate<ChatMessage> { !$0.isBriefing && $0.tabRaw == nil },
         sort: \ChatMessage.timestamp
     ) private var messages: [ChatMessage]
     let orchestrator: InteractionOrchestrator

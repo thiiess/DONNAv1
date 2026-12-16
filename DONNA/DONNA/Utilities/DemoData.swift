@@ -37,9 +37,14 @@ enum DemoData {
         if let bike = ((try? context.fetch(FetchDescriptor<DONNATask>())) ?? []).first(where: { $0.title == "Fahrrad reparieren" }) {
             _ = h.execute(.createTask(title: "Radtour planen", dueDate: nil, priority: .none, blockedBy: bike.id))
         }
+        if UserDefaults.standard.bool(forKey: "donna_learn") {
+            let start = Date().addingTimeInterval(-40 * 60)
+            _ = h.execute(.createEvent(title: "Lernen Statistik", start: start, end: start.addingTimeInterval(4 * 3600), locked: false, notes: nil))
+        }
         if UserDefaults.standard.bool(forKey: "donna_hint") {
             _ = h.execute(.postAssistantMessage(content: "„Mittag mit Jonas“ und „Schicht im Café“ überschneiden sich heute. Soll einer davon verschoben werden?", outputType: .proposal, isLocalOnly: true,
-                actionsJSON: HintPayload(kind: .conflict, actions: [HintAction(label: "„Mittag mit Jonas“ auf 12:00", effect: .close), .reject("So lassen")]).json))
+                actionsJSON: HintPayload(kind: .conflict, actions: [HintAction(label: "„Mittag mit Jonas“ auf 12:00", effect: .close), .reject("So lassen")], day: at(0, 13),
+                                         entries: ((try? context.fetch(FetchDescriptor<CalendarEvent>())) ?? []).filter { $0.title == "Mittag mit Jonas" }.map(\.id)).json, tab: AppTab.calendar.rawValue))
         }
         for (title, category, frequency, hour, minutes, days) in [
             ("Sport", RoutineCategory.sport, RoutineFrequency.custom, 17, 45, [1, 2, 3, 4, 5, 6, 7]),
@@ -64,11 +69,20 @@ enum DemoData {
             (id: "c", title: "Semesterferien", start: cal.startOfDay(for: at(2, 0)), end: cal.startOfDay(for: at(4, 0)), isAllDay: true, calendar: "Uni", place: nil),
         ])
         #if os(iOS)
-        if UserDefaults.standard.bool(forKey: "donna_live") {
+        if UserDefaults.standard.bool(forKey: "donna_live"), UserDefaults.standard.bool(forKey: "donna_learn") {
+            LearnControl.isSilent = false
+            LearnBoard.shared.sync(modelContext: context)
+        } else if UserDefaults.standard.bool(forKey: "donna_live") {
             let start = Date().addingTimeInterval(20 * 60)
             LiveActivities.sync(DayPlan(items: [.init(id: UUID(), title: "Seminar CHI", start: start, end: start.addingTimeInterval(5400), hasTime: true, kind: .event)]))
         }
         #endif
+        if UserDefaults.standard.bool(forKey: "donna_finds") {
+            for (index, kind) in [SkyFind.Kind.moon, .comet, .ringPlanet, .nebula, .galaxy, .blackHole, .gasGiant].enumerated() {
+                let find = SkyFind(week: "2026-W\(10 + index)", kind: kind, seed: index * 37 + 5)
+                _ = h.execute(.keepSkyFind(key: SkyReward.keyPrefix + find.week, value: String(decoding: (try? JSONEncoder().encode(find)) ?? Data(), as: UTF8.self)))
+            }
+        }
         try? context.save()
         DONNAUndoManager.shared.clear()
     }
@@ -96,6 +110,9 @@ struct DemoSheet: ViewModifier {
             case "routineEdit": DemoPick<Routine> { RoutineEditorSheet(routine: $0) } match: { $0.title == "Gym" }
             case "routineDetail": NavigationStack { DemoPick<Routine> { RoutineDetailView(routine: $0) } match: { $0.title == "Sport" } }
             case "widget": DemoWidgets()
+            case "sky": SkyScreen()
+            case "finds": DemoFinds()
+            case "find": WeekFindScreen(waiting: .init(week: "demo", stars: (0..<12).map { Date().addingTimeInterval(Double($0) * -50_123) })).frame(minWidth: 380, minHeight: 640)
             case "sports": SportTypesSheet()
             case "external":
                 if let event = ExternalCalendars.shared.events.first { ExternalEventSheet(event: event) }
@@ -171,6 +188,28 @@ struct DemoWidgets: View {
         }
         .background(Color.gray)
         .frame(minWidth: 380, minHeight: 720)
+    }
+}
+#endif
+
+#if DEBUG
+/// Every find and a handful of stars side by side.
+private struct DemoFinds: View {
+    var body: some View {
+        VStack {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5)) {
+                ForEach(Array(SkyFind.Kind.allCases.enumerated()), id: \.offset) { index, kind in
+                    VStack { SkyFindView(find: .init(week: kind.rawValue, kind: kind, seed: index * 91 + 3)).frame(width: 150, height: 130); Text(kind.title).font(.caption) }
+                }
+            }
+            Canvas { context, _ in
+                for i in 0..<24 {
+                    SkyArt.star(context, at: CGPoint(x: 30 + (i % 12) * 62, y: 30 + (i / 12) * 60), radius: 6, seed: UInt64(i * 7717), brush: .init(accent: DS.Colors.warmAccent))
+                }
+            }
+            .frame(height: 120)
+        }
+        .padding().background(Color(skyHex: "#0A0E1C")).frame(width: 800, height: 660)
     }
 }
 #endif

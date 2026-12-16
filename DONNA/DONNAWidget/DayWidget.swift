@@ -31,6 +31,7 @@ struct DayWidgetView: View {
 
     var body: some View {
         content
+            .environment(\.locale, Locale(identifier: "de_DE"))
             .widgetURL(URL(string: "donna://calendar"))
             .containerBackground(for: .widget) { Color(skyHex: entry.plan.backgroundHex) }
     }

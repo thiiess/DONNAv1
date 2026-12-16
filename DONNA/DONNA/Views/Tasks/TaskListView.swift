@@ -123,6 +123,7 @@ struct TaskListView: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(DS.Colors.appBackground)
+                    .safeAreaInset(edge: .top, spacing: 0) { HintCard(tab: .tasks) }
                 }
             }
             .donnaTitle("Aufgaben")

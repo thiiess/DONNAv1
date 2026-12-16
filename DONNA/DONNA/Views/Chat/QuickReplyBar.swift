@@ -13,7 +13,7 @@ struct QuickReplyBar: View {
         self.replies = replies
         self.onPick = onPick
         var descriptor = FetchDescriptor<ChatMessage>(
-            predicate: #Predicate { !$0.isBriefing },
+            predicate: #Predicate { !$0.isBriefing && $0.tabRaw == nil },
             sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
         )
         descriptor.fetchLimit = 1

@@ -21,7 +21,7 @@ Dies ist kein Zusatz. Es ist das Fundament von dem alle Entscheidungen abgeleite
 - Erfolge sachlich benennen – keine Gamification
 
 **Was DONNA bewusst NICHT baut (und das ist Stärke, nicht Schwäche):**
-- ❌ Gamification: Kein Streak-Counter, keine Badges, keine Punkte. Streaks erzeugen Guilt.
+- ❌ Gamification: Kein Streak-Counter, keine Badges, keine Punkte. Streaks erzeugen Guilt. Einzige Ausnahme seit 16.12.2026 (Wunsch von Thies): Himmelsfunde, siehe unten. Nichts geht verloren, nichts Fehlendes wird erwähnt.
 - ❌ Kollaboration: Keine geteilten Routinen, keine Team-Features. Zerstört Consent-first.
 - ❌ Vollautomatische Wochenpläne: Überfordern und werden nie so bestätigt wie schrittweise aufgebaute Strukturen.
 - ❌ Bidirektionaler Kalender-Sync (CalDAV): Fremde Datenqualität, komplexe Merge-Konflikte. Stattdessen: read-only Import via EventKit (siehe V2-S6b).
@@ -632,6 +632,13 @@ Offen:
 ### Abendrückblick und Woche (16.12.2026, umgesetzt)
 - Nachfrage nach jeder Routine mit Uhrzeit, abends ein Stern pro erledigter Routine und der Rest zum Abhaken
 - „Was kam dazwischen?" fließt in Wochenrückblick und Check-in ein; beides standardmäßig an
+
+### Lernpausen, Hinweise am Ort und Himmelsfunde (16.12.2026, umgesetzt)
+- Lernblöcke ab 60 Minuten: Pause und Weiter in der App, in der Mitteilung und auf dem Sperrbildschirm; 90 Minuten zählen ab der letzten Pause
+- Hinweise stehen im Kalender, bei den Aufgaben oder Routinen statt im Chat, mit Zahl am Tab und Lampe am Eintrag
+- Widget „Was ansteht" durchgehend deutsch, mit Namen des nächsten Eintrags
+- Sterne in verschiedenen Formen und Farben, Milchstraße wächst mit der Gesamtzahl
+- Ab drei Sternen in einer Woche ein dauerhafter Fund (gewöhnlich, selten, episch, legendär), vier Wochen lang abholbar, „Dein Himmel" im Tab Routinen
 
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal

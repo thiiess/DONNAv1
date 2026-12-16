@@ -268,7 +268,7 @@ final class ProactiveMonitor {
         let extra = pairs.count > 1 ? " (und \(pairs.count - 1) weitere Überschneidungen diese Woche)" : ""
         post(Hint(key: keys.joined(separator: "|"), kind: .conflict,
                   text: "„\(a.title)“ und „\(b.title)“ überschneiden sich am \(fmt.string(from: a.startTime))\(extra). Soll einer davon verschoben werden?",
-                  actions: Self.waysOut(of: a, b, events: events, now: now) + [.reject("So lassen")]),
+                  actions: Self.waysOut(of: a, b, events: events, now: now) + [.reject("So lassen")], day: a.startTime, entries: [a.id, b.id]),
              modelContext: modelContext)
     }
 
@@ -371,11 +371,22 @@ final class ProactiveMonitor {
         let storeKey = "briefing_generated_\(dayKey)"
         guard !UserDefaults.standard.bool(forKey: storeKey) else { return }
 
-        let text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
+        var text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
+        if let place = Self.waitingPlace(modelContext: modelContext) { text += " \(place) wartet ein Hinweis." }
         let result = CommandHandler(modelContext: modelContext)
             .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true))
         guard case .success = result else { return }
         UserDefaults.standard.set(true, forKey: storeKey)
+    }
+
+    private static func waitingPlace(modelContext: ModelContext) -> String? {
+        let waiting = ((try? modelContext.fetch(FetchDescriptor<ChatMessage>())) ?? []).first { $0.tabRaw != nil && HintPayload(message: $0) != nil }
+        switch waiting?.tabRaw.flatMap(AppTab.init(rawValue:)) {
+        case .calendar: return "Im Kalender"
+        case .tasks:    return "Bei den Aufgaben"
+        case .routines: return "Bei den Routinen"
+        default:        return nil
+        }
     }
 
     /// Composes the German briefing string. Pure and read-only — no persistence.
@@ -582,7 +593,7 @@ final class ProactiveMonitor {
 
         let result = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
             content: hint.text, outputType: .proposal, isLocalOnly: true,
-            actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions).json))
+            actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions, day: hint.day, entries: hint.entries).json, tab: hint.tab?.rawValue))
         guard case .success = result else { return false }
 
         keys[hint.key] = Date().timeIntervalSince1970

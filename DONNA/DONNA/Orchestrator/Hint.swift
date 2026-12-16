@@ -83,17 +83,36 @@ struct Hint {
     let kind: HintKind
     let text: String
     let actions: [HintAction]
+    /// The day and the entries it is about, for „Zeigen" and the lamp in the calendar.
+    var day: Date? = nil
+    var entries: [UUID] = []
+
+    /// Where it is shown; nil = in the chat, for what is a conversation.
+    var tab: AppTab? {
+        switch kind {
+        case .conflict, .learning, .load, .preparation: .calendar
+        case .sport:   key.hasPrefix("sport_rest_") ? .routines : .calendar
+        case .routine: key.hasPrefix("same_") ? .calendar : .routines
+        case .series:  key.hasPrefix("habit_") ? .routines : .calendar
+        case .someday, .checkup: .tasks
+        case .recovery, .sleep, .timing: nil
+        }
+    }
 }
 
 /// Stored with the message.
 struct HintPayload: Codable {
     let kind: HintKind
     let actions: [HintAction]
+    var day: Date?
+    var entries: [UUID]?
 
     var json: String? { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } }
 
-    init(kind: HintKind, actions: [HintAction]) {
+    init(kind: HintKind, actions: [HintAction], day: Date? = nil, entries: [UUID]? = nil) {
         self.kind = kind
+        self.day = day
+        self.entries = entries
         self.actions = actions
     }
 

@@ -41,6 +41,14 @@ struct CalendarView: View {
                     .fill(DS.Colors.separator)
                     .frame(height: 1)
 
+                HintCard(tab: .calendar) { day in
+                    withAnimation(DS.animation) {
+                        selectedDate = day
+                        calendarMode = .day
+                    }
+                }
+                if calendarMode == .day, Calendar.current.isDateInToday(selectedDate) { LearnBar() }
+
                 switch calendarMode {
                 case .day:
                     DayView(date: selectedDate)

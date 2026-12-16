@@ -6,6 +6,7 @@ struct RoutineListView: View {
     @Query(sort: \Routine.title) private var routines: [Routine]
     @Environment(\.modelContext) private var modelContext
     @State private var isCreating = false
+    @State private var showsSky = false
 
     private var today: [RoutineOccurrence] {
         occurrences
@@ -20,7 +21,13 @@ struct RoutineListView: View {
                     emptyState
                 } else {
                     List {
-                        OpenQuestionCard()
+                        // One row: empty ones would leave gaps.
+                        VStack(spacing: 0) {
+                            WeekFindCard()
+                            LearnBar()
+                            HintCard(tab: .routines)
+                            OpenQuestionCard()
+                        }
                             .padding(.horizontal, -DS.Spacing.horizontal)
                             .donnaListRow()
                         daySection("Heute", today.filter { $0.status == .scheduled })
@@ -47,11 +54,16 @@ struct RoutineListView: View {
             .donnaTitle("Routinen")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Button { showsSky = true } label: { Label("Dein Himmel", systemImage: "moon.stars") }
+                        .tint(DS.Colors.warmAccent)
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button { isCreating = true } label: { Label("Neue Routine", systemImage: "plus") }
                         .tint(DS.Colors.warmAccent)
                 }
             }
             .sheet(isPresented: $isCreating) { RoutineEditorSheet() }
+            .sheet(isPresented: $showsSky) { SkyScreen() }
         }
     }
 

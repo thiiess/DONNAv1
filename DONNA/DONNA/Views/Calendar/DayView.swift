@@ -13,6 +13,11 @@ struct DayView: View {
     @State private var selectedOccurrence: RoutineOccurrence?
     @State private var editedRoutine: Routine?
     @State private var timedOccurrence: RoutineOccurrence?
+    @State private var learning: LearnSession?
+    @Query(filter: #Predicate<ChatMessage> { $0.tabRaw != nil && $0.actionsJSON != nil }) private var hints: [ChatMessage]
+
+    /// Entries a waiting hint is about get a small lamp.
+    private var hinted: Set<UUID> { Set(hints.compactMap { HintPayload(message: $0)?.entries }.flatMap { $0 }) }
 
     /// Starts at 6:00, or earlier if something happens earlier that day.
     private var startHour: Int {
@@ -120,6 +125,7 @@ struct DayView: View {
                             ZStack(alignment: .topLeading) {
                                 eventOverlays(width: geo.size.width, slots: currentSlots)
                                 occurrenceOverlays(width: geo.size.width, slots: currentSlots)
+                                learnOverlays(width: geo.size.width, slots: currentSlots)
                                 nowLine
                             }
                         }
@@ -137,6 +143,7 @@ struct DayView: View {
         }
         .background(DS.Colors.backgroundPrimary)
         .sheet(item: $selectedEvent) { event in AnyEventSheet(event: event) }
+        .sheet(item: $learning) { LearnSheet(id: $0.id) }
         .sheet(item: $selectedTask) { task in TaskEditorSheet(task: task) }
         .sheet(item: $timedOccurrence) { OccurrenceTimeSheet(occurrence: $0) }
         .sheet(item: $editedRoutine) { routine in RoutineEditorSheet(routine: routine) }
@@ -302,7 +309,7 @@ struct DayView: View {
 
     /// One look for everything on the grid: quiet surface, coloured edge. Events carry
     /// the accent, routines the colour of their area.
-    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, isEnd: Bool = false, place: String? = nil, height: CGFloat) -> some View {
+    private func block(color: Color, icon: String?, title: String, isQuiet: Bool = false, start: Date, isEnd: Bool = false, place: String? = nil, height: CGFloat, hasHint: Bool = false) -> some View {
         ZStack(alignment: .topLeading) {
             DS.Colors.backgroundTertiary
             Rectangle().fill(color).frame(width: 3).frame(maxHeight: .infinity)
@@ -313,6 +320,10 @@ struct DayView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(isQuiet ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                         .lineLimit(height > 60 ? 2 : 1)
+                    if hasHint {
+                        Spacer(minLength: 0)
+                        Image(systemName: "lightbulb.fill").font(.caption2).foregroundStyle(DS.Colors.warmAccent).accessibilityLabel("Hinweis")
+                    }
                 }
                 if height > 40 {
                     Text(isEnd ? "bis \(start, format: .dateTime.hour().minute())" : "\(start, format: .dateTime.hour().minute())")
@@ -359,7 +370,7 @@ struct DayView: View {
                     .allowsHitTesting(false)
             }
             block(color: event.isExternal ? DS.Colors.textTertiary : DS.Colors.warmAccent, icon: event.recurrence != nil ? "repeat" : nil,
-                  title: event.title, isQuiet: event.isExternal, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, place: event.location, height: h)
+                  title: event.title, isQuiet: event.isExternal, start: isCarriedOver ? event.endTime : event.startTime, isEnd: isCarriedOver, place: event.location, height: h, hasHint: hinted.contains(event.id))
             .frame(width: lane.width, height: h)
             .contentShape(Rectangle())
             .offset(x: lane.x, y: yOff)
@@ -376,12 +387,23 @@ struct DayView: View {
             let settled = occ.status != .scheduled
             block(color: occ.status == .completed ? DS.Colors.success : DS.Colors.category(occ.routine?.category ?? .custom).opacity(settled ? 0.4 : 1),
                   icon: occ.status == .completed ? "checkmark.circle.fill" : occ.routine?.category.icon,
-                  title: occ.title, isQuiet: settled, start: occ.scheduledDate, place: occ.place, height: h)
+                  title: occ.title, isQuiet: settled, start: occ.scheduledDate, place: occ.place, height: h, hasHint: hinted.contains(occ.id))
                 .frame(width: lane.width, height: h)
                 .contentShape(Rectangle())
                 .offset(x: lane.x, y: yOff)
                 .onTapGesture { selectedOccurrence = occ }
                 .animation(DS.animation, value: occ.status)
+        }
+    }
+
+    @ViewBuilder
+    private func learnOverlays(width: CGFloat, slots: [TimelineID: DayTimelineLayout.Slot]) -> some View {
+        ForEach(LearnBoard.shared.sessions.filter { Calendar.current.isDate($0.start, inSameDayAs: date) && Calendar.current.isDate($0.end, inSameDayAs: date) }) { session in
+            if let slot = slots[.event(session.id)] ?? slots[.occurrence(session.id)] {
+                let lane = laneFrame(slot, width: width)
+                LearnBands(session: session, width: lane.width, yOffset: yOffset(for:)) { learning = session }
+                    .offset(x: lane.x)
+            }
         }
     }
 

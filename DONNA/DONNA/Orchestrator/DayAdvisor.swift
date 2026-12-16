@@ -44,7 +44,7 @@ enum DayAdvisor {
             let hours = load.reduce(0) { $0 + $1.durationMinutes } / 60
             result.append(Hint(key: "load_\(DateFormatter.isoDate.string(from: day))", kind: .load,
                                text: "\(word) sind rund \(hours) Stunden verplant. Soll etwas davon auf einen anderen Tag?",
-                               actions: [HintAction(label: "Tag ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")]))
+                               actions: [HintAction(label: "Tag ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")], day: day))
         }
 
         // Recovery after sport
@@ -64,7 +64,7 @@ enum DayAdvisor {
             }
             result.append(Hint(key: "sport_\(earlier.title.lowercased())_\(planned.title.lowercased())", kind: .sport,
                                text: "„\(planned.title)“ liegt kurz nach „\(earlier.title)“ und beansprucht ähnliche Muskeln. Die erholen sich in etwa zwei Tagen.",
-                               actions: actions + [.reject("So lassen")]))
+                               actions: actions + [.reject("So lassen")], day: block.start, entries: [block.occurrenceID].compactMap { $0 }))
             break
         }
         let sportWeek = (0..<7).flatMap { blocks($0) }.filter { isStraining($0) }
@@ -80,12 +80,7 @@ enum DayAdvisor {
         for block in plan where block.category == .learning {
             let snapshot = LearningSessionSnapshot(id: UUID(), title: block.title, date: block.start, startTime: block.start,
                                                    endTime: block.end, durationMinutes: block.minutes)
-            if engine.checkLongLearningBlock(session: snapshot) != nil {
-                result.append(Hint(key: "learning_long_\(block.title.lowercased())", kind: .learning,
-                                   text: "„\(block.title)“ ist mit \(length(block.minutes)) am Stück geplant. Eine Pause nach etwa 90 Minuten hilft, sich mehr zu merken.",
-                                   actions: [HintAction(label: "Alles klar", effect: .close), .reject("Passt so")]))
-                break
-            }
+            // Long blocks need no message: the breaks are drawn into the block itself (LearnBands).
             if let window, engine.checkLearningBeforeSleep(session: snapshot, sleepWindow: snapshotOf(window)) != nil {
                 var actions: [HintAction] = []
                 if let id = block.occurrenceID, let earlier = cal.date(byAdding: .hour, value: -1, to: block.start), earlier > now {
@@ -93,7 +88,7 @@ enum DayAdvisor {
                 }
                 result.append(Hint(key: "learning_late_\(block.title.lowercased())", kind: .learning,
                                    text: "„\(block.title)“ endet kurz vor deiner Schlafzeit. Mit etwas Abstand schläft es sich leichter ein.",
-                                   actions: actions + [.reject("So lassen")]))
+                                   actions: actions + [.reject("So lassen")], day: block.start, entries: [block.occurrenceID].compactMap { $0 }))
                 break
             }
         }
@@ -112,7 +107,8 @@ enum DayAdvisor {
         if evenings.count > 3, evenings.contains(where: { $0 >= today }) {
             result.append(Hint(key: "evenings_\(week)", kind: .load,
                                text: "Diese Woche sind \(evenings.count) Abende verplant. Soll einer davon frei bleiben?",
-                               actions: [HintAction(label: "Woche ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")]))
+                               actions: [HintAction(label: "Woche ansehen", effect: .open, value: AppTab.calendar.rawValue), .reject("So lassen")],
+                               day: evenings.first { $0 >= today }))
         }
         return result
     }

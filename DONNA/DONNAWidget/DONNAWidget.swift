@@ -91,6 +91,7 @@ struct DONNAWidgetBundle: WidgetBundle {
         SkyWidget()
         #if os(iOS)
         NextUpLiveActivity()
+        LearnLiveActivity()
         #endif
     }
 }

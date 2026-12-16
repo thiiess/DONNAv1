@@ -23,6 +23,9 @@ import SwiftData
     /// Buttons below the message (HintPayload); nil once one was tapped.
     var actionsJSON: String?
 
+    /// Set for hints that wait on a tab (HintCard) instead of in the chat.
+    var tabRaw: String?
+
     init(id: UUID = UUID(), role: MessageRole, content: String, outputType: AIOutputType = .interpretation, relatedCommandId: UUID? = nil, timestamp: Date = Date(), dataLayer: DataLayer = .hot, isRead: Bool = false, isBriefing: Bool = false, isBriefingDismissed: Bool = false, isLocalOnly: Bool = false) {
         self.id = id
         self.role = role

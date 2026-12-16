@@ -9,6 +9,8 @@ struct SkyView: View {
     var monochrome = false
     /// Small round or flat formats leave out the landscape.
     var showsLandscape = true
+    /// Seconds for shimmer and drift; 0 = still picture (widgets).
+    var time: Double = 0
 
     var body: some View {
         Canvas { context, size in
@@ -23,9 +25,35 @@ struct SkyView: View {
                 Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             }
 
+            let brush = SkyArt.Brush(accent: accent, monochrome: monochrome, time: time)
+
+            if showsLandscape, sky.milkyWay > 0, !monochrome {
+                // A diagonal band of soft light, stronger the more was done over time.
+                for i in 0..<14 {
+                    let t = Double(i) / 13
+                    var random = SeededRandom(seed: UInt64(i) + 900)
+                    let c = CGPoint(x: size.width * (0.02 + 0.96 * t), y: size.height * (0.62 - 0.46 * t + 0.05 * (random.next() - 0.5)))
+                    SkyArt.glow(context, c, unit * (0.15 + 0.08 * random.next()), Color(skyHex: i.isMultiple(of: 3) ? "#C9B8FF" : "#9DB4E8").opacity((0.04 + 0.10 * sky.milkyWay)))
+                }
+            }
+            if showsLandscape {
+                for find in sky.finds.filter(\.kind.isBackdrop).suffix(2) {
+                    SkyArt.find(find, context, at: CGPoint(x: size.width * 0.5, y: size.height * 0.42), radius: unit * 0.1, size: size, brush: brush)
+                }
+            }
+
             for star in sky.distant {
-                context.fill(dot(point(star), max(0.5, unit * 0.0045 * (0.6 + star.size))),
-                             with: .color(.white.opacity(0.25 + 0.35 * star.size)))
+                let hue = star.seed % 7
+                let tint = monochrome ? Color.white : hue == 0 ? Color(skyHex: "#FFD9A8") : hue == 3 ? Color(skyHex: "#AECBFF") : .white
+                let shimmer = time == 0 ? 1 : 0.75 + 0.25 * sin(time * (0.4 + Double(star.seed % 5) * 0.15) + Double(star.seed))
+                let radius = max(0.5, unit * 0.0045 * (0.6 + star.size))
+                context.fill(star.seed % 11 == 5 ? SkyArt.rays(point(star), radius * 2.6, points: 4, waist: 0.25) : dot(point(star), radius),
+                             with: .color(tint.opacity((0.25 + 0.35 * star.size) * shimmer)))
+            }
+            if showsLandscape {
+                for (find, x, y) in SkyFind.placed(sky.finds) {
+                    SkyArt.find(find, context, at: CGPoint(x: x * size.width, y: y * size.height), radius: unit * (0.05 + 0.012 * Double(find.kind.rarity.rawValue)), size: size, brush: brush)
+                }
             }
 
             if showsLandscape {
@@ -48,13 +76,7 @@ struct SkyView: View {
             for star in sky.week {
                 let center = point(star)
                 let radius = unit * 0.021 * star.size * (showsLandscape ? 1 : 1.9)
-                if !monochrome {
-                    let glow = radius * 5
-                    context.fill(dot(center, glow), with: .radialGradient(
-                        Gradient(colors: [warm.opacity(0.45), warm.opacity(0)]), center: center, startRadius: 0, endRadius: glow))
-                }
-                context.fill(Self.sparkle(center, radius: radius * 2.1), with: .color(warm))
-                context.fill(dot(center, radius * 0.8), with: .color(.white))
+                SkyArt.star(context, at: center, radius: radius, seed: star.seed, brush: brush)
             }
 
             if showsLandscape {
@@ -76,17 +98,6 @@ struct SkyView: View {
         .accessibilityLabel(sky.accessibilityText)
     }
 
-    private static func sparkle(_ c: CGPoint, radius r: Double) -> Path {
-        var path = Path()
-        for i in 0..<8 {
-            let angle = Double(i) * .pi / 4
-            let length = i.isMultiple(of: 2) ? r : r * 0.28
-            let p = CGPoint(x: c.x + cos(angle) * length, y: c.y + sin(angle) * length)
-            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
-        }
-        path.closeSubpath()
-        return path
-    }
 }
 
 /// Night above, a last bit of light in the theme colour at the horizon.

@@ -10,9 +10,11 @@ struct ContentView: View {
         TabView(selection: $router.tab) {
             CalendarView()
                 .tabItem { Label("Kalender", systemImage: "calendar") }
+                .modifier(HintBadge(tab: .calendar))
                 .tag(AppTab.calendar)
             TaskListView()
                 .tabItem { Label("Aufgaben", systemImage: "checkmark.circle") }
+                .modifier(HintBadge(tab: .tasks))
                 .tag(AppTab.tasks)
             ChatView()
                 .tabItem { Label("DONNA", systemImage: "bubble.left.and.bubble.right.fill") }
@@ -20,6 +22,7 @@ struct ContentView: View {
                 .tag(AppTab.donna)
             RoutineListView()
                 .tabItem { Label("Routinen", systemImage: "arrow.clockwise") }
+                .modifier(HintBadge(tab: .routines))
                 .tag(AppTab.routines)
             SettingsView()
                 .tabItem { Label("Mehr", systemImage: "slider.horizontal.3") }
@@ -55,7 +58,7 @@ struct ContentView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: tab.icon)
                                     .frame(width: 20)
-                                Text(tab.title)
+                                Text(tab.title).modifier(HintBadge(tab: tab))
                                 Spacer()
                                 if tab == .donna {
                                     SidebarUnreadBadge()

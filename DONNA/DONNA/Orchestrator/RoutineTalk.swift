@@ -179,7 +179,7 @@ enum Activities {
                                      done: "„\(event.title)“ ist \(day) dein „\(routine.title)“."),
                             .command("Nein, zusätzlich", ["type": "keepSeparate", "title": event.title],
                                      done: "Alles klar, „\(event.title)“ bleibt ein eigener Termin. Danach frage ich nicht mehr."),
-                        ])
+                        ], day: event.startTime, entries: [event.id, occ.id])
         }
         return nil
     }

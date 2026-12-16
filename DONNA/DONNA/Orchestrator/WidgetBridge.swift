@@ -8,6 +8,7 @@ import WidgetKit
 enum WidgetBridge {
 
     static func refresh(modelContext: ModelContext, now: Date = Date()) {
+        LearnBoard.shared.sync(modelContext: modelContext, now: now)
         guard !TestEnvironment.isIsolated else { return }
         let previous = SkySnapshot.load()
         let snapshot = makeSnapshot(modelContext: modelContext, previous: previous, now: now)
@@ -16,7 +17,10 @@ enum WidgetBridge {
         #endif
         let plan = makePlan(modelContext: modelContext, now: now)
         #if os(iOS)
-        LiveActivities.sync(plan, now: now)
+        // Learning blocks have an activity of their own.
+        var counted = plan
+        counted.items.removeAll { LearnBoard.shared.session($0.id) != nil }
+        LiveActivities.sync(counted, now: now)
         #endif
         guard snapshot != previous || plan != DayPlan.load() else { return }
         do {
@@ -65,7 +69,10 @@ enum WidgetBridge {
             .filter { $0.status == .completed }
             .map { $0.completedAt ?? $0.scheduledDate }
         let theme = DONNATheme.current
-        return .merged(completions: completions, previous: previous, now: now,
-                       accentHex: theme.accentHex, backgroundHex: theme.backgroundHex)
+        var sky = SkySnapshot.merged(completions: completions, previous: previous, now: now,
+                                     accentHex: theme.accentHex, backgroundHex: theme.backgroundHex)
+        let finds = SkyReward.finds(modelContext: modelContext)
+        sky.finds = finds.isEmpty ? nil : finds
+        return sky
     }
 }

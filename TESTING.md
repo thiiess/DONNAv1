@@ -92,6 +92,12 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 ## `EveningRecapTests.swift` (16.12.2026)
 - Abendrückblick: erledigt, offen, noch geplant; Mitteilung mit aktuellem Stand; Gründe im Wochenrückblick und Check-in
 
+## `LearnTests.swift`, `SkyFindTests.swift` (16.12.2026)
+- 15 bis 19 Uhr, Pause um 16 Uhr: nächste Erinnerung 90 Minuten nach dem Ende der Pause; später, länger, ohne Erinnerung; Pausen bleiben beim Verschieben
+- Hinweis auf einem Tab: keine Zahl und keine Antwort im Chat
+- Fund erst zum Wochenrückblick, einmal pro Woche, kein zweites Ziehen, Chancen, fester Platz am Himmel
+- Im Simulator geprüft: `-donna_learn YES`, `-donna_live YES` (Sperrbildschirm), `-donna_find YES`, `-donna_sheet sky|find|finds`
+
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.

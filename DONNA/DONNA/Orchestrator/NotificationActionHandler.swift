@@ -51,7 +51,7 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
                 actions: [UNNotificationAction(identifier: Self.doneAction, title: "Erledigt")],
                 intentIdentifiers: []
             ),
-        ]))
+        ] + LearnControl.categories))
     }
 
     /// Ignores occurrences that were already settled in the app in the meantime.
@@ -96,6 +96,13 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         let info = response.notification.request.content.userInfo
         let occurrence = (info[Self.occurrenceKey] as? String).flatMap { UUID(uuidString: $0) }
         let task = (info[Self.taskKey] as? String).flatMap { UUID(uuidString: $0) }
+        if let entry = (info[LearnControl.entryKey] as? String).flatMap({ UUID(uuidString: $0) }), let change = LearnControl.change(for: action) {
+            Swift.Task { @MainActor in
+                await LearnControl.apply(change, to: entry)
+                completionHandler()
+            }
+            return
+        }
         DispatchQueue.main.async {
             MainActor.assumeIsolated { Self.handle(action: action, identifier: identifier, occurrence: occurrence, task: task) }
             completionHandler()

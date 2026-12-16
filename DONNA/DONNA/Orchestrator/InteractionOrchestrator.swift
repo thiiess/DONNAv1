@@ -816,9 +816,12 @@ final class InteractionOrchestrator {
         guard let kind = HintPayload(message: message)?.kind else { return nil }
         let handler = CommandHandler(modelContext: modelContext)
         _ = handler.execute(.resolveHint(id: message.id))
+        // A hint from a tab is settled there: nothing about it turns up in the chat.
+        let tab = message.tabRaw
         func reply(_ text: String, actions: [HintAction] = []) {
+            let actions = actions.isEmpty && tab != nil ? [HintAction(label: "Alles klar", effect: .close)] : actions
             _ = handler.execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true,
-                                                      actionsJSON: actions.isEmpty ? nil : HintPayload(kind: kind, actions: actions).json))
+                                                      actionsJSON: actions.isEmpty ? nil : HintPayload(kind: kind, actions: actions).json, tab: tab))
         }
         if action.effect != .reject { defaults.removeObject(forKey: kind.rejectionKey) }
         switch action.effect {
@@ -826,6 +829,8 @@ final class InteractionOrchestrator {
             guard let command = buildCommand(from: action.value) else { return nil }
             // First the command, then the reply: the undo hint belongs to the command.
             switch handler.execute(command) {
+            // The undo bar already says what happened.
+            case .success(nil) where tab != nil: break
             case .success(let warning): reply([action.done ?? "\(action.label): erledigt.", warning].compactMap { $0 }.joined(separator: " "))
             case .blocked(let reason):  reply(reason)
             case .failure:              reply("Das geht nicht mehr, der Eintrag hat sich inzwischen geändert.")

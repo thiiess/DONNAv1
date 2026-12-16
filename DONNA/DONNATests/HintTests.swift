@@ -59,7 +59,8 @@ final class HintTests: XCTestCase {
 
     func testLongLearningAndFullDay() {
         event("Lernen", 0, 9, 13)
-        XCTAssertEqual(hints().map(\.kind), [.learning])
+        // Breaks are drawn into the block, no message for them.
+        XCTAssertEqual(hints().map(\.kind), [])
         event("Arbeit", 0, 13, 20)
         XCTAssertEqual(hints().first?.kind, .load)
     }
