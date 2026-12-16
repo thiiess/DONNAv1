@@ -10,7 +10,7 @@ struct RoutineListView: View {
 
     private var today: [RoutineOccurrence] {
         occurrences
-            .filter { $0.routine != nil && Calendar.current.isDateInToday($0.scheduledDate) }
+            .filter { $0.routine != nil && (Calendar.current.isDateInToday($0.scheduledDate) || $0.isOverdue || ($0.kind == .due && $0.completedAt.map(Calendar.current.isDateInToday) == true)) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
 
@@ -114,12 +114,16 @@ struct OccurrenceRow: View {
                 Text(occurrence.title)
                     .foregroundStyle(isSettled ? DS.Colors.textSecondary : DS.Colors.textPrimary)
                 HStack(spacing: 8) {
-                    if NotificationPlanner.hasTime(occurrence) {
+                    if occurrence.kind != .build, occurrence.status == .completed, let done = occurrence.completedAt {
+                        Text("Erledigt um \(FlexibleTime.clock(done))")
+                    } else if occurrence.kind == .due {
+                        Text(occurrence.isOverdue ? "Noch offen" : "Heute fällig")
+                    } else if NotificationPlanner.hasTime(occurrence) {
                         Text(occurrence.scheduledDate, format: .dateTime.hour().minute())
                     } else if !isSettled, occurrence.routine?.isFlexible == true {
                         Text("Uhrzeit offen")
                     }
-                    Text("\(occurrence.status == .completed ? occurrence.doneMinutes : occurrence.minutes) Min")
+                    if occurrence.kind == .build { Text("\(occurrence.status == .completed ? occurrence.doneMinutes : occurrence.minutes) Min") }
                     if let place = occurrence.place { Text(place).lineLimit(1) }
                 }
                 .font(.caption.monospacedDigit())
@@ -131,11 +135,12 @@ struct OccurrenceRow: View {
                     Button("Wieder öffnen") { run(.reopenOccurrence(id: occurrence.id)) }
                 } else {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }
-                    if occurrence.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occurrence.id, minutes: 10)) } }
+                    if occurrence.kind == .build, occurrence.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occurrence.id, minutes: 10)) } }
                     Button("Uhrzeit und Ort für heute …") { picksTime = true }
-                    Button("Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
-                    Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
-                        .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later))
+                    if occurrence.kind == .due { Button("Morgen") { run(.rescheduleOccurrence(id: occurrence.id, newDate: NotificationActionHandler.dayAfter(occurrence))) } }
+                    Button(occurrence.kind == .due ? "Diesmal auslassen" : "Heute auslassen") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }
+                    if occurrence.kind == .build { Button("Eine Stunde später") { run(.rescheduleOccurrence(id: occurrence.id, newDate: later)) }
+                        .disabled(!NotificationPlanner.hasTime(occurrence) || !Calendar.current.isDateInToday(later)) }
                 }
             } label: {
                 Image(systemName: "ellipsis")

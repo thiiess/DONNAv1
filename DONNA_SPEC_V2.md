@@ -655,6 +655,12 @@ Leitidee: DONNA belohnt Anfangen, Dranbleiben und Wiederkommen, nicht Perfektion
 - Nach dem Abholen Vorschau mit Regler, der die Woche mit Sternen füllt. Der Nutzer wählt Platz oder „Nur in die Sammlung", jederzeit änderbar
 - Sammlung nach Themen (Sternkarte, Planeten und Monde, Tiefes All, Raumfahrt, Auf der Erde), immer sichtbar; Fehlendes als verschwommene Silhouette ohne Namen
 
+### Drei Arten von Routinen (16.12.2026, umgesetzt)
+- „Aufbauen" wie bisher. „Muss sein" (Vitamine, Zähne, Haustier): erledigt oder nicht, bis zu drei Erinnerungen, gleiche Uhrzeit in einer Mitteilung, verfällt am Tagesende. „Wenn fällig" (Pflanzen, Bettwäsche): bleibt offen, das nächste Mal zählt ab dem letzten Mal
+- Mehrere Uhrzeiten am selben Tag; die Art wird nach dem Namen vorgeschlagen, bei alten Routinen einmal gefragt
+- Licht: alles aus „Muss sein" zählt zusammen wie eine Routine, „Wenn fällig" gibt nur Sterne
+- Kein Ersatz für eine Medikamenten-App: keine Dosierungen, keine Hinweise zu vergessenen Einnahmen
+
 ### V2-S7 (DONNA-Tab Redesign)
 - [x] Bearbeiten-Sheet / Routine-Detail blockiert den Tab-Wechsel — behoben über `.id(selectedTab)` auf der NavigationSplitView (14.07.); ein offenes Sheet ist auf macOS bewusst modal
 - [x] Onboarding-Farbschema-Bug — behoben (25.11.): `DS.Colors.accent` zeigte auf das alte blaue `AccentColor`-Asset aus V1; jetzt Alias auf `warmAccent`, Asset ebenfalls auf #C4783C/#E8A06A

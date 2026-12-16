@@ -93,7 +93,8 @@ enum RoutineSetup {
             if w.dayPart == nil, !w.wantsFixedTime { return .dayPart }
             return .time
         }
-        return w.minutes == nil ? .length : .done
+        // Supplements or plants take no time worth asking about.
+        return w.minutes == nil && RoutineKind.suggested(for: w.title ?? "") == .build ? .length : .done
     }
 
     static func ask(_ state: RoutineSetupState, modelContext: ModelContext, prefix: String = "") -> Reply {
@@ -326,7 +327,7 @@ enum RoutineSetup {
         let days = wish.intervalDays != nil ? [] : wish.weekdays ?? suggestedDays(wish.timesPerWeek ?? 7, modelContext: modelContext)
         let isDaily = days.count == 7
         var json: [String: Any] = ["type": "createRoutine", "title": wish.title ?? "Routine", "category": wish.category.rawValue,
-                                   "frequency": isDaily ? "daily" : "custom", "durationMinutes": wish.minutes ?? 30]
+                                   "frequency": isDaily ? "daily" : "custom", "durationMinutes": wish.minutes ?? (RoutineKind.suggested(for: wish.title ?? "") == .build ? 30 : 5)]
         if let interval = wish.intervalDays { json["intervalDays"] = interval }
         else if !isDaily { json["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted() }   // 1 = Monday, as in buildCommand
         if let start = wish.startDate ?? (wish.intervalDays != nil ? firstDay(of: wish) : nil) { json["startDate"] = DateFormatter.isoDate.string(from: start) }

@@ -37,6 +37,17 @@ enum DemoData {
         if let bike = ((try? context.fetch(FetchDescriptor<DONNATask>())) ?? []).first(where: { $0.title == "Fahrrad reparieren" }) {
             _ = h.execute(.createTask(title: "Radtour planen", dueDate: nil, priority: .none, blockedBy: bike.id))
         }
+        if UserDefaults.standard.bool(forKey: "donna_must") {
+            let earlier = Date().addingTimeInterval(-10 * 60)
+            for title in ["Kreatin", "Vitamin D3"] {
+                _ = h.execute(.createRoutine(definition: RoutineDefinition(title: title, frequency: .daily, preferredTimeOfDay: earlier, durationMinutes: 5, category: .nutrition, kind: .must)))
+                if let routine = ((try? context.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.title == title }) {
+                    context.insert(RoutineOccurrence(routine: routine, scheduledDate: cal.date(bySetting: .second, value: 0, of: earlier) ?? earlier))
+                }
+            }
+            _ = h.execute(.createRoutine(definition: RoutineDefinition(title: "Zähne putzen", frequency: .daily, preferredTimeOfDay: at(0, 7), durationMinutes: 5, category: .skincare, kind: .must, extraTimes: [22 * 60 + 30])))
+            _ = h.execute(.createRoutine(definition: RoutineDefinition(title: "Pflanzen gießen", frequency: .custom, durationMinutes: 5, intervalDays: 7, startDate: at(0, 0), kind: .due)))
+        }
         if UserDefaults.standard.bool(forKey: "donna_learn") {
             let start = Date().addingTimeInterval(-40 * 60)
             _ = h.execute(.createEvent(title: "Lernen Statistik", start: start, end: start.addingTimeInterval(4 * 3600), locked: false, notes: nil))

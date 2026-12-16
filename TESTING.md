@@ -99,6 +99,10 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 - Kein zweites Ziehen, nichts doppelt; Platz wählen, tauschen, herunternehmen, höchstens sechs am Himmel; kürzer zählt, echte Lernzeit, Plan-Anpassung
 - Im Simulator geprüft: `-donna_learn YES`, `-donna_live YES` (Sperrbildschirm), `-donna_find YES`, `-donna_finds YES`, `-donna_sheet sky|find|finds|place`
 
+## `RoutineKindTests.swift` (16.12.2026)
+- Vorschlag nach Namen, gemeinsame Mitteilung mit zwei Wiederholungen, alle auf einmal, verfällt am nächsten Tag, mehrere Uhrzeiten, Erholungstag, Licht
+- „Wenn fällig": zählt ab dem letzten Mal, bleibt offen, Rückgängig, „Morgen"; im Simulator mit `-donna_must YES`
+
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 
 Farbwechsel im laufenden Betrieb: `-donna_switch salbei`.

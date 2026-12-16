@@ -55,6 +55,8 @@ struct RoutineSnapshot: Codable {
     var dayPartRaw: String?
     var intervalDays: Int?
     var intervalStart: Date?
+    var kindRaw: String?
+    var extraTimesRaw: String?
 }
 
 struct OccurrenceSnapshot: Codable {
@@ -340,6 +342,8 @@ final class DONNAUndoManager {
         routine.dayPartRaw = s.dayPartRaw
         routine.intervalDays = s.intervalDays ?? 0
         routine.intervalStart = s.intervalStart
+        routine.kindRaw = s.kindRaw
+        routine.extraTimesRaw = s.extraTimesRaw
         return routine
     }
 
@@ -438,7 +442,7 @@ extension Routine {
             priority: priority, isActive: isActive, category: category,
             colorHex: colorHex, maxSkipsBeforeWarning: maxSkipsBeforeWarning, createdAt: createdAt,
             weekdayMask: weekdayMask, isFlexible: isFlexible, dayPartRaw: dayPartRaw,
-            intervalDays: intervalDays, intervalStart: intervalStart
+            intervalDays: intervalDays, intervalStart: intervalStart, kindRaw: kindRaw, extraTimesRaw: extraTimesRaw
         )
     }
 }

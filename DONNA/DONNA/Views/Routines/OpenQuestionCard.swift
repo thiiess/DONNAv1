@@ -20,6 +20,8 @@ struct OpenQuestionCard: View {
                     frame(EveningRecapCard(recap: recap, now: now, run: run) {
                         withAnimation(DS.animation) { recapClosedOn = DateFormatter.isoDate.string(from: now) }
                     })
+                } else if case let must = MustCard.items(in: occurrences, now: now), !must.isEmpty {
+                    frame(MustCard(items: must, run: run))
                 } else if let question = OpenQuestion.next(in: occurrences, focus: router.focusedOccurrence, now: now) {
                     card(question, now: now)
                 }
@@ -93,7 +95,7 @@ struct OpenQuestion {
 
     static func next(in occurrences: [RoutineOccurrence], focus: UUID?, now: Date = Date()) -> OpenQuestion? {
         let cal = Calendar.current
-        let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true }
+        let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true && $0.kind == .build }
             .sorted { ($0.scheduledDate, $0.title) < ($1.scheduledDate, $1.title) }
         func needsTime(_ o: RoutineOccurrence) -> Bool { o.routine?.isFlexible == true && !NotificationPlanner.hasTime(o) }
         // Until the end of the next day; a late training is often answered the morning after.

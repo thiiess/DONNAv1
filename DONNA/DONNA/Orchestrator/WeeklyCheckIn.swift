@@ -376,7 +376,7 @@ enum WeeklyCheckIn {
     static func weekStats(modelContext: ModelContext, now: Date) -> [Stat] {
         let from = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
         let occurrences = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
-            .filter { $0.routine?.isActive == true && $0.scheduledDate > from && $0.scheduledDate <= now }
+            .filter { $0.routine?.isActive == true && $0.kind == .build && $0.scheduledDate > from && $0.scheduledDate <= now }
         return Dictionary(grouping: occurrences) { $0.routine!.id }.values
             .map { group in Stat(routine: group[0].routine!, done: group.filter { $0.status == .completed }.count, total: group.count, reasons: SkipReason.counted(group)) }
             .sorted { $0.total != $1.total ? $0.total > $1.total : $0.routine.title < $1.routine.title }

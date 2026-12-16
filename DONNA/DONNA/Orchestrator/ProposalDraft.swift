@@ -276,6 +276,8 @@ struct ProposalDraft {
                 : "Aufgabe „\(name)“ ohne Fälligkeitsdatum."
         case .routine:
             let part = (raw["dayPart"] as? String).flatMap(DayPart.init(rawValue:)).map { " (\($0.label))" } ?? ""
+            let kind = RoutineKind.resolve(raw.merging(["title": name]) { $1 })
+            if kind != .build { return "Routine „\(name)“\(rhythmText) um \(Self.clock(start)) Uhr.\(kind.note)" }
             return isFlexible
                 ? "Routine „\(name)“\(rhythmText), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
                 : "Routine „\(name)“\(rhythmText) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."

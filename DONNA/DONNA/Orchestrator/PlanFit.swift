@@ -22,14 +22,28 @@ enum PlanFit {
             routine.isActive && now.timeIntervalSince1970 - (asked[routine.id.uuidString] ?? 0) >= pause
         }
         let rest = SkyReward.restDays((try? modelContext.fetch(FetchDescriptor<Preference>())) ?? [])
-        for routine in routines { if let hint = shorter(routine, now: now) { return hint } }
-        for routine in routines { if let hint = easier(routine, rest: rest, modelContext: modelContext, now: now, defaults: defaults) { return hint } }
-        for routine in routines { if let hint = more(routine, rest: rest, now: now, defaults: defaults) { return hint } }
+        for routine in routines { if let hint = kind(routine) { return hint } }
+        for routine in routines where routine.kind == .build { if let hint = shorter(routine, now: now) { return hint } }
+        for routine in routines where routine.kind == .build { if let hint = easier(routine, rest: rest, modelContext: modelContext, now: now, defaults: defaults) { return hint } }
+        for routine in routines where routine.kind == .build { if let hint = more(routine, rest: rest, now: now, defaults: defaults) { return hint } }
         return nil
     }
 
     private static func command(_ label: String, _ routine: Routine, minutes: Int) -> HintAction {
         .command(label, WeeklyCheckIn.json(.init(label: label, duration: minutes), routine: routine))
+    }
+
+    /// „Kreatin“ was set up before there were kinds.
+    private static func kind(_ routine: Routine) -> Hint? {
+        let fitting = RoutineKind.suggested(for: routine.title)
+        guard routine.kindRaw == nil, fitting != .build, fitting == .must || routine.intervalDays > 1 || routine.frequency == .weekly else { return nil }
+        var json = WeeklyCheckIn.json(.init(label: "", duration: 5), routine: routine)
+        json["kind"] = fitting.rawValue
+        if fitting == .due { json["frequency"] = "custom"; json["intervalDays"] = max(2, routine.intervalDays > 1 ? routine.intervalDays : 7) }
+        return Hint(key: "fit_kind_\(routine.id.uuidString)", kind: .routine,
+                    text: fitting == .must ? "„\(routine.title)“ klingt nach etwas, das jedes Mal sein muss. Soll ich dann bis zu dreimal erinnern?"
+                        : "„\(routine.title)“ klingt nach etwas, das ab und zu fällig ist. Soll das nächste Mal ab dem letzten Mal zählen?",
+                    actions: [.command("Ja, „\(fitting.title)“", json), .reject("So lassen")])
     }
 
     /// „Lernen dauert bei dir meist etwa 2 Stunden."

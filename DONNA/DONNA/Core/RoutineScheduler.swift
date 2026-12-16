@@ -15,7 +15,8 @@ final class RoutineScheduler {
         to end: Date,
         skipping existingDates: Set<Date> = []
     ) -> [RoutineOccurrence] {
-        guard routine.isActive, start <= end else { return [] }
+        // „Wenn fällig" has one open entry at a time (CommandHandler.settleDue).
+        guard routine.isActive, routine.kind != .due, start <= end else { return [] }
 
         let calendar = Calendar.current
         // For .weekly: anchor to the weekday the routine was created on.
@@ -30,6 +31,10 @@ final class RoutineScheduler {
                shouldOccur(on: cursor, routine: routine, referenceWeekday: referenceWeekday, calendar: calendar) {
                 let scheduled = resolvedScheduledDate(on: cursor, routine: routine, calendar: calendar)
                 occurrences.append(RoutineOccurrence(routine: routine, scheduledDate: scheduled))
+                for extra in routine.preferredTimeOfDay == nil ? [] : routine.extraTimes {
+                    guard let time = calendar.date(bySettingHour: extra / 60, minute: extra % 60, second: 0, of: cursor), time != scheduled else { continue }
+                    occurrences.append(RoutineOccurrence(routine: routine, scheduledDate: time))
+                }
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
             cursor = next

@@ -934,8 +934,9 @@ final class InteractionOrchestrator {
                 weekdays: (data["weekdays"] as? [Int] ?? []).filter { (1...7).contains($0) }.map { $0 % 7 + 1 },
                 isFlexible: data["isFlexible"] as? Bool ?? false,
                 dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
-                intervalDays: data["intervalDays"] as? Int ?? 0,
-                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
+                intervalDays: RoutineKind.resolve(data) == .due ? RoutineKind.interval(data) ?? 7 : data["intervalDays"] as? Int ?? 0,
+                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) },
+                kind: RoutineKind.resolve(data)
             ))
 
         case "skipRoutine":
@@ -971,7 +972,8 @@ final class InteractionOrchestrator {
                 isFlexible: data["isFlexible"] as? Bool ?? (data["preferredTimeHour"] is Int ? false : nil),
                 dayPart: (data["dayPart"] as? String).flatMap(DayPart.init(rawValue:)),
                 intervalDays: data["intervalDays"] as? Int,
-                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) }
+                startDate: (data["startDate"] as? String).flatMap { DateFormatter.isoDate.date(from: $0) },
+                kind: (data["kind"] as? String).flatMap(RoutineKind.init(rawValue:))
             )
         case "setPlace":
             guard let place = data["place"] as? String else { return nil }

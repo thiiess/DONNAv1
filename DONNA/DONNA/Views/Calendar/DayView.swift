@@ -63,13 +63,18 @@ struct DayView: View {
     private var dayOccurrences: [RoutineOccurrence] {
         allOccurrences
             .filter { $0.routine != nil }
-            .filter { Calendar.current.isDate($0.scheduledDate, inSameDayAs: date) }
+            .filter { Calendar.current.isDate($0.scheduledDate, inSameDayAs: date) || ($0.isOverdue && Calendar.current.isDateInToday(date)) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
 
     /// Routines without a time of day are listed above the grid, not drawn at midnight.
-    private var timedOccurrences: [RoutineOccurrence] { dayOccurrences.filter(NotificationPlanner.hasTime) }
-    private var untimedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { !NotificationPlanner.hasTime($0) } }
+    private var timedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { $0.kind == .build && NotificationPlanner.hasTime($0) } }
+    private var untimedOccurrences: [RoutineOccurrence] { dayOccurrences.filter { $0.kind == .due || !NotificationPlanner.hasTime($0) } }
+    /// A minute each: one line per time above the grid instead of slivers in it.
+    private var mustGroups: [[RoutineOccurrence]] {
+        Dictionary(grouping: dayOccurrences.filter { $0.kind == .must && NotificationPlanner.hasTime($0) }, by: \.scheduledDate)
+            .sorted { $0.key < $1.key }.map { $0.value.sorted { $0.title < $1.title } }
+    }
 
     private var dueTasks: [DONNATask] {
         datedTasks
@@ -109,7 +114,7 @@ struct DayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !allDayEvents.isEmpty || !untimedOccurrences.isEmpty || !dueTasks.isEmpty {
+            if !allDayEvents.isEmpty || !untimedOccurrences.isEmpty || !mustGroups.isEmpty || !dueTasks.isEmpty {
                 allDayBanner
             }
             ScrollViewReader { proxy in
@@ -152,7 +157,7 @@ struct DayView: View {
                             titleVisibility: .visible, presenting: selectedOccurrence) { occ in
             if occ.status == .scheduled {
                 Button("Erledigt") { run(.completeOccurrence(id: occ.id)) }
-                if occ.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occ.id, minutes: 10)) } }
+                if occ.kind == .build, occ.minutes > 15 { Button("Heute nur klein (10 Min)") { run(.shrinkOccurrence(id: occ.id, minutes: 10)) } }
                 Button("Uhrzeit und Ort …") { timedOccurrence = occ }
                 Button("Auslassen") { run(.skipOccurrence(id: occ.id, reason: nil)) }
             } else {
@@ -250,6 +255,13 @@ struct DayView: View {
                     settledRow(task.title, time: task.dueTimeIncluded ? task.dueDate : nil, isDone: task.status == .completed,
                                toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) },
                                open: { selectedTask = task })
+                }
+                ForEach(mustGroups, id: \.first?.id) { group in
+                    let done = group.allSatisfy { $0.status == .completed }
+                    settledRow(group.map(\.title).joined(separator: ", "), time: group.first?.scheduledDate, isDone: done, toggle: {
+                        if done, group.count == 1 { run(.reopenOccurrence(id: group[0].id)) }
+                        else if !done { run(.completeOccurrences(ids: group.filter { $0.status != .completed }.map(\.id))) }
+                    }, open: { selectedOccurrence = group.first { $0.status == .scheduled } ?? group.first })
                 }
                 ForEach(untimedOccurrences) { occ in
                     settledRow(occ.title, isDone: occ.status == .completed,

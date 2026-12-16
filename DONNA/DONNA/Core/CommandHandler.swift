@@ -49,6 +49,9 @@ struct RoutineDefinition {
     /// Every n-th day instead of weekdays (n >= 2).
     var intervalDays = 0
     var startDate: Date?
+    var kind: RoutineKind
+    /// Further times on the same day, in minutes since midnight.
+    var extraTimes: [Int]
 
     init(
         title: String,
@@ -63,7 +66,9 @@ struct RoutineDefinition {
         isFlexible: Bool = false,
         dayPart: DayPart? = nil,
         intervalDays: Int = 0,
-        startDate: Date? = nil
+        startDate: Date? = nil,
+        kind: RoutineKind = .build,
+        extraTimes: [Int] = []
     ) {
         self.title = title
         self.frequency = frequency
@@ -78,6 +83,8 @@ struct RoutineDefinition {
         self.dayPart = dayPart
         self.intervalDays = intervalDays
         self.startDate = startDate
+        self.kind = kind
+        self.extraTimes = extraTimes
     }
 }
 
@@ -112,12 +119,14 @@ enum DONNACommand {
 
     // Routines
     case createRoutine(definition: RoutineDefinition)
-    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil, startDate: Date? = nil)
+    case updateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil, startDate: Date? = nil, kind: RoutineKind? = nil, extraTimes: [Int]? = nil)
     /// Pausing keeps the history and drops the planned days; resuming plans them again.
     case setRoutineActive(id: UUID, active: Bool)
     case deleteRoutine(id: UUID)
     /// `minutes`: how long it really was; every started routine counts.
     case completeOccurrence(id: UUID, minutes: Int? = nil)
+    /// Everything that was due at the same time, with one tap.
+    case completeOccurrences(ids: [UUID])
     /// A small version, for today only.
     case shrinkOccurrence(id: UUID, minutes: Int)
     /// Back to open after a completion or skip by mistake.
@@ -301,7 +310,7 @@ final class CommandHandler {
         case .updateRoutine:            return "Routine geändert"
         case .setRoutineActive(_, let active): return active ? "Routine fortgesetzt" : "Routine pausiert"
         case .deleteRoutine:            return "Routine gelöscht"
-        case .completeOccurrence:       return "Routine erledigt"
+        case .completeOccurrence, .completeOccurrences: return "Routine erledigt"
         case .shrinkOccurrence:         return "Heute klein"
         case .reopenOccurrence:         return "Routine wieder offen"
         case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
@@ -340,7 +349,7 @@ final class CommandHandler {
             guard let seriesID = all.first(where: { $0.id == id })?.seriesID else { return nil }
             return .calendarEvents(all.filter { $0.seriesID == seriesID }.map { $0.snapshot() })
 
-        case let .updateRoutine(id, _, _, _, _, _, _, _, _, _, _), let .planRoutineOnce(id, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
+        case let .updateRoutine(id, _, _, _, _, _, _, _, _, _, _, _, _), let .planRoutineOnce(id, _, _, _), let .deleteRoutine(id), let .setRoutineActive(id, _):
             guard let routine = fetchAll(Routine.self).first(where: { $0.id == id }) else { return nil }
             return .routine(routine.snapshot(), occurrences: routine.occurrences.map { $0.snapshot() })
 
@@ -350,6 +359,11 @@ final class CommandHandler {
             guard let occ = all.first(where: { $0.id == id }) else { return nil }
             let siblings = occ.routine.map { r in all.filter { $0.routine?.id == r.id } } ?? [occ]
             return .occurrences(siblings.map { $0.snapshot() })
+
+        case let .completeOccurrences(ids):
+            let all = fetchAll(RoutineOccurrence.self)
+            let routines = Set(all.filter { ids.contains($0.id) }.compactMap { $0.routine?.id })
+            return .occurrences(all.filter { $0.routine.map { routines.contains($0.id) } == true }.map { $0.snapshot() })
 
         case let .skipOccurrence(id, _), let .rescheduleOccurrence(id, _, _), let .reopenOccurrence(id):
             return fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { .occurrences([$0.snapshot()]) }
@@ -423,13 +437,16 @@ final class CommandHandler {
 
         case let .createRoutine(definition):
             return handleCreateRoutine(definition: definition)
-        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays, isFlexible, dayPart, intervalDays, startDate):
+        case let .updateRoutine(id, title, frequency, preferredTimeOfDay, durationMinutes, category, weekdays, isFlexible, dayPart, intervalDays, startDate, kind, extraTimes):
             return handleUpdateRoutine(id: id, title: title, frequency: frequency, preferredTimeOfDay: preferredTimeOfDay,
-                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays, isFlexible: isFlexible, dayPart: dayPart, intervalDays: intervalDays, startDate: startDate)
+                                       durationMinutes: durationMinutes, category: category, weekdays: weekdays, isFlexible: isFlexible, dayPart: dayPart, intervalDays: intervalDays, startDate: startDate, kind: kind, extraTimes: extraTimes)
         case let .setRoutineActive(id, active):
             return handleSetRoutineActive(id: id, active: active)
         case let .deleteRoutine(id):
             return handleDeleteRoutine(id: id)
+        case let .completeOccurrences(ids):
+            for id in ids { _ = handleCompleteOccurrence(id: id, minutes: nil) }
+            return persist()
         case let .shrinkOccurrence(id, minutes):
             guard let occ = fetchAll(RoutineOccurrence.self).first(where: { $0.id == id }) else { return .failure(.notFound(id: id)) }
             occ.minutesOverride = minutes
@@ -511,7 +528,10 @@ final class CommandHandler {
             }
             return persist()
         case let .skipOccurrences(ids):
-            for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) && occ.status == .scheduled { occ.status = .skipped }
+            for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) && occ.status == .scheduled {
+                occ.status = .skipped
+                if let routine = occ.routine { settleDue(routine, from: Date()) }
+            }
             return persist()
         case .markAssistantMessagesRead:
             return handleMarkAssistantMessagesRead()
@@ -924,6 +944,18 @@ final class CommandHandler {
         guard let horizon = cal.date(byAdding: .day, value: 30, to: today) else { return .success() }
         var inserted = 0
         for routine in fetchAll(Routine.self) where routine.isActive {
+            if routine.kind == .due {
+                settleDue(routine)
+                inserted += 1
+                continue
+            }
+            if routine.kind == .must {
+                // Yesterday's is over: nothing is made up for, nothing is asked.
+                for occ in routine.occurrences where occ.status == .scheduled && occ.scheduledDate < today {
+                    occ.status = .skipped
+                    inserted += 1
+                }
+            }
             let existing = Set(routine.occurrences.map { cal.startOfDay(for: $0.scheduledDate) })
             // Only fill forward from the last generated day, so skipped/deleted past days
             // are not resurrected.
@@ -959,10 +991,13 @@ final class CommandHandler {
             routine.intervalStart = Date()
         }
         if let start = definition.startDate { routine.intervalStart = Calendar.current.startOfDay(for: start) }
+        routine.kindRaw = definition.kind == .build ? nil : definition.kind.rawValue
+        routine.extraTimes = definition.extraTimes
         modelContext.insert(routine)
         createdObject = (.routine, routine.id)
         let now = Date()
         let end = Calendar.current.date(byAdding: .day, value: 30, to: now) ?? now
+        if routine.kind == .due { settleDue(routine, next: definition.startDate ?? now) }
         for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: end) {
             // A time that has already passed today starts tomorrow, not as "missed".
             if routine.preferredTimeOfDay != nil, occ.scheduledDate < now { continue }
@@ -971,7 +1006,7 @@ final class CommandHandler {
         return persist()
     }
 
-    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil, startDate: Date? = nil) -> CommandResult {
+    private func handleUpdateRoutine(id: UUID, title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date?, durationMinutes: Int? = nil, category: RoutineCategory? = nil, weekdays: [Int]? = nil, isFlexible: Bool? = nil, dayPart: DayPart? = nil, intervalDays: Int? = nil, startDate: Date? = nil, kind: RoutineKind? = nil, extraTimes: [Int]? = nil) -> CommandResult {
         guard let all = try? modelContext.fetch(FetchDescriptor<Routine>()),
               let routine = all.first(where: { $0.id == id }) else {
             return .failure(.notFound(id: id))
@@ -1016,8 +1051,45 @@ final class CommandHandler {
                 occ.scheduledDate = Calendar.current.startOfDay(for: occ.scheduledDate)
             }
         }
-        if frequencyChanged { realignOccurrences(of: routine) }
+        let hadExtras = !routine.extraTimes.isEmpty, oldKind = routine.kind
+        if let kind { routine.kindRaw = kind == .build ? nil : kind.rawValue }
+        if let extraTimes { routine.extraTimes = extraTimes }
+        if routine.kind != oldKind || routine.kind == .due || hadExtras || !routine.extraTimes.isEmpty {
+            rebuildOccurrences(of: routine, next: startDate)
+        } else if frequencyChanged {
+            realignOccurrences(of: routine)
+        }
         return persist()
+    }
+
+    /// Another kind or other times: what is still ahead is planned anew, what happened stays.
+    private func rebuildOccurrences(of routine: Routine, next: Date? = nil, now: Date = Date()) {
+        let today = Calendar.current.startOfDay(for: now)
+        let open = routine.occurrences.filter { $0.status == .scheduled && !$0.isCounted && (routine.kind == .due || $0.scheduledDate >= today) }
+        let current = open.map(\.scheduledDate).min()
+        open.forEach(modelContext.delete)
+        guard routine.isActive, let horizon = Calendar.current.date(byAdding: .day, value: 30, to: today) else { return }
+        if routine.kind == .due { return settleDue(routine, ignoring: Set(open.map(\.id)), next: next ?? current.map { max($0, today) }) }
+        let settled = Set(routine.occurrences.filter { $0.status != .scheduled }.map(\.scheduledDate))
+        for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: horizon)
+        where (occ.scheduledDate > now || routine.preferredTimeOfDay == nil) && !settled.contains(occ.scheduledDate) {
+            modelContext.insert(occ)
+        }
+    }
+
+    /// „Wenn fällig“: exactly one open entry, `intervalDays` after the last time. Safe to call again.
+    private func settleDue(_ routine: Routine, ignoring gone: Set<UUID> = [], next: Date? = nil, from base: Date? = nil) {
+        guard routine.kind == .due, routine.isActive else { return }
+        let cal = Calendar.current
+        let all = routine.occurrences.filter { !gone.contains($0.id) && !$0.isDeleted }
+        let open = all.filter { $0.status == .scheduled }.sorted { $0.scheduledDate < $1.scheduledDate }
+        guard open.isEmpty else { return open.dropFirst().forEach(modelContext.delete) }
+        let last = base ?? all.filter { $0.status != .scheduled }.map { $0.completedAt ?? $0.scheduledDate }.max()
+        let counted = last.flatMap { cal.date(byAdding: .day, value: max(1, routine.intervalDays), to: $0) }
+        let day = cal.startOfDay(for: next ?? counted ?? max(routine.intervalStart ?? .distantPast, Date()))
+        let time = routine.preferredTimeOfDay.map { cal.dateComponents([.hour, .minute], from: $0) }
+        let date = time.flatMap { cal.date(bySettingHour: $0.hour ?? 0, minute: $0.minute ?? 0, second: 0, of: day) } ?? day
+        modelContext.insert(RoutineOccurrence(routine: routine, scheduledDate: date))
     }
 
     /// After a frequency change: drops pending future days that no longer apply and adds the
@@ -1046,7 +1118,7 @@ final class CommandHandler {
         }
         routine.isActive = active
         if active {
-            realignOccurrences(of: routine)
+            if routine.kind == .build, routine.extraTimes.isEmpty { realignOccurrences(of: routine) } else { rebuildOccurrences(of: routine) }
         } else {
             let today = Calendar.current.startOfDay(for: Date())
             for occ in routine.occurrences where occ.status == .scheduled && occ.scheduledDate >= today {
@@ -1063,6 +1135,7 @@ final class CommandHandler {
         occ.status = .scheduled
         occ.completedAt = nil
         occ.skippedReason = nil
+        if let routine = occ.routine { settleDue(routine) }
         return persist()
     }
 
@@ -1096,13 +1169,15 @@ final class CommandHandler {
                 $0.id != occ.id
                     && $0.routine?.id == routineID
                     && $0.status == .scheduled
-                    && $0.scheduledDate < now
+                    // Several times a day: the morning is not done because the evening is.
+                    && $0.scheduledDate < (occ.kind != .build || occ.routine?.extraTimes.isEmpty == false ? Calendar.current.startOfDay(for: now) : now)
             }
             for sibling in staleSiblings {
                 sibling.status = .skipped
                 sibling.skippedReason = "automatisch übersprungen – Routine nachgeholt"
             }
         }
+        if let routine = occ.routine { settleDue(routine, from: Date()) }
 
         return persist()
     }
@@ -1114,6 +1189,7 @@ final class CommandHandler {
         }
         occ.status = .skipped
         occ.skippedReason = reason
+        if let routine = occ.routine { settleDue(routine, from: Date()) }
         return persist()
     }
 
@@ -1167,6 +1243,8 @@ final class CommandHandler {
         for occ in fetchAll(RoutineOccurrence.self)
         where occ.status == .scheduled
             && cal.isDate(occ.scheduledDate, inSameDayAs: date)
+            // What has to be or stays open anyway is not the thing to drop.
+            && occ.kind == .build
             && occ.routine?.priority != .high {
             occ.status = .skipped
             occ.skippedReason = Self.recoverySkipReason
@@ -1331,6 +1409,7 @@ final class CommandHandler {
         }
         do {
             try undoManager.undo(context: modelContext)
+            for routine in fetchAll(Routine.self) where routine.kind == .due { settleDue(routine) }
             let result = persist()
             NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
             WidgetBridge.refresh(modelContext: modelContext)

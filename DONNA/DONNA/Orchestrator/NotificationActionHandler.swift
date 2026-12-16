@@ -16,6 +16,8 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     static let occurrenceKey = "occurrenceID"
     static let taskCategory = "task_reminder"
     static let taskKey = "taskID"
+    static let mustCategory = "must_reminder", dueCategory = "due_reminder", groupKey = "occurrenceIDs"
+    static let laterAction = "must_later", tomorrowAction = "due_tomorrow"
 
     @MainActor private var container: ModelContainer?
 
@@ -56,6 +58,12 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
                 actions: [UNNotificationAction(identifier: Self.doneAction, title: "Erledigt")],
                 intentIdentifiers: []
             ),
+            UNNotificationCategory(identifier: Self.mustCategory, actions: [
+                UNNotificationAction(identifier: Self.doneAction, title: "Erledigt"), UNNotificationAction(identifier: Self.laterAction, title: "In 30 Minuten"),
+            ], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.dueCategory, actions: [
+                UNNotificationAction(identifier: Self.doneAction, title: "Erledigt"), UNNotificationAction(identifier: Self.tomorrowAction, title: "Morgen"),
+            ], intentIdentifiers: []),
         ] + LearnControl.categories))
     }
 
@@ -67,12 +75,23 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         let handler = CommandHandler(modelContext: modelContext)
         switch action {
         case doneAction: _ = handler.execute(.completeOccurrence(id: occurrenceID))
+        case tomorrowAction: _ = handler.execute(.rescheduleOccurrence(id: occurrenceID, newDate: dayAfter(all.first { $0.id == occurrenceID })))
         case skipAction: _ = handler.execute(.skipOccurrence(id: occurrenceID, reason: nil))
         case let slot where slot.hasPrefix(slotPrefix):
             guard let seconds = TimeInterval(slot.dropFirst(slotPrefix.count)) else { return }
             _ = handler.execute(.rescheduleOccurrence(id: occurrenceID, newDate: Date(timeIntervalSince1970: seconds)))
         default: break
         }
+    }
+
+    /// Tomorrow at the usual time, however long it has been open.
+    @MainActor
+    static func dayAfter(_ occ: RoutineOccurrence?, now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
+        guard let occ, NotificationPlanner.hasTime(occ) else { return tomorrow }
+        let time = cal.dateComponents([.hour, .minute], from: occ.scheduledDate)
+        return cal.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     @MainActor
@@ -108,10 +127,29 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
             }
             return
         }
+        if let group = info[Self.groupKey] as? [String], action != UNNotificationDefaultActionIdentifier {
+            let title = response.notification.request.content.title, body = response.notification.request.content.body
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if action == Self.laterAction { NotificationScheduler.shared.remindLater(identifier: identifier, title: title, body: body, group: group) }
+                    if action == Self.doneAction { Self.completeGroup(group.compactMap(UUID.init(uuidString:))) }
+                }
+                completionHandler()
+            }
+            return
+        }
         DispatchQueue.main.async {
             MainActor.assumeIsolated { Self.handle(action: action, identifier: identifier, occurrence: occurrence, task: task) }
             completionHandler()
         }
+    }
+
+    @MainActor
+    private static func completeGroup(_ ids: [UUID]) {
+        guard let context = shared.container?.mainContext else { return }
+        // Some may have been checked off in the app already.
+        let open = ((try? context.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter { ids.contains($0.id) && $0.status == .scheduled }.map(\.id)
+        if !open.isEmpty { _ = CommandHandler(modelContext: context).execute(.completeOccurrences(ids: open)) }
     }
 
     @MainActor

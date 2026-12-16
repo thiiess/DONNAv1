@@ -302,7 +302,7 @@ final class ProactiveMonitor {
         let today = Calendar.current.startOfDay(for: now)
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today
         let forgotten = occurrences.filter {
-            $0.status == .scheduled && $0.scheduledDate < (NotificationPlanner.hasTime($0) ? yesterday : today)
+            $0.status == .scheduled && $0.kind == .build && $0.scheduledDate < (NotificationPlanner.hasTime($0) ? yesterday : today)
         }
 
         // RoutineScheduler pre-generates one occurrence per calendar day, so a routine

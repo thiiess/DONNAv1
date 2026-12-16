@@ -22,12 +22,16 @@ struct RoutineDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.section) {
                 VStack(spacing: 0) {
+                    row("Art", "square.grid.2x2", routine.kind.title)
+                    divider
                     row("Rhythmus", "repeat", routine.frequencyLabel)
                     divider
                     row("Uhrzeit", "clock", routine.timeLabel ?? "Ohne feste Uhrzeit")
                     divider
-                    row("Dauer", "timer", "\(routine.durationMinutes) Minuten")
-                    divider
+                    if routine.kind == .build {
+                        row("Dauer", "timer", "\(routine.durationMinutes) Minuten")
+                        divider
+                    }
                     row("Bereich", routine.category.icon, routine.category.label)
                 }
                 .background(DS.Colors.backgroundSecondary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
@@ -109,7 +113,7 @@ struct RoutineDetailView: View {
             }
             Text(occ.scheduledDate, format: .dateTime.weekday(.wide).day().month(.wide))
             Spacer()
-            Text(occ.status == .completed ? "Erledigt" : occ.status == .skipped ? "Ausgelassen" : "Offen")
+            Text(occ.status == .completed ? (occ.kind != .build ? occ.completedAt.map { "Erledigt um \(FlexibleTime.clock($0))" } ?? "Erledigt" : "Erledigt") : occ.status == .skipped ? "Ausgelassen" : "Offen")
                 .font(.caption)
                 .foregroundStyle(DS.Colors.textTertiary)
         }

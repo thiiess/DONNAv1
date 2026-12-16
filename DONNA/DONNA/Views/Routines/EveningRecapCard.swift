@@ -55,7 +55,7 @@ struct ReviewButtons: View {
     @State private var asksLength = false
 
     /// A quarter, half and three quarters, in round minutes.
-    private var lengths: [Int] { occurrence.minutes < 20 ? [] : Array(Set([1, 2, 3].map { max(5, occurrence.minutes * $0 / 20 * 5) })).sorted() }
+    private var lengths: [Int] { occurrence.kind != .build || occurrence.minutes < 20 ? [] : Array(Set([1, 2, 3].map { max(5, occurrence.minutes * $0 / 20 * 5) })).sorted() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -78,7 +78,11 @@ struct ReviewButtons: View {
                 FlowLayout(spacing: 8) {
                     Button("Erledigt") { run(.completeOccurrence(id: occurrence.id)) }.buttonStyle(.donna)
                     if !lengths.isEmpty { Button("Kürzer gemacht") { withAnimation(DS.animation) { asksLength = true } }.buttonStyle(.donna(.secondary)) }
-                    Button("Diesmal nicht") { withAnimation(DS.animation) { asksWhy = true } }.buttonStyle(.donna(.secondary))
+                    switch occurrence.kind {
+                    case .build: Button("Diesmal nicht") { withAnimation(DS.animation) { asksWhy = true } }.buttonStyle(.donna(.secondary))
+                    case .must:  Button("Heute nicht") { run(.skipOccurrence(id: occurrence.id, reason: nil)) }.buttonStyle(.donna(.secondary))
+                    case .due:   Button("Morgen") { run(.rescheduleOccurrence(id: occurrence.id, newDate: NotificationActionHandler.dayAfter(occurrence))) }.buttonStyle(.donna(.secondary))
+                    }
                 }
             }
         }

@@ -34,6 +34,9 @@ enum DayPart: String, Codable, CaseIterable {
     /// `intervalStart` also holds back any other rhythm until that day.
     var intervalDays: Int = 0
     var intervalStart: Date?
+    var kindRaw: String?
+    /// Further times on the same day, „13:00,20:00"; the first one is `preferredTimeOfDay`.
+    var extraTimesRaw: String?
     @Relationship(deleteRule: .cascade, inverse: \RoutineOccurrence.routine) var occurrences: [RoutineOccurrence] = []
 
     init(id: UUID = UUID(), title: String, frequency: RoutineFrequency, preferredTimeOfDay: Date? = nil, durationMinutes: Int, priority: Priority = .none, isActive: Bool = true, category: RoutineCategory = .custom, colorHex: String = "#FFFFFF", maxSkipsBeforeWarning: Int = 2, createdAt: Date = Date(), weekdays: [Int] = []) {
@@ -51,6 +54,16 @@ enum DayPart: String, Codable, CaseIterable {
         self.weekdayMask = Routine.mask(weekdays)
     }
 
+    var kind: RoutineKind { kindRaw.flatMap(RoutineKind.init(rawValue:)) ?? .build }
+    /// Minutes since midnight.
+    var extraTimes: [Int] {
+        get { (extraTimesRaw ?? "").split(separator: ",").compactMap { part in
+            let p = part.split(separator: ":").compactMap { Int($0) }
+            return p.count == 2 ? p[0] * 60 + p[1] : nil
+        } }
+        set { extraTimesRaw = newValue.isEmpty ? nil : newValue.sorted().map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }.joined(separator: ",") }
+    }
+
     var dayPart: DayPart? { dayPartRaw.flatMap(DayPart.init(rawValue:)) }
 
     /// „18:00", „Uhrzeit am Vortag, abends" or nothing.
@@ -58,7 +71,8 @@ enum DayPart: String, Codable, CaseIterable {
         if isFlexible { return "Uhrzeit am Vortag" + (dayPart.map { ", \($0.label)" } ?? "") }
         return preferredTimeOfDay.map { time in
             let c = Calendar.current.dateComponents([.hour, .minute], from: time)
-            return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+            let first = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+            return ([first] + (extraTimesRaw ?? "").split(separator: ",").map(String.init)).sorted().joined(separator: ", ")
         }
     }
 
@@ -71,6 +85,7 @@ enum DayPart: String, Codable, CaseIterable {
     static let weekdayShort = [1: "So", 2: "Mo", 3: "Di", 4: "Mi", 5: "Do", 6: "Fr", 7: "Sa"]
 
     var frequencyLabel: String {
+        if kind == .due { return "Alle \(max(2, intervalDays)) Tage ab dem letzten Mal" }
         switch frequency {
         case .daily:    return "Täglich"
         case .weekdays: return "Mo–Fr"

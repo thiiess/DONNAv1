@@ -8,20 +8,32 @@ struct WeekGoal: Identifiable {
     let title: String
     let done: Int
     let target: Int
-    var share: Double { target == 0 ? 1 : min(1, Double(done) / Double(target)) }
+    /// Set where the stars stand for days but every single time counts („Muss sein“).
+    var exact: Double?
+    var share: Double { exact ?? (target == 0 ? 1 : min(1, Double(done) / Double(target))) }
 
-    /// Once or twice: all of them. Three to five: one may be missing. From six on: two.
-    static func target(planned: Int) -> Int { planned <= 2 ? planned : planned <= 5 ? planned - 1 : planned - 2 }
+    private static let mustID = UUID(uuidString: "00000000-0000-0000-0000-00000000DA17")!
+
+    /// Once or twice: all of them. Three to five: one may be missing. From six on: two, or two
+    /// days' worth if it is planned several times a day.
+    static func target(planned: Int) -> Int { planned <= 2 ? planned : planned <= 5 ? planned - 1 : planned <= 7 ? planned - 2 : planned - planned * 2 / 7 }
 
     /// `restDays` („2026-12-16"): recovery days ask for nothing, but what was done counts.
     static func goals(in occurrences: [RoutineOccurrence], week: DateInterval, restDays: Set<String> = []) -> [WeekGoal] {
         let inWeek = occurrences.filter { occ in
             guard let routine = occ.routine, occ.scheduledDate >= week.start, occ.scheduledDate < week.end else { return false }
-            return occ.status == .completed || (routine.isActive && !restDays.contains(DateFormatter.isoDate.string(from: occ.scheduledDate)))
+            return occ.status == .completed || (routine.isActive && (routine.kind == .must || !restDays.contains(DateFormatter.isoDate.string(from: occ.scheduledDate))))
         }
-        return Dictionary(grouping: inWeek) { $0.routine!.id }.map { id, group in
-            WeekGoal(id: id, title: group[0].routine!.title, done: group.filter { $0.status == .completed }.count, target: target(planned: group.count))
+        // „Wenn fällig“ gives stars but asks for nothing.
+        let goals = Dictionary(grouping: inWeek.filter { $0.kind == .build }) { $0.routine!.id }.map { id, group in
+            WeekGoal(id: id, title: group[0].routine!.title, done: group.filter { $0.status == .completed }.count, target: target(planned: group.count), exact: nil)
         }.sorted { ($0.title, $0.id.uuidString) < ($1.title, $1.id.uuidString) }
+        // All of it together is one: two tablets must not weigh more than learning.
+        let must = inWeek.filter { $0.kind == .must }
+        guard !must.isEmpty else { return goals }
+        let days = Dictionary(grouping: must) { Calendar.current.startOfDay(for: $0.scheduledDate) }
+        return goals + [WeekGoal(id: mustID, title: "Was sein muss", done: days.values.filter { $0.allSatisfy { $0.status == .completed } }.count, target: days.count,
+                                 exact: Double(must.filter { $0.status == .completed }.count) / Double(must.count))]
     }
 
     /// nil without routines: such a week is neither good nor bad.

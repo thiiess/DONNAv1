@@ -101,7 +101,13 @@ final class NotificationScheduler: @unchecked Sendable {
             content.title = item.title
             content.body = item.body
             content.sound = .default
-            if let id = item.occurrenceID {
+            if !item.group.isEmpty {
+                content.categoryIdentifier = NotificationActionHandler.mustCategory
+                content.userInfo = [NotificationActionHandler.groupKey: item.group.map(\.uuidString)]
+            } else if let id = item.occurrenceID, item.id.hasPrefix("due_") {
+                content.categoryIdentifier = NotificationActionHandler.dueCategory
+                content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
+            } else if let id = item.occurrenceID {
                 content.categoryIdentifier = item.id.hasPrefix("flexask_") ? item.id : NotificationActionHandler.category
                 content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
             } else if let id = item.taskID {
@@ -118,6 +124,7 @@ final class NotificationScheduler: @unchecked Sendable {
         }
         NotificationActionHandler.shared.registerCategories(questions: planned.filter { $0.id.hasPrefix("flexask_") })
         removeOrphans(keeping: Set(planned.map(\.id)))
+        removeSettledGroups(modelContext: modelContext)
     }
 
     /// The stored ID list can get out of step with the system (reset settings, replaced
@@ -135,7 +142,39 @@ final class NotificationScheduler: @unchecked Sendable {
     }
 
     /// Identifiers NotificationPlanner creates. `morning_briefing` (legacy) is included.
-    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "flexask_", "event_reminder_", "morning_", "evening_"]
+    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "flexask_", "must_", "due_", "event_reminder_", "morning_", "evening_"]
+
+    /// „Muss sein“: a notification whose entries are all settled goes, shown or postponed.
+    @MainActor
+    private func removeSettledGroups(modelContext: ModelContext) {
+        let open = Set(((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter { $0.status == .scheduled && $0.kind != .build }.map(\.id.uuidString))
+        func isSettled(_ request: UNNotificationRequest) -> Bool {
+            guard ["must_", "mustlater_", "due_"].contains(where: { request.identifier.hasPrefix($0) }) else { return false }
+            let info = request.content.userInfo
+            let ids = info[NotificationActionHandler.groupKey] as? [String] ?? [info[NotificationActionHandler.occurrenceKey] as? String].compactMap { $0 }
+            return !ids.contains(where: open.contains)
+        }
+        center.getPendingNotificationRequests { [center] requests in
+            center.removePendingNotificationRequests(withIdentifiers: requests.filter { $0.identifier.hasPrefix("mustlater_") && isSettled($0) }.map(\.identifier))
+        }
+        center.getDeliveredNotifications { [center] shown in
+            center.removeDeliveredNotifications(withIdentifiers: shown.map(\.request).filter(isSettled).map(\.identifier))
+        }
+    }
+
+    /// „In 30 Minuten“: once more then, instead of the planned repeats.
+    func remindLater(identifier: String, title: String, body: String, group: [String]) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.categoryIdentifier = NotificationActionHandler.mustCategory
+        content.userInfo = [NotificationActionHandler.groupKey: group]
+        let stem = identifier.split(separator: "_").prefix(2).joined(separator: "_")
+        center.removePendingNotificationRequests(withIdentifiers: (0...2).map { "\(stem)_\($0)" })
+        center.add(UNNotificationRequest(identifier: "mustlater_" + (group.first ?? ""), content: content,
+                                         trigger: UNTimeIntervalNotificationTrigger(timeInterval: 30 * 60, repeats: false)), withCompletionHandler: nil)
+    }
 
     /// Clears „Wie lief es?" from the notification centre once the routine was settled in the app.
     @MainActor

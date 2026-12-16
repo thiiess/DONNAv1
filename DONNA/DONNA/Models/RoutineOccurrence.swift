@@ -17,6 +17,9 @@ import SwiftData
     /// Where it takes place this time.
     var place: String?
 
+    var kind: RoutineKind { routine?.kind ?? .build }
+    /// „Wenn fällig", from an earlier day.
+    var isOverdue: Bool { status == .scheduled && kind == .due && scheduledDate < Calendar.current.startOfDay(for: Date()) }
     /// Stands for an appointment, so changes of the routine leave it alone.
     var isCounted: Bool { minutesOverride != nil }
     var title: String { titleOverride ?? routine?.title ?? "Routine" }

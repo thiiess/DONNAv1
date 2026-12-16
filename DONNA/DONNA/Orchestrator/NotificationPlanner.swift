@@ -14,6 +14,8 @@ struct PlannedNotification: Equatable {
     var taskID: UUID? = nil
     /// Times to choose from, as buttons (routines without a fixed time).
     var choices: [Date] = []
+    /// Several at once („Muss sein“): the buttons mean all of them.
+    var group: [UUID] = []
 }
 
 // MARK: - Settings
@@ -132,11 +134,12 @@ enum NotificationPlanner {
             reminders.append(.init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),
                                    title: "In 30 Minuten fällig", body: task.title, taskID: task.id))
         }
-        for occ in occurrences {
-            guard let routine = occ.routine else { continue }
+        for occ in occurrences where occ.kind == .build {
             reminders.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
                                    title: occ.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt.", occurrenceID: occ.id))
         }
+        reminders += mustReminders(occurrences.filter { $0.kind == .must }, now: now)
+        reminders += dueReminders(modelContext: modelContext, now: now)
         reminders += timeQuestions(modelContext: modelContext, evening: settings.evening, now: now, horizon: horizon)
         for event in events where !event.isAnnual && !event.spansWholeDay {
             let prep = event.prepTimeMinutes ?? 0
@@ -148,7 +151,7 @@ enum NotificationPlanner {
                                        : "Beginnt um \(clock(event.startTime))." + (event.location.map { " Ort: \($0)" } ?? "")))
         }
         if settings.followUps {
-            reminders += followUps(for: occurrences, after: now)
+            reminders += followUps(for: occurrences.filter { $0.kind == .build }, after: now)
         }
 
         let sleep = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
@@ -176,6 +179,41 @@ enum NotificationPlanner {
         let due: (PlannedNotification) -> Bool = { $0.date > now && $0.date < horizon }
         return (reminders.filter(due).sorted { $0.date < $1.date }.prefix(maxReminders) + daily.filter(due))
             .sorted { $0.date < $1.date }
+    }
+
+    /// On time, and twice more while something is open: after half an hour and after two hours.
+    /// What falls on the same time comes as one notification.
+    private static func mustReminders(_ occurrences: [RoutineOccurrence], now: Date) -> [PlannedNotification] {
+        let cal = Calendar.current
+        return Dictionary(grouping: occurrences, by: \.scheduledDate).flatMap { date, items -> [PlannedNotification] in
+            let items = items.sorted { $0.title < $1.title }
+            let names = items.map(\.title).formatted(.list(type: .and).locale(Locale(identifier: "de_DE")))
+            return [0, 30, 120].enumerated().compactMap { index, minutes in
+                let fire = date.addingTimeInterval(TimeInterval(minutes * 60))
+                // The repeats only for the next days (64 pending at most), and never into the night.
+                guard index == 0 || (fire < now.addingTimeInterval(48 * 3600) && cal.isDate(fire, inSameDayAs: date) && cal.component(.hour, from: fire) < 23) else { return nil }
+                let hour = cal.component(.hour, from: date)
+                return PlannedNotification(id: "must_\(Int(date.timeIntervalSince1970))_\(index)", date: fire,
+                                           title: items.count == 1 ? names : hour < 11 ? "Morgens" : hour < 17 ? "Mittags" : "Abends",
+                                           body: items.count == 1 ? (index == 0 ? "Steht jetzt an." : "Ist noch offen.") : (index == 0 ? names : "Noch offen: \(names)"),
+                                           group: items.map(\.id))
+            }
+        }
+    }
+
+    /// Once a day from the day it is due, until it is done.
+    private static func dueReminders(modelContext: ModelContext, now: Date) -> [PlannedNotification] {
+        let cal = Calendar.current
+        let open = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter { $0.status == .scheduled && $0.routine?.isActive == true && $0.kind == .due }
+        return open.flatMap { occ -> [PlannedNotification] in
+            let time = hasTime(occ) ? cal.dateComponents([.hour, .minute], from: occ.scheduledDate) : DateComponents(hour: 10, minute: 0)
+            let first = max(cal.startOfDay(for: occ.scheduledDate), cal.startOfDay(for: now))
+            return (0..<4).compactMap { offset in
+                guard let day = cal.date(byAdding: .day, value: offset, to: first), let fire = at(time, on: day) else { return nil }
+                return PlannedNotification(id: "due_\(dayNumber(day))_\(occ.id.uuidString)", date: fire, title: occ.title,
+                                           body: cal.isDate(day, inSameDayAs: occ.scheduledDate) ? "Wäre heute dran. Morgen ist auch in Ordnung." : "Ist noch offen, wenn es heute passt.", occurrenceID: occ.id)
+            }
+        }
     }
 
     /// „Morgen: Gym. Wann passt es dir?" on the evening before, at the latest an hour before bedtime.
