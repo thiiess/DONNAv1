@@ -6,7 +6,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-1.md`.
 
 - [x] Vorbereitung: Dokumente gelesen, `git status` geprüft, Lauf 1 auf GitHub
 - [x] Phase 1: Sichere Tests (R1-22)
-- [ ] Phase 2: Verstehen (R1-01, kurze Wochentage, R1-03 Schicht)
+- [x] Phase 2: Verstehen (R1-01, kurze Wochentage, R1-03 Schicht)
 - [ ] Phase 3: Zurücknehmen und Überschneidungen (R1-06, R1-05)
 - [ ] Phase 4: Kleine Entscheidungen (R1-17, R1-09, R1-08, R1-02, R1-07, weitere)
 - [ ] Phase 5: Weniger Auswahl (Neue Routine, Neuer Termin, dritter Bildschirm)
@@ -15,3 +15,5 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-1.md`.
 ## Notizen während der Arbeit
 
 - Nicht von mir: geänderte `project.pbxproj` (nur von Xcode neu sortiert, gleicher Inhalt plus Sprache „de“), `Localizable.xcstrings` (von Xcode gesammelte Texte), `xcschememanagement.plist`, `.Rhistory`. Nicht angefasst, nicht eingecheckt.
+- Phase 1: `ModelNetworkGate` stoppt Gemini in Tests zentral (291 Tests grün).
+- Phase 2: `TaskTalk` (Wochen-Aufgaben), `DayWords.shortNames` (mo–so), `SwapTalk` („keine Schicht, dafür …“), Wochenüberblick nur bei echten Fragen. 304 Tests grün.

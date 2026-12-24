@@ -53,4 +53,225 @@ final class BeforeRun2Tests: XCTestCase {
         XCTAssertGreaterThan(ModelNetworkGate.blocked, before, "a free sentence goes to the model, and the gate must stop it")
         XCTAssertNotEqual(chat.phase, .awaitingConsent)
     }
+
+    // MARK: - Helpers for dates
+
+    /// Today + n days at the given time.
+    private func day(_ offset: Int, _ hour: Int = 0, _ minute: Int = 0, from base: Date = Date()) -> Date {
+        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: offset, to: base)!)!
+    }
+    /// The next given weekday (1 = Sunday) strictly after `base`, as DayWords counts it.
+    private func next(_ weekday: Int, after base: Date = Date()) -> Date {
+        (1...7).map { day($0, from: base) }.first { cal.component(.weekday, from: $0) == weekday }!
+    }
+    /// A Thursday 9:00 at least a week ahead: a fixed „now" for sentences with weekdays.
+    private var thursday: Date { day(0, 9, from: next(5, after: day(7))) }
+    /// How a hurried user writes the weekday of `date`.
+    private func short(_ date: Date) -> String {
+        ["am so", "mo", "di", "mi", "do", "fr", "sa"][cal.component(.weekday, from: date) - 1]
+    }
+    private func task(_ reading: TaskTalk.Reading?) -> [String: Any]? {
+        guard case .task(_, let json)? = reading else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    }
+
+    // MARK: - Phase 2: R1-01, „nächste Woche" is a question only when asked
+
+    func testR1_01_WeekNamedInPassingIsNoOverview() {
+        for text in ["irgendwann nächste woche steuer", "aufgabe steuer nächste woche", "nächste woche", "nächste woche noch auto waschen",
+                     "ich muss nächste woche die steuer machen", "kommende woche geschenk für oma besorgen"] {
+            XCTAssertNil(OverviewAnswers.detect(text), text)
+        }
+        for text in ["was steht nächste woche an", "Was steht diese Woche an?", "wie sieht meine woche aus", "zeig mir die nächste woche",
+                     "was hab ich nächste woche", "wochenübersicht", "meine woche?", "und nächste woche, was ist da los?"] {
+            XCTAssertEqual(OverviewAnswers.detect(text), .week, text)
+        }
+    }
+
+    func testR1_01_WeekTasksAreReadOnTheDevice() {
+        let now = thursday
+        let nextWeek = TaskWindow.nextWeek(from: now), thisWeek = TaskWindow.thisWeek(from: now)
+        let expected: [(String, String, String)] = [
+            // From the report …
+            ("irgendwann nächste woche steuer", "Steuer", "nextWeek"),
+            ("aufgabe steuer nächste woche", "Steuer", "nextWeek"),
+            // … and five phrasings that are not in it.
+            ("nächste woche noch auto waschen", "Auto waschen", "nextWeek"),
+            ("irgendwann diese woche fenster putzen", "Fenster putzen", "thisWeek"),
+            ("ich muss nächste woche die steuer machen", "Steuer machen", "nextWeek"),
+            ("kommende woche geschenk für oma besorgen", "Geschenk für oma besorgen", "nextWeek"),
+            ("bis ende der woche bewerbung schreiben", "Bewerbung schreiben", "thisWeek"),
+        ]
+        for (text, title, within) in expected {
+            let data = task(TaskTalk.read(text, now: now))
+            XCTAssertEqual(data?["title"] as? String, title, text)
+            XCTAssertEqual(data?["within"] as? String, within, text)
+            let end = within == "nextWeek" ? nextWeek.end : thisWeek.end
+            XCTAssertEqual(data?["dueDate"] as? String, DateFormatter.isoDate.string(from: end), text)
+        }
+        // Not a week task: questions, days, times, rhythms, sentences about oneself.
+        for text in ["was steht nächste woche an", "nächste woche dienstag zahnarzt", "nächste woche 10 uhr friseur", "jede woche sport",
+                     "nächste woche bin ich krank", "verschieb das training auf nächste woche", "nächste woche keine zeit"] {
+            XCTAssertNil(task(TaskTalk.read(text, now: now)), text)
+        }
+        XCTAssertEqual(TaskTalk.read("nächste woche", now: now), .askWhat(week: "nächste woche"))
+        if case .task(let text, _)? = TaskTalk.read("irgendwann nächste woche steuer", now: now) {
+            XCTAssertTrue(text.hasPrefix("Aufgabe „Steuer“ für nächste Woche, Zeit bis Sonntag"), text)
+        } else { XCTFail("no card") }
+    }
+
+    func testR1_01_SabinesSentencesBecomeATaskInTheChat() async {
+        for text in ["irgendwann nächste woche steuer", "aufgabe steuer nächste woche"] {
+            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            let before = ModelNetworkGate.blocked
+            await chat.process(userInput: text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertEqual(ModelNetworkGate.blocked, before, "read on the device: \(text)")
+            chat.confirm()
+        }
+        let tasks = all(DONNATask.self)
+        XCTAssertEqual(tasks.map(\.title), ["Steuer", "Steuer"])
+        let window = TaskWindow.nextWeek()
+        for t in tasks {
+            XCTAssertTrue(t.isWindow)
+            XCTAssertEqual(t.windowStart.map { cal.startOfDay(for: $0) }, window.start)
+            XCTAssertEqual(t.dueDate.map { cal.startOfDay(for: $0) }, window.end)
+        }
+    }
+
+    func testR1_01_OnlyNextWeekAsksWhatAboutIt() async {
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "nächste woche")
+        XCTAssertEqual(chat.phase, .clarifying)
+        XCTAssertEqual(chat.quickReplies, ["Was steht nächste Woche an?"])
+        await chat.process(userInput: "steuer")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
+        XCTAssertTrue(chat.currentProposal?.contains("„Steuer“ für nächste Woche") == true, chat.currentProposal ?? "")
+        // The button is a real question.
+        let other = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await other.process(userInput: "nächste woche")
+        await other.process(userInput: "Was steht nächste Woche an?")
+        XCTAssertEqual(other.phase, .idle)
+        XCTAssertTrue(other.lastAssistantMessage?.contains("sieben Tage") == true, other.lastAssistantMessage ?? "")
+    }
+
+    func testR1_01_EditingTheDayOfAWeekTaskKeepsTheDay() throws {
+        guard case .task(_, let json)? = TaskTalk.read("irgendwann nächste woche steuer") else { return XCTFail() }
+        var draft = try XCTUnwrap(ProposalDraft(json: json))
+        draft.date = day(1)
+        let out = try XCTUnwrap(draft.json())
+        XCTAssertFalse(out.contains("within"), "a picked day replaces the week")
+        XCTAssertTrue(ProposalDraft(json: json)?.json()?.contains("within") == true, "untouched, the week stays")
+    }
+
+    // MARK: - Phase 2: short weekdays
+
+    func testShortWeekdays() {
+        let now = thursday
+        let cases: [(String, Int)] = [
+            ("zahnarzt mi 8:30", 4), ("elternabend do 19uhr", 5), ("fr 15-20", 6),
+            // Five that are not in the report.
+            ("di 9 uhr friseur", 3), ("fr 10:30 physio", 6), ("am so 15 uhr kaffee bei oma", 1), ("sa 8-14 schicht", 7), ("so 10-16 flohmarkt", 1),
+            ("nächsten mo zum amt", 2),
+        ]
+        for (text, weekday) in cases {
+            XCTAssertEqual(DayWords.single(in: text, now: now), cal.startOfDay(for: next(weekday, after: now)), text)
+        }
+        // „so" as an ordinary word, and words that only contain a short name.
+        for text in ["so um 15 uhr", "mach das so", "ich bin so müde", "bis so 18 uhr", "für so 2 stunden", "so 15-20 minuten zu spät",
+                     "das ist doch so", "die mitte", "fröhlich", "domino", "sag mal", "dir"] {
+            XCTAssertTrue(DayWords.hits(in: text, now: now).isEmpty, text)
+        }
+        // Long names and „morgen" still count once.
+        XCTAssertEqual(DayWords.hits(in: "mittwoch", now: now).count, 1)
+        XCTAssertEqual(DayWords.single(in: "morgen", now: now), cal.startOfDay(for: day(1, from: now)))
+        // Changing an entry reads them too, and „früher" is no Friday.
+        XCTAssertEqual(EntryChange.parse("verschieb den auf fr 15 uhr", entryStart: now, now: now)?.day, cal.startOfDay(for: next(6, after: now)))
+        XCTAssertEqual(EntryChange.parse("eine stunde früher", entryStart: now, now: now)?.shiftMinutes, -60)
+    }
+
+    // MARK: - Phase 2: R1-03, „keine Schicht am Donnerstag, dafür Freitag"
+
+    @discardableResult
+    private func event(_ title: String, _ start: Date, hours: Int = 4) -> CalendarEvent? {
+        _ = handler.execute(.createEvent(title: title, start: start, end: start.addingTimeInterval(TimeInterval(hours * 3600)), locked: false, notes: nil))
+        return all(CalendarEvent.self).max { $0.createdAt < $1.createdAt }
+    }
+    private func card(_ reading: SwapTalk.Reading?) -> (text: String, data: [String: Any])? {
+        guard case .card(let text, let json)? = reading, let data = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return nil }
+        return (text, data)
+    }
+
+    func testR1_03_ShiftMovesToTheOtherDay() throws {
+        let now = thursday
+        let shift = try XCTUnwrap(event("Schicht", day(0, 18, from: now)))
+        let found = try XCTUnwrap(card(SwapTalk.read("hab do doch keine schicht, dafür fr 15-20", modelContext: context, now: now)))
+        XCTAssertEqual(found.data["type"] as? String, "updateEvent")
+        XCTAssertEqual(found.data["eventID"] as? String, shift.id.uuidString)
+        XCTAssertEqual(found.data["date"] as? String, DateFormatter.isoDate.string(from: day(1, from: now)))
+        XCTAssertEqual(found.data["startHour"] as? Int, 15)
+        XCTAssertEqual(found.data["endHour"] as? Int, 20)
+        XCTAssertTrue(found.text.contains("Donnerstag, 18:00 Uhr auf Freitag"), found.text)
+    }
+
+    func testR1_03_FivePhrasingsNotInTheReport() throws {
+        let now = thursday
+        let cases: [(sentence: String, title: String, from: Date, toDay: Int, toHour: Int)] = [
+            ("kann mi doch nicht zum training, dafür do 18-20", "Training", next(4, after: now), 7, 18),
+            ("hab sa keine schicht, stattdessen so 10-16", "Schicht", next(7, after: now), 3, 10),
+            ("morgen kein training, dafür übermorgen 18 uhr", "Training", day(1, 17, from: now), 2, 18),
+            ("das meeting fällt fr aus, dafür mo 9-10", "Meeting", day(1, 11, from: now), 4, 9),
+            ("keine schicht am do, aber am sa 8-14", "Schicht", day(0, 17, from: now), 2, 8),
+        ]
+        for c in cases {
+            for e in all(CalendarEvent.self) { context.delete(e) }
+            let start = cal.component(.hour, from: c.from) == 0 ? day(0, 17, from: c.from) : c.from
+            let moved = try XCTUnwrap(event(c.title, start, hours: 2))
+            let found = card(SwapTalk.read(c.sentence, modelContext: context, now: now))
+            XCTAssertEqual(found?.data["eventID"] as? String, moved.id.uuidString, c.sentence)
+            XCTAssertEqual(found?.data["date"] as? String, DateFormatter.isoDate.string(from: day(c.toDay, from: now)), c.sentence)
+            XCTAssertEqual(found?.data["startHour"] as? Int, c.toHour, c.sentence)
+        }
+    }
+
+    func testR1_03_SeveralShiftsAskWhichOne() throws {
+        let now = thursday
+        event("Schicht", day(0, 8, from: now))
+        let late = try XCTUnwrap(event("Schicht", day(0, 17, from: now)))
+        guard case .ask(let question, let options, let pending)? = SwapTalk.read("hab do doch keine schicht, dafür fr 15-20", modelContext: context, now: now) else {
+            return XCTFail("should ask")
+        }
+        XCTAssertEqual(question, "Welche „Schicht“ meinst du?")
+        XCTAssertEqual(options, ["Donnerstag 08:00", "Donnerstag 17:00"])
+        let picked = try XCTUnwrap(card(SwapTalk.resolve("Donnerstag 17:00", pending: pending, modelContext: context, now: now)))
+        XCTAssertEqual(picked.data["eventID"] as? String, late.id.uuidString)
+        XCTAssertEqual(card(SwapTalk.resolve("die um 17", pending: pending, modelContext: context, now: now))?.data["eventID"] as? String, late.id.uuidString)
+        XCTAssertNil(SwapTalk.resolve("egal", pending: pending, modelContext: context, now: now))
+    }
+
+    func testR1_03_NoShiftSaysSoAndOffersTheNewOne() throws {
+        let now = thursday
+        let found = try XCTUnwrap(card(SwapTalk.read("hab do doch keine schicht, dafür fr 15-20", modelContext: context, now: now)))
+        XCTAssertTrue(found.text.hasPrefix("Eine „Schicht“ am Donnerstag finde ich nicht. Neu eintragen?"), found.text)
+        XCTAssertEqual(found.data["type"] as? String, "createEvent")
+        XCTAssertEqual(found.data["startHour"] as? Int, 15)
+        XCTAssertEqual(found.data["endHour"] as? Int, 20)
+        // A day without a time: DONNA asks for it instead of refusing.
+        guard case .say(let text)? = SwapTalk.read("hab do doch keine schicht, dafür fr", modelContext: context, now: now) else { return XCTFail() }
+        XCTAssertEqual(text, "Eine „Schicht“ am Donnerstag finde ich nicht. Sag mir Tag und Uhrzeit, dann trage ich sie neu ein.")
+    }
+
+    func testR1_03_TheChatMovesItWithOneCard() async throws {
+        // Real clock: the shift is tomorrow, the new time the day after.
+        let shift = try XCTUnwrap(event("Schicht", day(1, 18)))
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let before = ModelNetworkGate.blocked
+        await chat.process(userInput: "hab \(short(day(1))) doch keine schicht, dafür \(short(day(2))) 15-20")
+        XCTAssertEqual(ModelNetworkGate.blocked, before, "read on the device")
+        XCTAssertEqual(chat.phase, .awaitingConsent, chat.lastAssistantMessage ?? "")
+        chat.confirm()
+        XCTAssertEqual(all(CalendarEvent.self).count, 1)
+        XCTAssertEqual(shift.startTime, day(2, 15))
+        XCTAssertEqual(shift.endTime, day(2, 20))
+    }
 }

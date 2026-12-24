@@ -48,6 +48,11 @@ final class InteractionOrchestrator {
     /// The open proposal was already answered in writing; the exchange cannot be taken back as one.
     private var wasRevised = false
 
+    /// „Welche Schicht meinst du?" is waiting for an answer (SwapTalk).
+    private var pendingSwap: SwapTalk.Pending?
+    /// „Was ist nächste Woche?" is waiting for an answer (TaskTalk).
+    private var pendingTaskWeek: String?
+
     /// True while the proposal card shows its inline „Ändern" editor.
     var isEditingProposal = false
 
@@ -169,6 +174,17 @@ final class InteractionOrchestrator {
             }
             routineSetup = nil
         }
+        // Answers to DONNA's own short questions from the last turn.
+        if let pending = pendingSwap {
+            pendingSwap = nil
+            if let reading = SwapTalk.resolve(userInput, pending: pending, modelContext: modelContext) { return show(reading) }
+        }
+        if let week = pendingTaskWeek {
+            pendingTaskWeek = nil
+            if !OverviewAnswers.isQuestion(userInput), case .task(let text, let json)? = TaskTalk.read(userInput + " " + week) {
+                return offer(text, json)
+            }
+        }
         if let place = placeProposal(userInput) {
             offer(place.text, place.json)
             return
@@ -207,8 +223,27 @@ final class InteractionOrchestrator {
             return
         }
 
+        // „hab do doch keine schicht, dafür fr 15-20": one entry moves to another day (R1-03).
+        if AppRouter.shared.subject == nil, let swap = SwapTalk.read(userInput, modelContext: modelContext) { return show(swap) }
+
         // Changing an existing entry: the one chosen with „DONNA fragen", or one named in the text.
         if await handleEntryTalk(userInput) { return }
+
+        // „irgendwann nächste woche steuer": a task for that week, read on the device (R1-01).
+        switch AppRouter.shared.subject == nil ? TaskTalk.read(userInput) : nil {
+        case .task(let text, let json)?:
+            return offer(text, json)
+        case .askWhat(let week)?:
+            let said = week.replacingOccurrences(of: "woche", with: "Woche")
+            pendingTaskWeek = week
+            currentClarification = "Was ist \(said)? Ich kann dir sagen, was ansteht, oder etwas eintragen, zum Beispiel „\(said) Steuer“."
+            quickReplies = ["Was steht \(said) an?"]
+            lastReplyIsLocalOnly = true
+            phase = .clarifying
+            return
+        case nil:
+            break
+        }
 
         if let question = Ambiguity.question(in: userInput, modelContext: modelContext) {
             currentClarification = question
@@ -532,6 +567,7 @@ final class InteractionOrchestrator {
         if placeProposal(text) != nil { return true }
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
+        if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext) != nil || TaskTalk.read(text) != nil { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
     }
@@ -654,6 +690,23 @@ final class InteractionOrchestrator {
     }
 
     // MARK: - The other reading of a proposal
+
+    private func show(_ reading: SwapTalk.Reading) {
+        switch reading {
+        case .card(let text, let json):
+            offer(text, json)
+        case .ask(let question, let options, let pending):
+            pendingSwap = pending
+            currentClarification = question
+            quickReplies = options
+            lastReplyIsLocalOnly = true
+            phase = .clarifying
+        case .say(let text):
+            lastAssistantMessage = text
+            lastReplyIsLocalOnly = true
+            phase = .idle
+        }
+    }
 
     private func offer(_ text: String, _ json: String) {
         currentProposal = text

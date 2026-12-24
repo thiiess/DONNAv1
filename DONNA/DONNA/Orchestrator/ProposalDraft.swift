@@ -192,6 +192,10 @@ struct ProposalDraft {
             } else {
                 out.removeValue(forKey: "dueDate")
             }
+            // A day or time picked in the editor replaces the week window.
+            if out["within"] != nil, !hasDate || hasTime || (raw["dueDate"] as? String) != out["dueDate"] as? String {
+                out.removeValue(forKey: "within")
+            }
             if hasDate && hasTime {
                 put(start, hour: "dueHour", minute: "dueMinute")
             } else {
@@ -271,6 +275,10 @@ struct ProposalDraft {
             let prep = prepMinutes > 0 ? " Davor \(prepMinutes) Minuten Vorbereitung." : ""
             return "Termin „\(name)“ am \(day) von \(Self.clock(s)) bis \(Self.clock(e)) Uhr.\(prep)"
         case .task:
+            // A week window (TaskWindow): the week is what the user said, the Sunday the last day.
+            if hasDate, !hasTime, let week = ["nextWeek": "nächste Woche", "thisWeek": "diese Woche"][raw["within"] as? String ?? ""] {
+                return "Aufgabe „\(name)“ für \(week), Zeit bis \(Self.dayFormatter.string(from: date))."
+            }
             return hasDate
                 ? "Aufgabe „\(name)“, fällig am \(Self.dayFormatter.string(from: date))\(hasTime ? " um \(Self.clock(start)) Uhr" : "")."
                 : "Aufgabe „\(name)“ ohne Fälligkeitsdatum."

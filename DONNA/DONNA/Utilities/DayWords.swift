@@ -33,16 +33,32 @@ enum DayWords {
         for m in t.matches(of: /\b(\d{1,2})\.?\s*(januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b/) {
             if let d = Int(m.1), let month = months.firstIndex(of: String(m.2)) { add(dated(d, month + 1), m.range) }
         }
-        for (name, weekday) in names {
+        for (name, weekday) in names + shortNames {
             for range in t.ranges(of: name) {
                 let before = range.lowerBound == t.startIndex ? nil : t[t.index(before: range.lowerBound)]
                 let after = range.upperBound == t.endIndex ? nil : t[range.upperBound]
-                guard before?.isLetter != true, after?.isLetter != true else { continue }
+                guard before?.isLetter != true, after?.isLetter != true, before?.isNumber != true else { continue }
+                if name == "so", !isSunday(t, at: range) { continue }
                 let ahead = (weekday - cal.component(.weekday, from: today) + 7) % 7
                 add(plus(ahead == 0 ? 7 : ahead), range, weekday: true)
             }
         }
         return found.sorted { $0.position < $1.position }
+    }
+
+    /// „mi 8:30", „do 19uhr", „fr 15-20": how people type in a hurry (run 1, R1-04).
+    private static let shortNames: [(String, Int)] = [("mo", 2), ("di", 3), ("mi", 4), ("do", 5), ("fr", 6), ("sa", 7), ("so", 1)]
+
+    /// „so" is mostly an ordinary word („mach das so", „so um 15 Uhr"). It is Sunday only after
+    /// „am", „nächsten" and the like, or right before a date or a time span („so 10-16", „so 27.12.").
+    private static func isSunday(_ t: String, at range: Range<String.Index>) -> Bool {
+        // „bis so 18 Uhr", „für so 2 Stunden" mean „about": only these words make it a day.
+        let before = t[..<range.lowerBound].split(whereSeparator: { !$0.isLetter }).last.map(String.init)
+        if let before, ["am", "nächsten", "nächster", "kommenden", "diesen", "dieser", "vom"].contains(before) { return true }
+        let rest = t[range.upperBound...].drop { $0 == "." || $0 == " " }
+        guard let m = rest.firstMatch(of: /^(\d{1,2}\.\d{1,2}\.?|\d{1,2}(:\d{2})?\s*(-|–|bis)\s*\d{1,2}(:\d{2})?|\d{1,2}:\d{2})/) else { return false }
+        // „so 15-20 Minuten" is a guess at a length.
+        return rest[m.range.upperBound...].firstMatch(of: /^\s*(min|std|stund|euro|€|leute|mal|%|jahr|tag|woche)/) == nil
     }
 
     /// Something that happens again and again, or a span: no single day.

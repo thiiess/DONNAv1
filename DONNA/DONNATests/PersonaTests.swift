@@ -464,7 +464,7 @@ final class PersonaTests: XCTestCase {
     // MARK: - Findings that are bugs (expected failures keep the suite green; IDs as in run-1.md)
 
     func testR1_01_TaskNextWeekIsNotAnOverviewQuestion() {
-        XCTExpectFailure("R1-01: „irgendwann nächste woche steuer“ is answered as a week overview, the task is never offered")
+        // Fixed before run 2 (TaskTalk); more cases in BeforeRun2Tests.
         XCTAssertNil(OverviewAnswers.detect("irgendwann nächste woche steuer"))
     }
 
@@ -473,15 +473,21 @@ final class PersonaTests: XCTestCase {
         XCTAssertFalse(RoutineSetup.isUnrelated("so 2 stunden am tag?"))
     }
 
-    func testR1_03_ShiftIsFoundByItsName() {
+    func testR1_03_ShiftIsFoundByItsName() async {
+        // Fixed before run 2 (SwapTalk). The sentence is Jonas' own, with today's and tomorrow's weekday
+        // („do", „fr" on the test day), so it holds on every day of the week.
         jonasWeek()
-        XCTExpectFailure("R1-03: „keine schicht“ does not find today's „Schicht“; Gemini answered „Das kann ich nicht.“")
-        XCTAssertNotNil(EntryTalk.mentionedEntry(in: "hab do doch keine schicht, dafür fr 15-20", modelContext: context))
+        let short = ["am so", "mo", "di", "mi", "do", "fr", "sa"]
+        let today = short[cal.component(.weekday, from: Date()) - 1], tomorrow = short[cal.component(.weekday, from: at(1, 0)) - 1]
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "hab \(today) doch keine schicht, dafür \(tomorrow) 15-20")
+        XCTAssertEqual(chat.phase, .awaitingConsent, chat.lastAssistantMessage ?? "")
+        XCTAssertTrue(chat.currentProposal?.contains("„Schicht“ von") == true, chat.currentProposal ?? "")
     }
 
     func testR1_04_ShortWeekdaysAreReadOnTheDevice() {
         let wednesday = (1...7).map { at($0, 0) }.first { cal.component(.weekday, from: $0) == 4 }!
-        XCTExpectFailure("R1-04: „mi“, „do“, „fr“ are not read by DayWords, the model decides the date")
+        // Fixed before run 2 (DayWords.shortNames).
         XCTAssertEqual(DayWords.single(in: "zahnarzt mi 8:30"), cal.startOfDay(for: wednesday))
     }
 

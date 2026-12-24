@@ -78,9 +78,6 @@ struct EntryChange: Equatable {
         return (5...1440).contains(minutes) ? minutes : nil
     }
 
-    private static let weekdays: [(String, Int)] = [
-        ("montag", 2), ("dienstag", 3), ("mittwoch", 4), ("donnerstag", 5), ("freitag", 6), ("samstag", 7), ("sonnabend", 7), ("sonntag", 1),
-    ]
     private static let months = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"]
 
     private static func day(in t: String, entryStart: Date?, now: Date, cal: Calendar) -> Date? {
@@ -101,10 +98,8 @@ struct EntryChange: Equatable {
                 return inYear(day: d, month: index + 1)
             }
         }
-        for (name, weekday) in weekdays where t.contains(name) {
-            let ahead = (weekday - cal.component(.weekday, from: today) + 7) % 7
-            return plus(ahead == 0 ? 7 : ahead)
-        }
+        // Long and short names („fr", „do"), read the same way as everywhere else.
+        if let weekday = DayWords.hits(in: t, now: now).first(where: \.isWeekday) { return weekday.day }
         if t.contains("nächste woche"), let entryStart { return plus(7, from: cal.startOfDay(for: entryStart)) }
         return nil
     }

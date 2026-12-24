@@ -17,14 +17,25 @@ enum OverviewAnswers {
         let changeWords = ["verschieb", "lösch", "trag", "erstell", "leg ", "anlegen", "ändere", "streich", "absag"]
         guard !changeWords.contains(where: { t.contains($0) }) else { return nil }
 
-        let weekPhrases = ["meine woche", "diese woche", "die woche", "nächste woche", "nächsten tage",
+        // A week named in passing („irgendwann nächste Woche Steuer") is a task, not a question (R1-01).
+        let weekPhrases = ["meine woche", "diese woche", "die woche", "nächste woche", "nächsten woche", "kommende woche", "nächsten tage",
                            "wochenübersicht", "überblick über die woche", "was steht die woche", "woche an"]
-        if weekPhrases.contains(where: { t.contains($0) }) { return .week }
+        let named = weekPhrases.contains(where: { t.contains($0) })
+        if t.contains("wochenübersicht") || (named && isQuestion(t)) { return .week }
 
         let todayPhrases = ["was steht heute", "was hab ich heute", "was habe ich heute", "mein tag",
                             "heute an?", "tagesübersicht", "was ist heute los"]
         if todayPhrases.contains(where: { t.contains($0) }) { return .today }
         return nil
+    }
+
+    /// „was steht nächste woche an", „wie sieht meine woche aus", „zeig mir die woche".
+    static func isQuestion(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.firstMatch(of: /^(und\s+)?(was|wie|welche\w*|wann|zeig\w*|gib\s+mir|hab\s+ich|habe\s+ich|steht|stehen|gibt\s+es|ist|bin\s+ich|erzähl\w*|sag\s+mir)\b/) != nil { return true }
+        if t.contains("überblick") || t.contains("übersicht") || t.firstMatch(of: /\b(an|los|geplant|ansteht)\s*\?*$/) != nil { return true }
+        // Only the phrase itself: „meine woche?"
+        return t.replacing(/[?!.\s]+/, with: " ").trimmingCharacters(in: .whitespaces) == "meine woche"
     }
 
     @MainActor
