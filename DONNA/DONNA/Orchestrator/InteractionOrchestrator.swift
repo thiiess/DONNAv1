@@ -650,7 +650,7 @@ final class InteractionOrchestrator {
             phase = .idle
             return
         }
-        if let next { return apply(RoutineSetup.ask(next, modelContext: modelContext)) }
+        if let next { return apply(RoutineSetup.ask(next, modelContext: modelContext, prefix: RoutineSetup.noted(before: state.queue.first, after: next.queue.first))) }
         var again = state
         again.misses += 1
         apply(RoutineSetup.ask(again, modelContext: modelContext, prefix: "Das habe ich nicht verstanden. "))

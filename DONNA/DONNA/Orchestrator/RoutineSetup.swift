@@ -133,7 +133,7 @@ enum RoutineSetup {
             default:         ["Sport", "Lesen", "Aufräumen"]
             }
         case .rhythm:  options = ["2-mal pro Woche", "3-mal pro Woche", "Jeden 2. Tag", "Täglich"]
-        case .dayPart: options = ["Morgens", "Abends", "Mal so, mal so", "Feste Uhrzeit"]
+        case .dayPart: options = ["Morgens", "Nachmittags", "Abends", "Mal so, mal so", "Feste Uhrzeit"]
         case .time:
             let times = switch wish.dayPart {
             case .morning: ["7:00", "8:00", "9:00"]
@@ -142,7 +142,7 @@ enum RoutineSetup {
             case nil:      ["8:00", "13:00", "18:00", "20:00"]
             }
             options = wish.wantsFixedTime ? times : times + ["Am Vortag fragen"]
-        case .length:  options = ["20 Minuten", "45 Minuten", "1 Stunde", "90 Minuten"]
+        case .length:  options = ["20 Minuten", "45 Minuten", "1 Stunde", "2 Stunden"]
         case .done:    options = []
         }
         return options + ["Später"]
@@ -164,6 +164,20 @@ enum RoutineSetup {
         var probe = RoutineWish()
         read(text, into: &probe)
         return probe == RoutineWish()
+    }
+
+    /// When an answer brought something new but the same question is still open, say what was
+    /// taken, so the repeated question does not look like nothing was understood.
+    static func noted(before: RoutineWish?, after: RoutineWish?) -> String {
+        guard let before, let after, step(before) == step(after) else { return "" }
+        var parts: [String] = []
+        if after.dayPart != before.dayPart, let part = after.dayPart {
+            parts.append(part == .morning ? "morgens" : part == .midday ? "mittags oder nachmittags" : "abends")
+        }
+        if after.isFlexible != before.isFlexible, after.isFlexible == true { parts.append("die Uhrzeit darf wechseln") }
+        if after.hour != before.hour, let h = after.hour { parts.append(String(format: "um %d:%02d Uhr", h, after.minute ?? 0)) }
+        if after.minutes != before.minutes, let n = after.minutes { parts.append(n % 60 == 0 ? (n == 60 ? "1 Stunde" : "\(n / 60) Stunden") : "\(n) Minuten") }
+        return parts.isEmpty ? "" : "Notiert: \(parts.joined(separator: ", ")). "
     }
 
     /// nil = not understood by the rules.
@@ -234,7 +248,9 @@ enum RoutineSetup {
         }
         if let m = t.firstMatch(of: /(?:jeden|alle|aller)\s+(\d|zweiten|dritten|vierten|zwei|drei|vier)\.?\s*(?:tage?n?)\b/),
            let n = Int(m.1) ?? ["zweiten": 2, "zwei": 2, "dritten": 3, "drei": 3, "vierten": 4, "vier": 4][String(m.1)], (2...9).contains(n) { wish.intervalDays = n }
-        else if t.firstMatch(of: /\btäglich\b|jeden tag|alle tage/) != nil { wish.weekdays = Array(1...7) }
+        else if t.firstMatch(of: /\btäglich\b|jeden tag|alle tage/) != nil
+                    // „2 stunden am tag" means every day (run 2 replay); „am tag davor" is the eve.
+                    || t.firstMatch(of: /\b(?:am|pro) tag\b(?!\s*(?:davor|vorher|danach))/) != nil { wish.weekdays = Array(1...7) }
         else if t.firstMatch(of: /werktag|unter der woche|wochentags/) != nil { wish.weekdays = Array(2...6) }
         else if t.contains("am wochenende") { wish.weekdays = [1, 7] }
         else if case let days = weekdays(in: t), !days.isEmpty { wish.weekdays = days }

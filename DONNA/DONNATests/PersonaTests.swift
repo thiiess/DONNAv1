@@ -11,7 +11,7 @@ import SwiftData
 // Gemini: every request to generativelanguage.googleapis.com is stopped by
 // `PersonaNetworkGuard` and answered with HTTP 400, so a test run never uses the free quota.
 // A step that would have needed the model is logged as „geht an Gemini – nicht getestet".
-// Real answers only with TEST_RUNNER_PERSONA_REAL=1 plus TEST_RUNNER_DONNA_EVAL=1 (at most 8 requests, see
+// Real answers only with TEST_RUNNER_PERSONA_REAL=1 plus TEST_RUNNER_DONNA_EVAL=1 (at most 5 requests, see
 // `testRealModelSentences`). Transcript: TEST_RUNNER_PERSONA_LOG=/path/file.log.
 
 // MARK: - Network guard
@@ -20,7 +20,7 @@ final class PersonaNetworkGuard: URLProtocol {
     static var blocked = 0
     static var forwarded = 0
     static var allowReal = false
-    static let cap = 8
+    static let cap = 5
     private static let mark = "persona_forwarded"
     private var forwarding: URLSessionDataTask?
 
@@ -182,7 +182,7 @@ final class PersonaTests: XCTestCase {
         case .awaitingConsent: out = "KARTE: " + (chat.currentProposal ?? "–") + (chat.proposalWarning.map { " ⚠︎ \($0)" } ?? "") + (chat.proposalNote.map { " [Hinweis: \($0)]" } ?? "")
         case .clarifying:      out = "FRAGE: " + (chat.currentClarification ?? "–")
         case .blocked:         out = "BLOCKIERT: " + (chat.currentExplanation ?? "–")
-        default:               out = chat.lastAssistantMessage ?? chat.lastError ?? "(keine Antwort)"
+        default:               out = chat.lastAssistantMessage ?? chat.lastError ?? messages().last(where: { $0.role != .user })?.content ?? "(keine Antwort)"
         }
         if !chat.quickReplies.isEmpty { out += "  ⟨Knöpfe: \(chat.quickReplies.joined(separator: " | "))⟩" }
         return out
@@ -519,20 +519,20 @@ final class PersonaTests: XCTestCase {
         XCTAssertNotNil(OverviewAnswers.detect("was hab ich morgen"))
     }
 
-    // MARK: - Real Gemini answers (only with TEST_RUNNER_PERSONA_REAL=1, at most 8 requests)
+    // MARK: - Real Gemini answers (only with TEST_RUNNER_PERSONA_REAL=1, at most 5 requests)
 
     func testRealModelSentences() async throws {
-        try XCTSkipUnless(PersonaNetworkGuard.allowReal, "set TEST_RUNNER_PERSONA_REAL=1 TEST_RUNNER_DONNA_EVAL=1 (uses up to 8 of the ~20 daily Gemini requests)")
+        try XCTSkipUnless(PersonaNetworkGuard.allowReal, "set TEST_RUNNER_PERSONA_REAL=1 TEST_RUNNER_DONNA_EVAL=1 (uses up to 5 of the ~20 daily Gemini requests)")
         header("Echte Gemini-Antworten (max. \(PersonaNetworkGuard.cap) Anfragen)")
         jonasWeek()
         let sentences: [(String, String)] = [
-            ("Jonas", "hab do doch keine schicht, dafür fr 15-20"),
+            // Only sentences the device still hands to the model (before run 2: the shift and
+            // „was hab ich morgen" are read on the device now).
             ("Sabine", "zahnarzt mi 8.30 elternabend do 19uhr"),
-            ("Mira", "morgen 10 uhr vorlesung mathe"),
             ("Sabine", "geschenk für lea bis samstag"),
             ("Jonas", "heute fußball statt gym"),
+            ("Mira", "morgen 10 uhr vorlesung mathe"),
             ("Mira", "ich muss noch das buch für ana bestellen"),
-            ("Mira", "was hab ich morgen"),
         ]
         for (who, text) in sentences {
             guard PersonaNetworkGuard.forwarded < PersonaNetworkGuard.cap - 1 else {

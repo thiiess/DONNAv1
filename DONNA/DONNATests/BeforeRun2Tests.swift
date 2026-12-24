@@ -485,4 +485,30 @@ final class BeforeRun2Tests: XCTestCase {
     func testR1_14_EveningRecapCountsNothing() {
         XCTAssertEqual(EveningRecap(done: [], open: [], later: []).text, "Magst du kurz auf heute schauen?")
     }
+
+    // Replay before run 2: Mira's „so 2 stunden am tag?" must count as daily, and a repeated
+    // question first says what was taken.
+    func testReplay_MiraPerDayIsDailyAndNoted() async {
+        for text in ["so 2 stunden am tag?", "eine stunde pro tag", "30 min am tag", "zweimal am tag", "jeden tag kurz"] {
+            var wish = RoutineWish()
+            RoutineSetup.read(text, into: &wish)
+            XCTAssertEqual(wish.weekdays, Array(1...7), text)
+        }
+        for text in ["am tag davor fragen", "nachmittags", "so 3 mal die woche"] {
+            var wish = RoutineWish()
+            RoutineSetup.read(text, into: &wish)
+            XCTAssertNotEqual(wish.weekdays, Array(1...7), text)
+        }
+        let saved = UserDefaults.standard.object(forKey: RoutineSetup.wishesKey)
+        defer { UserDefaults.standard.set(saved, forKey: RoutineSetup.wishesKey) }
+        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: RoutineSetup.startLabel)
+        await chat.process(userInput: "ich will mehr lernen")
+        await chat.process(userInput: "nachmittags")
+        XCTAssertTrue(chat.currentClarification?.hasPrefix("Notiert: mittags oder nachmittags.") == true, chat.currentClarification ?? "")
+        await chat.process(userInput: "so 2 stunden am tag?")
+        XCTAssertEqual(chat.routineSetup?.queue.first?.weekdays, Array(1...7))
+        XCTAssertEqual(chat.routineSetup?.queue.first?.minutes, 120)
+    }
 }
