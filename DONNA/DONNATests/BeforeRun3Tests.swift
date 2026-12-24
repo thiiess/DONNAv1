@@ -589,6 +589,95 @@ final class BeforeRun3Tests: XCTestCase {
         GeminiPause.clear()
     }
 
+
+    // MARK: - Phase 6: after days away, one list for „Muss sein" (R2-13, R2-22)
+
+    private func task(_ title: String, due: Date?) -> DONNATask {
+        let t = DONNATask(title: title, dueDate: due)
+        context.insert(t)
+        return t
+    }
+    private func said(at time: Date) {
+        context.insert(ChatMessage(role: .user, content: "hallo", timestamp: time))
+    }
+    private var suite: UserDefaults {
+        let d = UserDefaults(suiteName: "BeforeRun3Tests.leftover")!
+        d.removePersistentDomain(forName: "BeforeRun3Tests.leftover")
+        return d
+    }
+
+    func testR2_13_AfterDaysAwayOneTaskIsNamedCalmly() {
+        // Emre after 9 days; someone after 3 days; someone who never wrote.
+        for lastWord in [at(-9, 12), at(-3, 20), nil] as [Date?] {
+            setUpFresh()
+            sleep23to7()
+            if let lastWord { said(at: lastWord) }
+            _ = task("Fitnessstudio kündigen", due: at(-5, 0))
+            _ = task("Miete überweisen", due: at(-8, 0))
+            let text = ProactiveMonitor().buildMorningBriefingText(modelContext: context, referenceDate: at(0, 8))
+            XCTAssertTrue(text.contains("Noch offen ist „Miete überweisen“. Heute erledigen oder auf einen anderen Tag legen?"), text)
+            XCTAssertFalse(text.contains("Fitnessstudio"), "only one: \(text)")
+            for word in ["überfällig", "verpasst", "seit", "Tagen", "2 Aufgaben", "zwei"] { XCTAssertFalse(text.contains(word), "\(word): \(text)") }
+            XCTAssertEqual(text.components(separatedBy: "?").count - 1, 1, "one question at the end: \(text)")
+        }
+    }
+
+    func testR2_13_NamedOnceAndTheButtonsWork() {
+        sleep23to7()
+        said(at: at(-9, 12))
+        let rent = task("Miete überweisen", due: at(-8, 0))
+        _ = task("Fitnessstudio kündigen", due: at(-5, 0))
+        let defaults = suite
+        guard let left = ProactiveMonitor.leftOver(modelContext: context, now: at(0, 8), defaults: defaults) else { return XCTFail("nothing named") }
+        XCTAssertEqual(left.taskID, rent.id)
+        XCTAssertEqual(left.actions.map(\.label), ["Für heute eintragen", "Auf morgen legen", "Aufgaben öffnen"])
+        defaults.set(1, forKey: ProactiveMonitor.leftOverPrefix + rent.id.uuidString)
+        XCTAssertNotEqual(ProactiveMonitor.leftOver(modelContext: context, now: at(1, 8), defaults: defaults)?.taskID, rent.id, "once per task")
+
+        // „Auf morgen legen" through the button, as the chat runs it.
+        _ = handler.execute(.postAssistantMessage(content: "Guten Morgen.", outputType: .interpretation, isBriefing: true, isLocalOnly: true,
+                                                  actionsJSON: HintPayload(kind: .leftover, actions: left.actions).json))
+        let message = all(ChatMessage.self).first { $0.isBriefing }!
+        _ = chat().perform(left.actions[1], on: message)
+        XCTAssertEqual(rent.dueDate.map { cal.startOfDay(for: $0) }, cal.startOfDay(for: at(1, 0)))
+        XCTAssertEqual(rent.status, .open)
+    }
+
+    func testR2_13_NothingNamedWhenItIsNotTime() {
+        sleep23to7()
+        // Wrote yesterday: no task from before in the briefing.
+        said(at: at(-1, 20))
+        _ = task("Miete überweisen", due: at(-8, 0))
+        XCTAssertNil(ProactiveMonitor.leftOver(modelContext: context, now: at(0, 8), defaults: suite))
+        // Away, but nothing whose day has passed: due today, done, without a date.
+        setUpFresh()
+        said(at: at(-9, 12))
+        _ = task("Heute fällig", due: at(0, 0))
+        _ = task("Ohne Datum", due: nil)
+        let done = task("Erledigt", due: at(-4, 0))
+        done.status = .completed
+        XCTAssertNil(ProactiveMonitor.leftOver(modelContext: context, now: at(0, 8), defaults: suite))
+        let text = ProactiveMonitor().buildMorningBriefingText(modelContext: context, referenceDate: at(0, 8))
+        XCTAssertFalse(text.contains("Noch offen ist"), text)
+    }
+
+    func testR2_22_MustItemsOnTheCardAreNotListedAgain() {
+        sleep23to7()
+        for (title, hour) in [("Kreatin", 8), ("Vitamin D3", 9)] {
+            _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+                title: title, frequency: .daily, preferredTimeOfDay: at(1, hour), durationMinutes: 5, category: .nutrition, startDate: at(1, 0), kind: .must)))
+        }
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+            title: "Laufen", frequency: .daily, preferredTimeOfDay: at(1, 9), durationMinutes: 30, category: .sport, startDate: at(1, 0))))
+        // Tomorrow: today's 8:00 lies before the test clock (17:10).
+        let occurrences = all(RoutineOccurrence.self)
+        let shown = MustCard.shown(in: occurrences, closedOn: "", focus: nil, now: at(1, 10)).map(\.title)
+        XCTAssertEqual(Set(shown), ["Kreatin", "Vitamin D3"])
+        // Before their time they are not on the card, so the list keeps them; others always stay in the list.
+        XCTAssertEqual(MustCard.shown(in: occurrences, closedOn: "", focus: nil, now: at(1, 8, 30)).map(\.title), ["Kreatin"])
+        XCTAssertFalse(MustCard.shown(in: occurrences, closedOn: "", focus: nil, now: at(1, 10)).contains { $0.title == "Laufen" })
+    }
+
     // MARK: - Helpers
 
     /// A new empty database inside one test.

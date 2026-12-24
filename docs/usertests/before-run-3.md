@@ -11,7 +11,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - [x] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
 - [x] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
 - [x] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
-- [ ] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
+- [x] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
 - [ ] Abschluss: Sätze aus Lauf 1 und 2 noch einmal, Bericht fertig
 
 ## Phase 1: Eine Uhr für den Chat
@@ -85,4 +85,19 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - R2-12: Statistik/Bio, Mathe/Physik, Anatomie/Physiologie. Nicht geteilt: Zahnarzt neben Klausur, „kino mit tom“, kein Art-Wort vorne.
 - R2-18: „lernen statistik morgen 9-13“, „morgen 10-12 lernen für bio“, „übermorgen lernen mathe 14-16 uhr“ behalten das Fach. Ohne Fach bleibt „Lernen“.
 - Ganze Testreihe: 429 bestanden, 0 fehlgeschlagen, 8 übersprungen. Mac und iOS-Simulator bauen.
+
+## Phase 6: Kleinigkeiten
+
+**R2-13 Nach Tagen ohne DONNA sagte das Briefing nichts zur Miete.** Ursache: Das Briefing nannte nur Aufgaben, die heute fällig sind. Lösung: Hat der Nutzer seit zwei Tagen oder länger nichts geschrieben, nennt das Morgenbriefing die älteste offene Aufgabe, deren Tag vorbei ist: „Noch offen ist „Miete überweisen“. Heute erledigen oder auf einen anderen Tag legen?“ Darunter stehen die Knöpfe „Für heute eintragen“, „Auf morgen legen“ und „Aufgaben öffnen“. Es gibt keine Zahl und kein „überfällig“ oder „verpasst“. Jede Aufgabe wird nur einmal genannt. Gibt es am Morgen eine Überschneidung, kommt zuerst diese Frage, die Aufgabe am nächsten Morgen.
+
+**R2-15 Größte Schrift.** Ursachen: Die Zeile „Schlafzeit“ stellte Wort und Uhrzeit nebeneinander, das Wort brach. Im Termin-Block war der Inhalt höher als der Block und wurde mittig abgeschnitten, deshalb fehlte oben der Titel. Lösung: In den Einstellungen steht die Uhrzeit unter dem Wort, wenn es nebeneinander nicht passt. Im Kalender kommt immer zuerst der Titel, dann die Uhrzeit, dann der Ort, und zwar nur so viel, wie in den Block passt. Aufgaben mit Uhrzeit zeigen bei Barrierefreiheits-Größen keine Uhrzeit mehr in der Zeile (die steht links an der Zeitleiste). Neue Bilder im iPhone-Simulator mit `-donna_demo YES` und größter Schrift: Einstellungen „Schlafzeit“ ganz, darunter „23:30 – 07:30“. Kalender: „Schicht im Café“ mit „15:00“, der Ort fällt weg. Für die Bilder gibt es in Demo-Builds `-donna_focus 14` (Tagesansicht beginnt um 14 Uhr). Offen: Der Platzhalter im Chat ist weiter sehr groß, Titel wie „Geburtstag…“ im Ganztags-Streifen werden weiter gekürzt.
+
+**R2-22 „Kreatin“ und „Vitamin D3“ standen doppelt.** Lösung: Was die Karte „Noch offen für heute“ zeigt, fehlt in der Liste „Heute“ darunter. Was noch nicht dran ist, bleibt in der Liste. Auf dem Bild im Simulator stehen beide nur noch auf der Karte. Beim ersten Versuch hing die Seite (Zeitansicht um die ganze Liste), das ist behoben.
+
+**Wie getestet:** Neu in `BeforeRun3Tests`:
+- R2-13: nach 9 Tagen, nach 3 Tagen, ohne frühere Nachricht: genau eine Aufgabe (die älteste), eine Frage am Ende, keines der Wörter „überfällig“, „verpasst“, „seit“, „Tagen“. Knöpfe stimmen, „Auf morgen legen“ legt die Aufgabe auf morgen, ein zweites Mal wird sie nicht genannt. Nicht gefangen: gestern geschrieben; Aufgabe heute fällig, ohne Datum oder erledigt.
+- R2-22: Die Karte zeigt die „Muss sein“-Einträge ab ihrer Zeit, vor ihrer Zeit nicht, „Laufen“ nie.
+- R2-15: nur mit Bildern geprüft (siehe oben).
+- Ganze Testreihe: 433 bestanden, 0 fehlgeschlagen, 8 übersprungen. Mac und iOS-Simulator bauen.
+- R2-16 und R2-17 bleiben wie verlangt offen.
 

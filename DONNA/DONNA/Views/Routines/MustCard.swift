@@ -14,6 +14,14 @@ struct MustCard: View {
         }.sorted { ($0.scheduledDate, $0.title) < ($1.scheduledDate, $1.title) }
     }
 
+    /// What the card at the top shows right now: nothing while the look back at the evening is open.
+    /// The list below leaves these out (R2-22).
+    @MainActor
+    static func shown(in occurrences: [RoutineOccurrence], closedOn: String, focus: UUID?, now: Date) -> [RoutineOccurrence] {
+        if focus == nil, EveningRecap.current(in: occurrences, closedOn: closedOn, settings: NotificationSettings(defaults: .standard), now: now) != nil { return [] }
+        return items(in: occurrences, now: now)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             DonnaSectionHeader("Noch offen für heute")

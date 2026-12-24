@@ -7,6 +7,8 @@ struct RoutineListView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var isCreating = false
     @State private var showsSky = false
+    @State private var router = AppRouter.shared
+    @AppStorage(EveningRecap.closedKey) private var recapClosedOn = ""
 
     private var today: [RoutineOccurrence] {
         occurrences
@@ -20,6 +22,9 @@ struct RoutineListView: View {
                 if routines.isEmpty {
                     emptyState
                 } else {
+                    // Shown in „Noch offen für heute" above: not a second time in the list (R2-22).
+                    let onCard = Set(MustCard.shown(in: occurrences, closedOn: recapClosedOn, focus: router.focusedOccurrence,
+                                                    now: OpenQuestionCard.clock(Date())).map(\.id))
                     List {
                         // One row: empty ones would leave gaps.
                         VStack(spacing: 0) {
@@ -28,7 +33,7 @@ struct RoutineListView: View {
                         }
                             .padding(.horizontal, -DS.Spacing.horizontal)
                             .donnaListRow()
-                        daySection("Heute", today.filter { $0.status == .scheduled })
+                        daySection("Heute", today.filter { $0.status == .scheduled && !onCard.contains($0.id) })
                         daySection("Erledigt", today.filter { $0.status == .completed })
                         daySection("Heute ausgelassen", today.filter { $0.status == .skipped || $0.status == .rescheduled })
                         // Every routine stays reachable, whether or not it is due today.

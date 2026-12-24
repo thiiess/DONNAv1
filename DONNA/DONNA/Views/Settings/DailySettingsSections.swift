@@ -10,18 +10,39 @@ struct SleepSettingsSection: View {
 
     private var current: SleepWindow? { windows.first }
 
+    private var label: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "moon.zzz")
+            Text("Schlafzeit").lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .foregroundStyle(DS.Colors.textPrimary)
+    }
+
+    @ViewBuilder
+    private var value: some View {
+        if let current, current.isProtected {
+            Text("\(current.bedtime, format: .dateTime.hour().minute()) – \(current.wakeTime, format: .dateTime.hour().minute())")
+                .foregroundStyle(DS.Colors.textSecondary)
+        } else {
+            Text("Nicht geschützt").foregroundStyle(DS.Colors.textTertiary)
+        }
+    }
+
     var body: some View {
         Section {
             Button { isEditing = true } label: {
-                HStack {
-                    Label("Schlafzeit", systemImage: "moon.zzz").foregroundStyle(DS.Colors.textPrimary)
-                    Spacer()
-                    if let current, current.isProtected {
-                        Text("\(current.bedtime, format: .dateTime.hour().minute()) – \(current.wakeTime, format: .dateTime.hour().minute())")
-                            .foregroundStyle(DS.Colors.textSecondary)
-                    } else {
-                        Text("Nicht geschützt").foregroundStyle(DS.Colors.textTertiary)
+                // Largest text (R2-15): the value goes below the label, „Schlafzeit" never breaks mid-word.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        label
+                        Spacer()
+                        value
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        label
+                        value
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }

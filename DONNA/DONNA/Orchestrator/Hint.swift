@@ -6,6 +6,8 @@ import SwiftData
 enum HintKind: String, Codable, CaseIterable {
     case conflict, routine, series, recovery, someday, checkup
     case sport, sleep, learning, load, preparation, timing
+    /// One task left from before, named once in the briefing after days away (R2-13).
+    case leftover
 
     /// „Soll ich Hinweise zu … weglassen?"
     var topic: String {
@@ -22,6 +24,7 @@ enum HintKind: String, Codable, CaseIterable {
         case .load:     "vollen Tagen"
         case .timing:   "Uhrzeiten von Routinen"
         case .preparation: "Vorbereitung auf Prüfungen und Termine"
+        case .leftover: "liegen gebliebenen Aufgaben"
         }
     }
 
@@ -95,7 +98,7 @@ struct Hint {
         case .routine: key.hasPrefix("same_") ? .calendar : .routines
         case .series:  key.hasPrefix("habit_") ? .routines : .calendar
         case .someday, .checkup: .tasks
-        case .recovery, .sleep, .timing: nil
+        case .recovery, .sleep, .timing, .leftover: nil
         }
     }
 }

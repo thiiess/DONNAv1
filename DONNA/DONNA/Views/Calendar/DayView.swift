@@ -8,6 +8,7 @@ struct DayView: View {
     @Query private var allOccurrences: [RoutineOccurrence]
     @Query(filter: #Predicate<DONNATask> { $0.dueDate != nil }) private var datedTasks: [DONNATask]
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedEvent: CalendarEvent? = nil
     @State private var selectedTask: DONNATask?
     @State private var selectedOccurrence: RoutineOccurrence?
@@ -144,6 +145,10 @@ struct DayView: View {
     /// The hour to show first: now on today, otherwise shortly before the first entry.
     private var focusHour: Int {
         let cal = Calendar.current
+        #if DEBUG
+        // `-donna_focus 14` in demo mode: screenshots of an earlier hour.
+        if TestEnvironment.isDemo, UserDefaults.standard.object(forKey: "donna_focus") != nil { return max(startHour, UserDefaults.standard.integer(forKey: "donna_focus")) }
+        #endif
         if cal.isDateInToday(date) { return max(startHour, cal.component(.hour, from: .now) - 1) }
         let first = (timedEvents.map { visibleTimes($0).start } + timedOccurrences.map(\.scheduledDate) + checks.map(\.start)).min()
         return max(startHour, (first.map { cal.component(.hour, from: $0) } ?? 8) - 1)
@@ -243,7 +248,8 @@ struct DayView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: open)
-            if let time {
+            // Largest text (R2-15): the name needs the room, the place on the timeline says the time.
+            if let time, !typeSize.isAccessibilitySize {
                 Text(time, format: .dateTime.hour().minute())
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(DS.Colors.textSecondary)
@@ -360,27 +366,35 @@ struct DayView: View {
         ZStack(alignment: .topLeading) {
             DS.Colors.backgroundTertiary
             Rectangle().fill(color).frame(width: 3).frame(maxHeight: .infinity)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    if let icon { Image(systemName: icon).font(.caption2).foregroundStyle(color) }
-                    Text(title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(isQuiet ? DS.Colors.textSecondary : DS.Colors.textPrimary)
-                        .lineLimit(height > 60 ? 2 : 1)
-                    if hasHint {
-                        Spacer(minLength: 0)
-                        Image(systemName: "lightbulb.fill").font(.caption2).foregroundStyle(DS.Colors.warmAccent).accessibilityLabel("Hinweis")
+            let titleRow = HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.caption2).foregroundStyle(color) }
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isQuiet ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+                    .lineLimit(height > 60 ? 2 : 1)
+                if hasHint {
+                    Spacer(minLength: 0)
+                    Image(systemName: "lightbulb.fill").font(.caption2).foregroundStyle(DS.Colors.warmAccent).accessibilityLabel("Hinweis")
+                }
+            }
+            let time = Text(isEnd ? "bis \(start, format: .dateTime.hour().minute())" : "\(start, format: .dateTime.hour().minute())")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(DS.Colors.textSecondary)
+            // Largest text (R2-15): the title always comes first; time and place only while they fit.
+            ViewThatFits(in: .vertical) {
+                if height > 56, let place, !place.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        titleRow
+                        time
+                        Label(place, systemImage: "mappin").font(.caption2).foregroundStyle(DS.Colors.textSecondary).lineLimit(1).labelStyle(.titleAndIcon)
                     }
                 }
                 if height > 40 {
-                    Text(isEnd ? "bis \(start, format: .dateTime.hour().minute())" : "\(start, format: .dateTime.hour().minute())")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(DS.Colors.textSecondary)
+                    VStack(alignment: .leading, spacing: 2) { titleRow; time }
                 }
-                if height > 56, let place, !place.isEmpty {
-                    Label(place, systemImage: "mappin").font(.caption2).foregroundStyle(DS.Colors.textSecondary).lineLimit(1).labelStyle(.titleAndIcon)
-                }
+                titleRow
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.leading, 10)
             .padding(.trailing, 6)
             .padding(.vertical, 4)

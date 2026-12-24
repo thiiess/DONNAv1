@@ -373,11 +373,49 @@ final class ProactiveMonitor {
         guard !UserDefaults.standard.bool(forKey: storeKey) else { return }
 
         var text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
+        // The task left from before carries its buttons with the briefing, and is named only once.
+        let left = Self.leftOver(modelContext: modelContext, now: now).flatMap { text.contains($0.text) ? $0 : nil }
         if let place = Self.waitingPlace(modelContext: modelContext) { text += " \(place) wartet ein Hinweis." }
-        let result = CommandHandler(modelContext: modelContext)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true))
+        let result = CommandHandler(modelContext: modelContext, now: { now })
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true,
+                                           actionsJSON: left.flatMap { HintPayload(kind: .leftover, actions: $0.actions).json }))
         guard case .success = result else { return }
         UserDefaults.standard.set(true, forKey: storeKey)
+        if let left { UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.leftOverPrefix + left.taskID.uuidString) }
+    }
+
+    // MARK: - One task left from before (R2-13)
+
+    static let leftOverPrefix = "leftover_named_"
+
+    struct LeftOver {
+        let taskID: UUID
+        let text: String
+        let actions: [HintAction]
+    }
+
+    /// After two days or more without a message from the user: the oldest open task whose day has
+    /// passed, named calmly, once per task. No count, no „überfällig", nothing about what was missed.
+    static func leftOver(modelContext: ModelContext, now: Date, defaults: UserDefaults = .standard) -> LeftOver? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let lastOwn = ((try? modelContext.fetch(FetchDescriptor<ChatMessage>())) ?? []).filter { $0.role == .user }.map(\.timestamp).max()
+        guard lastOwn.map({ now.timeIntervalSince($0) >= 2 * 86_400 }) ?? true else { return nil }
+        let left = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
+            .filter { $0.status == .open && ($0.dueDate ?? .distantFuture) < today && defaults.object(forKey: leftOverPrefix + $0.id.uuidString) == nil }
+            .min { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        guard let task = left, let tomorrow = cal.date(byAdding: .day, value: 1, to: today) else { return nil }
+        let id = task.id.uuidString
+        return LeftOver(
+            taskID: task.id,
+            text: "Noch offen ist „\(task.title)“. Heute erledigen oder auf einen anderen Tag legen?",
+            actions: [
+                .command("Für heute eintragen", ["type": "updateTask", "taskID": id, "dueDate": DateFormatter.isoDate.string(from: today)],
+                         done: "„\(task.title)“ steht jetzt bei heute."),
+                .command("Auf morgen legen", ["type": "updateTask", "taskID": id, "dueDate": DateFormatter.isoDate.string(from: tomorrow)],
+                         done: "„\(task.title)“ steht jetzt bei morgen."),
+                HintAction(label: "Aufgaben öffnen", effect: .open, value: AppTab.tasks.rawValue),
+            ])
     }
 
     private static func waitingPlace(modelContext: ModelContext) -> String? {
@@ -437,6 +475,8 @@ final class ProactiveMonitor {
         // Genau eine Frage oder ein Vorschlag zum Schluss
         if let conflictSentence {
             parts.append(conflictSentence)
+        } else if let left = Self.leftOver(modelContext: modelContext, now: referenceDate) {
+            parts.append(left.text)
         } else if !openRoutines.isEmpty {
             parts.append("Soll ich dir helfen, mit einer Sache anzufangen?")
         } else if !dueTasks.isEmpty {
