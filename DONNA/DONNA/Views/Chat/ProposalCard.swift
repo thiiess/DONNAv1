@@ -4,6 +4,8 @@ struct ProposalCard: View {
     let orchestrator: InteractionOrchestrator
 
     @State private var draft: ProposalDraft?
+    /// Which line of a card with several entries is being changed.
+    @State private var editingLine: Int?
 
     var body: some View {
         if orchestrator.phase == .awaitingConsent, let proposal = orchestrator.currentProposal {
@@ -13,6 +15,8 @@ struct ProposalCard: View {
 
                 if orchestrator.isEditingProposal, draft != nil {
                     editor
+                } else if !orchestrator.batchLines.isEmpty {
+                    batch
                 } else {
                     Text(proposal)
                         .font(.body)
@@ -39,6 +43,59 @@ struct ProposalCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    // MARK: - Several entries (R1-10)
+
+    private var batch: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(proposalHeading).font(.body).foregroundStyle(DS.Colors.textPrimary)
+            ForEach(orchestrator.batchLines) { line in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(line.text).font(.body).foregroundStyle(DS.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let warning = line.warning {
+                        Label(warning, systemImage: "exclamationmark.circle")
+                            .font(.callout)
+                            .foregroundStyle(DS.Colors.textSecondary)
+                    }
+                    HStack(spacing: 16) {
+                        Button("Ändern") {
+                            draft = orchestrator.batchDraft(line.id)
+                            editingLine = draft == nil ? nil : line.id
+                            orchestrator.isEditingProposal = draft != nil
+                        }
+                        Button("Entfernen") { orchestrator.removeBatchLine(line.id) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(DS.Colors.warmAccent)
+                    .frame(minHeight: 44)
+                }
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(DS.Colors.warmAccent.opacity(0.5)).frame(width: 2) }
+            }
+            if !orchestrator.batchUnread.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Nicht verstanden: " + orchestrator.batchUnread.map { "„\($0)“" }.joined(separator: ", "))
+                        .font(.callout)
+                        .foregroundStyle(DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Schreib es mir gern noch einmal, wenn die Karte erledigt ist.")
+                        .font(.caption)
+                        .foregroundStyle(DS.Colors.textTertiary)
+                }
+            }
+            FlowLayout(spacing: 8) {
+                Button("Bestätigen") { orchestrator.confirm() }.buttonStyle(.donna)
+                Button("Ablehnen") { orchestrator.reject() }.buttonStyle(.donna(.secondary))
+            }
+            if let note = orchestrator.proposalNote {
+                Text(note).font(.callout).foregroundStyle(DS.Colors.textSecondary)
+            }
+        }
+    }
+
+    private var proposalHeading: String { orchestrator.currentProposal ?? "" }
 
     // MARK: - Ja / Ändern / Nein
 
@@ -88,13 +145,21 @@ struct ProposalCard: View {
 
                 HStack(spacing: 12) {
                     Button("Übernehmen") {
-                        orchestrator.applyProposalEdit(binding.wrappedValue)
+                        if let line = editingLine {
+                            orchestrator.applyBatchEdit(line, binding.wrappedValue)
+                            orchestrator.isEditingProposal = false
+                            editingLine = nil
+                            draft = nil
+                        } else {
+                            orchestrator.applyProposalEdit(binding.wrappedValue)
+                        }
                     }
                     .buttonStyle(.donna)
                     .disabled(binding.wrappedValue.rhythm == .custom && binding.wrappedValue.days.isEmpty)
 
                     Button("Abbrechen") {
                         orchestrator.isEditingProposal = false
+                        editingLine = nil
                         draft = nil
                     }
                     .buttonStyle(.donna(.secondary))

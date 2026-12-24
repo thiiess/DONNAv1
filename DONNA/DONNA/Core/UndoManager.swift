@@ -167,6 +167,12 @@ final class DONNAUndoManager {
         revision += 1
     }
 
+    /// Restores a snapshot without touching the pending undo: a card with several entries that
+    /// failed halfway takes back what it saved. The caller saves.
+    func rollback(_ snapshot: DONNASnapshot, context: ModelContext) {
+        try? restore(snapshot, context: context)
+    }
+
     /// Clears the snapshot without restoring.
     func clear() {
         pendingSnapshot = nil

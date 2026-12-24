@@ -172,6 +172,9 @@ enum DONNACommand {
     case resolveHint(id: UUID)
     /// Deletes a chat message and everything after it (edit and regenerate).
     case deleteMessages(from: UUID)
+    /// Several new entries confirmed on one card („zahnarzt mi 8.30 elternabend do 19uhr"):
+    /// all or nothing, undone together.
+    case batch([DONNACommand])
     /// Several single events at once (learning time before an exam); undone together.
     case createEvents(title: String, slots: [(start: Date, end: Date)])
     /// „Gym" is today's „Sport": the entry takes title, time and length, the separate event goes.
@@ -254,6 +257,7 @@ final class CommandHandler {
 
     func execute(_ command: DONNACommand) -> CommandResult {
         if case .undo = command { return handleUndo() }
+        if case .batch(let commands) = command { return executeBatch(commands, label: undoLabel(for: command) ?? "Einträge erstellt") }
 
         // Undo: capture the pre-execution state, run, and register the snapshot only if
         // the command actually changed something. Chat and housekeeping commands are not
@@ -273,19 +277,51 @@ final class CommandHandler {
             WidgetBridge.refresh(modelContext: modelContext)
         }
 
-        if case .success = result, let label {
-            if let seriesID = createdSeries {
-                // Restoring the original first takes it out of the series again.
-                undoManager.register(before.map { .multiple([$0, .createdSeries(seriesID)]) } ?? .createdSeries(seriesID), label: label)
-            } else if !createdEvents.isEmpty {
-                undoManager.register(.multiple(createdEvents.map { .created(.calendarEvent, id: $0) }), label: label)
-            } else if let (kind, id) = createdObject {
-                undoManager.register(.created(kind, id: id), label: label)
-            } else if let before {
-                undoManager.register(before, label: label)
-            }
+        if case .success = result, let label, let snapshot = undoSnapshot(before: before) {
+            undoManager.register(snapshot, label: label)
         }
         return result
+    }
+
+    /// What undoes the command that just ran: set by its handler or captured before it.
+    private func undoSnapshot(before: DONNASnapshot?) -> DONNASnapshot? {
+        if let seriesID = createdSeries {
+            // Restoring the original first takes it out of the series again.
+            return before.map { .multiple([$0, .createdSeries(seriesID)]) } ?? .createdSeries(seriesID)
+        }
+        if !createdEvents.isEmpty { return .multiple(createdEvents.map { .created(.calendarEvent, id: $0) }) }
+        if let (kind, id) = createdObject { return .created(kind, id: id) }
+        return before
+    }
+
+    /// One card, several entries: every one or none, and one undo for all of them.
+    private func executeBatch(_ commands: [DONNACommand], label: String) -> CommandResult {
+        guard !commands.isEmpty else { return .failure(.validationFailed(reason: "Keine Einträge.")) }
+        var done: [DONNASnapshot] = []
+        for command in commands {
+            // Only data commands belong on such a card.
+            guard undoLabel(for: command) != nil, !{ if case .batch = command { true } else { false } }() else {
+                return .failure(.validationFailed(reason: "Dieser Eintrag lässt sich nicht zusammen speichern."))
+            }
+            let before = captureSnapshot(for: command)
+            createdObject = nil
+            createdSeries = nil
+            createdEvents = []
+            let result = dispatch(command)
+            guard case .success = result else {
+                // Take back what this card already saved, so nothing is half done.
+                undoManager.rollback(.multiple(done.reversed()), context: modelContext)
+                _ = persist()
+                return result
+            }
+            if let snapshot = undoSnapshot(before: before) { done.append(snapshot) }
+        }
+        NotificationScheduler.shared.rescheduleAll(modelContext: modelContext)
+        WidgetBridge.refresh(modelContext: modelContext)
+        // Later entries are taken back first.
+        undoManager.register(.multiple(done.reversed()), label: label)
+        // Overlaps were on the card, line by line.
+        return .success(warning: nil)
     }
 
     // MARK: - Undo capture
@@ -301,6 +337,7 @@ final class CommandHandler {
         case .deleteTask(let id):       return "Aufgabe\(name(task: id)) gelöscht"
         case .createEvent(let title, _, _, _, _, _, _, _, _, _): return "Termin „\(title)“ erstellt"
         case .createEvents:             return "Termine erstellt"
+        case .batch(let commands):      return "\(commands.count) Einträge erstellt: " + commands.compactMap(\.newTitle).map { "„\($0)“" }.joined(separator: ", ")
         case .countAsRoutine:           return "Als Routine eingetragen"
         case .planRoutineOnce:          return "Für diesen Tag eingetragen"
         case .updateEvent(let id, _):   return "Termin\(name(event: id)) geändert"
@@ -416,6 +453,9 @@ final class CommandHandler {
 
     private func dispatch(_ command: DONNACommand) -> CommandResult {
         switch command {
+        case .batch:
+            // Handled in execute(): never nested, never on its own.
+            return .failure(.validationFailed(reason: "Dieser Eintrag lässt sich nicht zusammen speichern."))
         case let .createTask(title, dueDate, priority, notes, dueTimeIncluded, blockedBy, windowStart):
             return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded, blockedBy: blockedBy, windowStart: windowStart)
         case let .updateTask(id, changes):
@@ -1440,4 +1480,13 @@ final class CommandHandler {
 
 extension DONNACommand {
     var isNewEvent: Bool { if case .createEvent = self { true } else { false } }
+
+    /// The title of a new entry, for the undo label of a card with several.
+    var newTitle: String? {
+        switch self {
+        case .createEvent(let title, _, _, _, _, _, _, _, _, _), .createEventSeries(let title, _, _, _, _, _, _, _): title
+        case .createTask(let title, _, _, _, _, _, _): title
+        default: nil
+        }
+    }
 }

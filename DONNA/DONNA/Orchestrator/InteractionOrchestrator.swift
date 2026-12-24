@@ -265,6 +265,11 @@ final class InteractionOrchestrator {
             return
         }
 
+        // „zahnarzt mi 8:30", „geschenk für lea bis samstag", or several at once: read on the device.
+        if AppRouter.shared.subject == nil, let reading = SimpleEntry.read(userInput) {
+            return offer(items: reading.items.map(SimpleEntry.json), unread: reading.unread)
+        }
+
         // What DONNA remembers is answered from the device, like the overviews.
         if MemoryNote.isQuestion(userInput) {
             lastAssistantMessage = MemoryNote.answer(to: userInput, in: modelContext)
@@ -459,6 +464,10 @@ final class InteractionOrchestrator {
     /// The same proposal with the user's permission for the sleep hours. nil if it is not an
     /// event or was already allowed.
     private func allowingSleepHours(_ json: String) -> String? {
+        if let batch = SimpleEntry.batch(in: json) {
+            let items = batch.items.map { allowingSleepHours($0) ?? $0 }
+            return items == batch.items ? nil : SimpleEntry.batchJSON(items: items, unread: batch.unread)
+        }
         guard var data = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               ["createEvent", "updateEvent"].contains(data["type"] as? String ?? ""), data["allowSleepHours"] == nil else { return nil }
         data["allowSleepHours"] = true
@@ -595,6 +604,7 @@ final class InteractionOrchestrator {
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) || UndoTalk.isTakeBack(text) { return true }
         if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext) != nil || TaskTalk.read(text) != nil { return true }
+        if SimpleEntry.read(text) != nil { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
     }
@@ -740,6 +750,65 @@ final class InteractionOrchestrator {
         pendingProposalJSON = json
         lastReplyIsLocalOnly = true
         phase = .awaitingConsent
+    }
+
+    // MARK: - Several entries on one card (R1-10)
+
+    /// One entry is an ordinary card; several (or anything not understood) are one card with lines.
+    private func offer(items: [String], unread: [String]) {
+        if items.count == 1, unread.isEmpty, let draft = ProposalDraft(json: items[0]) {
+            return offer(draft.summary, items[0])
+        }
+        offer(SimpleEntry.heading(count: items.count), SimpleEntry.batchJSON(items: items, unread: unread))
+    }
+
+    struct BatchLine: Identifiable {
+        let id: Int
+        let text: String
+        let warning: String?
+    }
+
+    /// The lines of an open card with several entries, each with its own overlap.
+    var batchLines: [BatchLine] {
+        guard phase == .awaitingConsent, let batch = SimpleEntry.batch(in: pendingProposalJSON) else { return [] }
+        return batch.items.enumerated().map { i, json in
+            let draft = ProposalDraft(json: json)
+            return BatchLine(id: i, text: draft?.summary ?? "Eintrag", warning: draft.flatMap { overlap(of: $0).overlapWarning })
+        }
+    }
+
+    /// What DONNA did not understand in the message; named on the card, never dropped.
+    var batchUnread: [String] {
+        guard phase == .awaitingConsent else { return [] }
+        return SimpleEntry.batch(in: pendingProposalJSON)?.unread ?? []
+    }
+
+    func batchDraft(_ line: Int) -> ProposalDraft? {
+        guard let batch = SimpleEntry.batch(in: pendingProposalJSON), batch.items.indices.contains(line) else { return nil }
+        return ProposalDraft(json: batch.items[line])
+    }
+
+    /// Changes one line; the user still confirms the whole card.
+    func applyBatchEdit(_ line: Int, _ draft: ProposalDraft) {
+        guard phase == .awaitingConsent, var batch = SimpleEntry.batch(in: pendingProposalJSON),
+              batch.items.indices.contains(line), let json = draft.json() else { return }
+        batch.items[line] = json
+        pendingProposalJSON = SimpleEntry.batchJSON(items: batch.items, unread: batch.unread)
+        persistSystemMessage("Angepasst: \(draft.summary)", isPrivate: true)
+    }
+
+    /// Takes one line off the card. The last line left becomes an ordinary card.
+    func removeBatchLine(_ line: Int) {
+        guard phase == .awaitingConsent, var batch = SimpleEntry.batch(in: pendingProposalJSON), batch.items.indices.contains(line) else { return }
+        batch.items.remove(at: line)
+        if batch.items.isEmpty { return reject() }
+        offer(items: batch.items, unread: batch.unread)
+    }
+
+    /// Drops the note about what was not understood.
+    func dismissBatchUnread() {
+        guard phase == .awaitingConsent, let batch = SimpleEntry.batch(in: pendingProposalJSON) else { return }
+        offer(items: batch.items, unread: [])
     }
 
     private static func object(_ json: String?) -> [String: Any]? {
@@ -977,7 +1046,9 @@ final class InteractionOrchestrator {
         if understood, let changed {
             applyProposalEdit(changed)
         } else {
-            proposalNote = "Dieser Vorschlag ist noch offen. Bestätige ihn, lehne ihn ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+            proposalNote = batchLines.isEmpty
+                ? "Dieser Vorschlag ist noch offen. Bestätige ihn, lehne ihn ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+                : "Diese Einträge sind noch offen. Bestätige sie, lehne sie ab oder ändere einzelne Zeilen auf der Karte."
         }
     }
 
@@ -1201,6 +1272,11 @@ final class InteractionOrchestrator {
         case "moveToTomorrow":
             let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
             return ids.isEmpty ? nil : .moveToTomorrow(ids: ids)
+        case "batch":
+            // Every line must make sense, or nothing is saved.
+            let commands = (data["items"] as? [String] ?? []).map(buildCommand)
+            guard !commands.isEmpty, commands.allSatisfy({ $0 != nil }) else { return nil }
+            return .batch(commands.compactMap { $0 })
         case "createEvents":
             let slots = (data["events"] as? [[String: Double]] ?? []).compactMap { slot -> (start: Date, end: Date)? in
                 guard let start = slot["start"], let end = slot["end"], end > start else { return nil }
@@ -1336,6 +1412,11 @@ final class InteractionOrchestrator {
                 // V2-S8: an uncertain reading is offered as a question. The words come from the data,
                 // so the card never says „Freitag" while Saturday is entered.
                 let isUnsure = json.contains("\"unsure\":true")
+                // The model answers one thing; what else the message held stays on the card (R1-10).
+                if !isUnsure, let rest = SimpleEntry.complement(of: json, text: userText) {
+                    offer(items: [json] + rest.items, unread: rest.unread)
+                    return
+                }
                 currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + (ProposalDraft(json: json)?.summary ?? parsed.content)
                 pendingProposalJSON  = json
                 phase = .awaitingConsent
