@@ -83,12 +83,7 @@ struct EntryChange: Equatable {
     private static func day(in t: String, entryStart: Date?, now: Date, cal: Calendar) -> Date? {
         let today = cal.startOfDay(for: now)
         func plus(_ days: Int, from date: Date? = nil) -> Date? { cal.date(byAdding: .day, value: days, to: date ?? today) }
-        func inYear(day: Int, month: Int) -> Date? {
-            guard (1...31).contains(day), (1...12).contains(month) else { return nil }
-            let year = cal.component(.year, from: now)
-            guard let date = cal.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
-            return date < today ? cal.date(byAdding: .year, value: 1, to: date) : date
-        }
+        func inYear(day: Int, month: Int) -> Date? { DayWords.date(day: day, month: month, now: now) }
         if t.contains("übermorgen") { return plus(2) }
         if t.firstMatch(of: /\bmorgen\b/) != nil { return plus(1) }
         if t.firstMatch(of: /\bheute\b/) != nil { return today }

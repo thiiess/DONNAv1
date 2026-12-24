@@ -11,6 +11,10 @@ enum Correction {
     /// Only times and small words, or an objection: not a new entry of its own.
     static func concerns(_ text: String, title: String) -> Bool {
         guard !text.hasSuffix("?") else { return false }
+        // „termin am 31.2. 10 uhr" is a new one (R2-01). „der Termin ist erst um 10" still means the one from just before.
+        let t = text.lowercased()
+        if t.range(of: "(?<!der |den |dem |dieser |diesen |dieses |mein |meinen |unser )\\btermin(e)?\\b", options: .regularExpression) != nil,
+           EntryTalk.match(title: title, in: t) == 0 { return false }
         switch ProposalTalk.read(cleaned(text), title: title, start: nil) {
         case .change, .longer: return true
         case .no:              return EntryChange.parse(cleaned(text), entryStart: nil)?.action == .delete

@@ -4,6 +4,7 @@ import Foundation
 /// Read on the device. DONNA names the last change and asks once, as an ordinary proposal
 /// card; the undo itself runs through CommandHandler only after „Bestätigen" or „ja".
 /// While a proposal is open, „doch nicht" still rejects it (ProposalTalk), it never gets here.
+@MainActor
 enum UndoTalk {
     static func isTakeBack(_ text: String) -> Bool {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,6 +18,24 @@ enum UndoTalk {
         }
         // „doch nicht", „ach doch nicht", „nee, doch lieber nicht"
         return words <= 5 && t.firstMatch(of: /(^|\W)doch\s+(lieber\s+)?nicht$/) != nil
+    }
+
+    /// What is named before „doch nicht": „kino doch nicht" → ["kino"]. Empty for „ach doch nicht".
+    static func named(in text: String) -> [String] {
+        let t = text.lowercased()
+        guard let cut = t.firstMatch(of: /(doch\s+(lieber\s+)?nicht|rückgängig|zurück)/) else { return [] }
+        let filler: Set<String> = ["ach", "nee", "ne", "nein", "oh", "ok", "okay", "hm", "hmm", "also", "das", "den", "die", "der", "es", "dann", "ups", "mist",
+                                   "bitte", "mach", "nimm", "mal", "wieder", "letzte", "änderung", "lieber", "doch", "ja", "sorry", "äh", "öhm", "jetzt", "eben"]
+        return t[..<cut.range.lowerBound].components(separatedBy: CharacterSet.letters.inverted)
+            .filter { $0.count >= 3 && !filler.contains($0) }
+    }
+
+    /// Whether the last change („Termin „Kino mit Tobi“ erstellt") is about the named words.
+    static func label(_ label: String?, concerns words: [String]) -> Bool {
+        guard let label = label?.lowercased() else { return false }
+        let titleWords = EntryTalk.meaningfulWords(in: label, keepAll: true)
+        let wanted = EntryTalk.meaningfulWords(in: words.joined(separator: " "))
+        return !wanted.isEmpty && wanted.allSatisfy { w in titleWords.contains { EntryTalk.fits(w, $0) } }
     }
 
     /// The card for the change that can be taken back now, or what to say if there is none.

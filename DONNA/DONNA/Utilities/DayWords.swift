@@ -19,17 +19,19 @@ enum DayWords {
             found.append(Hit(day: day, isWeekday: weekday, position: t.distance(from: t.startIndex, to: range.lowerBound)))
         }
         func plus(_ n: Int) -> Date? { cal.date(byAdding: .day, value: n, to: today) }
-        func dated(_ day: Int, _ month: Int) -> Date? {
-            guard (1...31).contains(day), (1...12).contains(month),
-                  let date = cal.date(from: DateComponents(year: cal.component(.year, from: now), month: month, day: day)) else { return nil }
-            return date < today ? cal.date(byAdding: .year, value: 1, to: date) : date
-        }
+        func dated(_ day: Int, _ month: Int, _ year: Int? = nil) -> Date? { date(day: day, month: month, year: year, now: now) }
         for m in t.matches(of: /\b(heute|übermorgen|morgen)\b/) {
             // „Guten Morgen" greets.
             if t[..<m.range.lowerBound].hasSuffix("guten ") { continue }
             add(plus(["heute": 0, "morgen": 1, "übermorgen": 2][String(m.1)] ?? 0), m.range)
         }
-        for m in t.matches(of: /\b(\d{1,2})\.\s?(\d{1,2})\b\.?(?!\d)/) { if let d = Int(m.1), let mo = Int(m.2) { add(dated(d, mo), m.range) } }
+        var withYear: [Range<String.Index>] = []
+        for m in t.matches(of: /\b(\d{1,2})\.\s?(\d{1,2})\.(\d{4}|\d{2})\b(?![.:])/) {
+            if let d = Int(m.1), let mo = Int(m.2), let y = Int(m.3) { add(dated(d, mo, y < 100 ? 2000 + y : y), m.range); withYear.append(m.range) }
+        }
+        for m in t.matches(of: /\b(\d{1,2})\.\s?(\d{1,2})\b\.?(?!\d)/) where !withYear.contains(where: { $0.overlaps(m.range) }) {
+            if let d = Int(m.1), let mo = Int(m.2) { add(dated(d, mo), m.range) }
+        }
         for m in t.matches(of: /\b(\d{1,2})\.?\s*(januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b/) {
             if let d = Int(m.1), let month = months.firstIndex(of: String(m.2)) { add(dated(d, month + 1), m.range) }
         }
@@ -44,6 +46,41 @@ enum DayWords {
             }
         }
         return found.sorted { $0.position < $1.position }
+    }
+
+    /// A day that exists, and only then: Calendar would turn the 31.2. into the 3.3. (run 2, R2-01).
+    /// Without a year it is the next such day from today; a 29.2. only in a leap year.
+    static func date(day: Int, month: Int, year: Int? = nil, now: Date = Date()) -> Date? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        func real(_ y: Int) -> Date? {
+            guard (1...31).contains(day), (1...12).contains(month),
+                  let date = cal.date(from: DateComponents(year: y, month: month, day: day)),
+                  cal.component(.day, from: date) == day, cal.component(.month, from: date) == month else { return nil }
+            return date
+        }
+        if let year { return real(year) }
+        let thisYear = cal.component(.year, from: now)
+        if let date = real(thisYear), date >= today { return date }
+        return real(thisYear + 1)
+    }
+
+    /// „31.2." or „30. februar" in the text: a day that does not exist when it would fall. nil if every date is real.
+    static func impossibleDate(in text: String, now: Date = Date()) -> String? {
+        let t = text.lowercased()
+        for m in t.matches(of: /\b(\d{1,2})\.\s?(\d{1,2})(?:\.(\d{4}|\d{2})\b|\.)?(?![\d:])/) {
+            guard let d = Int(m.1), let mo = Int(m.2), (1...12).contains(mo), (1...31).contains(d) else { continue }
+            // „8.30" is a time.
+            if m.output.0.last != ".", m.3 == nil, String(m.2).count == 2, mo > 12 || d < 24 && String(m.2).first == "0" { continue }
+            let year = m.3.flatMap { Int($0) }.map { $0 < 100 ? 2000 + $0 : $0 }
+            if date(day: d, month: mo, year: year, now: now) == nil { return "\(d).\(mo)." + (year.map { "\($0)" } ?? "") }
+        }
+        for m in t.matches(of: /\b(\d{1,2})\.?\s*(januar|februar|märz|april|mai|juni|juli|august|september|oktober|november|dezember)\b/) {
+            if let d = Int(m.1), let month = months.firstIndex(of: String(m.2)), (1...31).contains(d), date(day: d, month: month + 1, now: now) == nil {
+                return "\(d). \(String(m.2).prefix(1).uppercased() + String(m.2).dropFirst())"
+            }
+        }
+        return nil
     }
 
     /// „mi 8:30", „do 19uhr", „fr 15-20": how people type in a hurry (run 1, R1-04).

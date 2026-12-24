@@ -52,6 +52,10 @@ final class InteractionOrchestrator {
     private var pendingSwap: SwapTalk.Pending?
     /// „Was ist nächste Woche?" is waiting for an answer (TaskTalk).
     private var pendingTaskWeek: String?
+    /// „Welchen Eintrag meinst du?" is waiting for an answer (EntryTalk.find).
+    private var pendingEntryChoice: (text: String, options: [EntryTalk.Entry])?
+    /// „Den 31.2. gibt es nicht": the sentence waits for the right day.
+    private var pendingBadDate: (text: String, bad: String)?
 
     /// True while the proposal card shows its inline „Ändern" editor.
     var isEditingProposal = false
@@ -181,7 +185,13 @@ final class InteractionOrchestrator {
         if UndoTalk.isTakeBack(userInput) {
             pendingSwap = nil
             pendingTaskWeek = nil
+            pendingEntryChoice = nil
             let undo = DONNAUndoManager.shared
+            // „kino doch nicht": about that entry, never about whatever changed last (R2-05).
+            let named = UndoTalk.named(in: userInput)
+            if !named.isEmpty, !(undo.canUndo && UndoTalk.label(undo.actionLabel, concerns: named)) {
+                return takeBack(named: named, text: userInput)
+            }
             let reply = UndoTalk.offer(label: undo.canUndo ? undo.actionLabel ?? "die letzte Änderung" : nil, revision: undo.revision)
             if let json = reply.json { return offer(reply.text, json) }
             lastAssistantMessage = reply.text
@@ -191,6 +201,30 @@ final class InteractionOrchestrator {
         }
 
         // Answers to DONNA's own short questions from the last turn.
+        if let choice = pendingEntryChoice {
+            pendingEntryChoice = nil
+            if let entry = EntryTalk.pick(userInput, from: choice.options, now: now()) {
+                if await answerEntry(choice.text, entry: entry, chosen: true) { return }
+            }
+        }
+        if let bad = pendingBadDate {
+            pendingBadDate = nil
+            // „der 28.2." after „Den 31.2. gibt es nicht": the first sentence with the right day.
+            if userInput.split(separator: " ").count <= 4, let day = DayWords.hits(in: userInput, now: now()).first?.day,
+               DayWords.impossibleDate(in: userInput, now: now()) == nil {
+                let f = DateFormatter()
+                f.dateFormat = "d.M."
+                return await process(userInput: bad.text.replacingOccurrences(of: bad.bad, with: f.string(from: day)), conversationHistory: conversationHistory)
+            }
+        }
+        // „termin am 31.2.": that day does not exist. Asked before anything reads the sentence (R2-01).
+        if let bad = DayWords.impossibleDate(in: userInput, now: now()) {
+            pendingBadDate = (userInput, bad)
+            currentClarification = "Den \(bad) gibt es nicht. Welcher Tag ist gemeint?"
+            lastReplyIsLocalOnly = true
+            phase = .clarifying
+            return
+        }
         if let pending = pendingSwap {
             pendingSwap = nil
             if let reading = SwapTalk.resolve(userInput, pending: pending, modelContext: modelContext, now: now()) { return show(reading) }
@@ -568,11 +602,55 @@ final class InteractionOrchestrator {
                 return false
             }
             entry = found
-        } else if let found = EntryTalk.mentionedEntry(in: text, modelContext: modelContext, now: now()) {
-            entry = found
         } else {
-            return false
+            switch EntryTalk.find(in: text, modelContext: modelContext, now: now()) {
+            case nil:
+                return false
+            case .one(let found):
+                entry = found
+            case .several(let list):
+                guard let card = EntryTalk.deleteAll(list) else { return false }
+                offer(card.text, card.json)
+                return true
+            case .ask(let question, let options):
+                askWhich(question, options: options, for: text)
+                return true
+            }
         }
+        return await answerEntry(text, entry: entry, chosen: chosen != nil)
+    }
+
+    private func askWhich(_ question: String, options: [EntryTalk.Entry], for text: String) {
+        pendingEntryChoice = (text, options)
+        currentClarification = question
+        quickReplies = options.map { EntryTalk.label($0) }
+        lastReplyIsLocalOnly = true
+        phase = .clarifying
+    }
+
+    /// „kino doch nicht" while the last change was something else: that entry, or nothing.
+    private func takeBack(named: [String], text: String) {
+        let phrase = named.joined(separator: " ")
+        switch EntryTalk.find(in: phrase + " löschen", modelContext: modelContext, now: now()) {
+        case .one(let entry)?:
+            if let card = EntryTalk.proposal(EntryChange(action: .delete), for: entry.subject, modelContext: modelContext, now: now()) {
+                return offer(card.text, card.json)
+            }
+        case .several(let list)?:
+            return askWhich("Welchen Eintrag meinst du?", options: list, for: phrase + " löschen")
+        case .ask(let question, let options)?:
+            return askWhich(question, options: options, for: phrase + " löschen")
+        case nil:
+            break
+        }
+        let name = phrase.prefix(1).uppercased() + phrase.dropFirst()
+        lastAssistantMessage = "„\(name)“ finde ich nicht im Plan. Ich nehme nichts anderes zurück, alles bleibt, wie es ist."
+        lastReplyIsLocalOnly = true
+        phase = .idle
+    }
+
+    /// The change a sentence asks for, on the entry it is about.
+    private func answerEntry(_ text: String, entry: EntryTalk.Entry, chosen: Bool) async -> Bool {
 
         var change = EntryTalk.change(in: text, for: entry, now: now())
         if change == nil { change = try? await EntryTalk.askModel(text, for: entry) }
@@ -595,7 +673,7 @@ final class InteractionOrchestrator {
             return true
         }
         // Only named in passing: let the normal chat have a go.
-        guard chosen != nil else { return false }
+        guard chosen else { return false }
         currentClarification = EntryTalk.help(for: entry.subject.title)
         lastReplyIsLocalOnly = true
         phase = .clarifying

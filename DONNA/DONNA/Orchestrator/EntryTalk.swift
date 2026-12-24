@@ -28,22 +28,165 @@ enum EntryTalk {
     private static let newEntryStarts = ["termin ", "neu", "trag", "erinner", "aufgabe ", "erstell", "leg ", "plane ", "jeden "]
 
     static func mentionedEntry(in text: String, modelContext: ModelContext, now: Date = Date()) -> Entry? {
+        if case .one(let entry)? = find(in: text, modelContext: modelContext, now: now) { return entry }
+        return nil
+    }
+
+    /// What a sentence about an existing entry points at (run 2, R2-02).
+    enum Found {
+        case one(Entry)
+        /// „die lernblöcke für bio löschen": every entry that fits, on one card.
+        case several([Entry])
+        /// Not sure which one: never a guess, DONNA asks.
+        case ask(question: String, options: [Entry])
+    }
+
+    /// nil = the sentence is not about an existing entry. The title that covers most of the
+    /// meaningful words wins; a word that fits another entry, or two that fit equally, mean asking.
+    static func find(in text: String, modelContext: ModelContext, now: Date = Date()) -> Found? {
         let t = text.lowercased()
         guard !t.hasSuffix("?"), !newEntryStarts.contains(where: { t.hasPrefix($0) }) else { return nil }
         guard changeWords.contains(where: { t.contains($0) }) || t.firstMatch(of: /\bsag\b.*\bab\b/) != nil else { return nil }
 
-        var best: (score: Int, entry: Entry)?
-        func consider(_ title: String, _ entry: @autoclosure () -> Entry) {
-            let score = match(title: title, in: t)
-            if score > 0, score > best?.score ?? 0 { best = (score, entry()) }
-        }
-        // Events first and soonest first: at equal score the next one is meant.
+        // Events first and soonest first: at equal fit the next one comes first.
+        var entries: [(entry: Entry, title: String, series: UUID?)] = []
         let events = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>(sortBy: [SortDescriptor(\.startTime)]))) ?? [])
             .filter { $0.isAnnual || $0.endTime > now }
-        for event in events { consider(event.title, entry(event)) }
-        for task in ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []) where task.status == .open { consider(task.title, entry(task)) }
-        for routine in ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []) where routine.isActive { consider(routine.title, entry(routine)) }
-        return best?.entry
+        for event in events { entries.append((entry(event), event.title, event.seriesID)) }
+        for task in ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []) where task.status == .open { entries.append((entry(task), task.title, nil)) }
+        for routine in ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []) where routine.isActive { entries.append((entry(routine), routine.title, nil)) }
+
+        let words = meaningfulWords(in: t)
+        let scored = entries.map { item -> (item: (entry: Entry, title: String, series: UUID?), covered: Int, whole: Bool, phrase: Bool) in
+            let titleWords = meaningfulWords(in: item.title.lowercased(), keepAll: true)
+            let covered = words.filter { w in titleWords.contains { fits(w, $0) } }.count
+            let whole = !titleWords.isEmpty && titleWords.allSatisfy { tw in words.contains { fits($0, tw) } }
+            return (item, covered, whole, match(title: item.title, in: t) >= 100)
+        }.filter { $0.covered > 0 || $0.phrase }
+        guard let topCovered = scored.map(\.covered).max() else { return nil }
+        // Most words, then the whole title said, then the title as a phrase.
+        let rank = { (s: (item: (entry: Entry, title: String, series: UUID?), covered: Int, whole: Bool, phrase: Bool)) in s.covered * 4 + (s.whole ? 2 : 0) + (s.phrase ? 1 : 0) }
+        let bestRank = scored.map(rank).max() ?? 0
+        let top = scored.filter { rank($0) == bestRank }
+        _ = topCovered
+        guard let best = top.first else { return nil }
+
+        // A meaningful word the best title does not have.
+        let bestWords = meaningfulWords(in: best.item.title.lowercased(), keepAll: true)
+        let unmatched = words.filter { w in !bestWords.contains { fits(w, $0) } }
+        let action = EntryChange.parse(withoutTitle(text, best.item.title), entryStart: nil, now: now)?.action
+        let isPlural = t.firstMatch(of: /\b(alle|sämtliche|beide[n]?)\b/) != nil
+            || words.contains { w in ["blöcke", "termine", "einheiten", "zeiten", "einträge", "schichten"].contains { w.hasSuffix($0) } }
+
+        // Same title, several dates: a day said before „auf" picks one, a series means the next one.
+        var same = top.filter { $0.item.title.lowercased() == best.item.title.lowercased() }.map(\.item)
+        let source = t.range(of: " auf ", options: .backwards).map { String(t[..<$0.lowerBound]) } ?? t
+        if same.count > 1, let day = DayWords.hits(in: source, now: now).first?.day {
+            let onDay = same.filter { $0.entry.start.map { Calendar.current.isDate($0, inSameDayAs: day) } == true }
+            if !onDay.isEmpty { same = onDay }
+        }
+        let distinctTitles = Set(top.map { $0.item.title.lowercased() })
+
+        if isPlural, action == .delete, unmatched.isEmpty {
+            let all = top.map(\.item.entry).filter { $0.subject.kind != .routine }
+            if all.count > 1 { return .several(all) }
+        }
+        if distinctTitles.count > 1 {
+            let options = top.reduce(into: [Entry]()) { list, s in
+                if !list.contains(where: { $0.subject.title.lowercased() == s.item.title.lowercased() }) { list.append(s.item.entry) }
+            }
+            return .ask(question: "Welchen Eintrag meinst du?", options: Array(options.prefix(4)))
+        }
+        if same.count > 1, Set(same.map { $0.series }).count > 1 || same.first?.series == nil {
+            return .ask(question: "„\(best.item.title)“ steht mehrmals im Plan. Welchen meinst du?", options: Array(same.map(\.entry).prefix(4)))
+        }
+        let chosen = same.first?.entry ?? best.item.entry
+        if let word = unmatched.first {
+            // Does the word belong to another entry? Then it is not clear which one is meant.
+            if let other = scored.first(where: { s in s.item.title.lowercased() != best.item.title.lowercased()
+                && meaningfulWords(in: s.item.title.lowercased(), keepAll: true).contains { fits(word, $0) } }) {
+                return .ask(question: "Welchen Eintrag meinst du?", options: [chosen, other.item.entry])
+            }
+            return .ask(question: "Zu „\(word)“ finde ich keinen Eintrag. Meinst du \(label(chosen, long: true))?", options: [chosen])
+        }
+        return .one(chosen)
+    }
+
+    /// How an entry is named on a button and in a question.
+    static func label(_ entry: Entry, long: Bool = false) -> String {
+        guard entry.subject.kind == .event, let start = entry.start else { return "„\(entry.subject.title)“" }
+        let style = long ? Self.style.weekday(.wide).day().month(.wide) : Self.style.weekday(.abbreviated).day().month(.defaultDigits)
+        let wholeDay = Calendar.current.startOfDay(for: start) == start && (entry.minutes ?? 0) >= 23 * 60
+        return "„\(entry.subject.title)“ am \(start.formatted(style))\(wholeDay ? "" : ", \(clock(start)) Uhr")"
+    }
+
+    /// The answer to „Welchen meinst du?": a button, a day, a time or a word of the title. nil = something else.
+    static func pick(_ answer: String, from options: [Entry], now: Date = Date()) -> Entry? {
+        let t = answer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let exact = options.first(where: { label($0).lowercased() == t || label($0, long: true).lowercased() == t }) { return exact }
+        if options.count == 1, ["ja", "genau", "ja genau", "ja, genau", "richtig", "den", "die", "das", "ja bitte", "ja, bitte"].contains(t.trimmingCharacters(in: CharacterSet(charactersIn: ".!"))) { return options[0] }
+        var picked = options
+        if let day = DayWords.single(in: t, now: now) {
+            picked = picked.filter { $0.start.map { Calendar.current.isDate($0, inSameDayAs: day) } == true }
+        } else if let (h, _) = EntryChange.time(in: t) {
+            picked = picked.filter { $0.start.map { Calendar.current.component(.hour, from: $0) == h } == true }
+        } else {
+            let words = meaningfulWords(in: t)
+            picked = words.isEmpty ? [] : picked.filter { e in words.allSatisfy { w in meaningfulWords(in: e.subject.title.lowercased(), keepAll: true).contains { fits(w, $0) } } }
+        }
+        return picked.count == 1 ? picked[0] : nil
+    }
+
+    /// Several entries on one card, each with its own line; one undo for all.
+    static func deleteAll(_ entries: [Entry]) -> Proposal? {
+        let lines: [String] = entries.compactMap { e in
+            let json: [String: Any]
+            switch e.subject.kind {
+            case .event: json = ["type": "deleteEvent", "eventID": e.subject.id.uuidString, "lineText": "\(label(e, long: true)) löschen"]
+            case .task:  json = ["type": "deleteTask", "taskID": e.subject.id.uuidString, "lineText": "Aufgabe „\(e.subject.title)“ löschen"]
+            case .routine: return nil
+            }
+            return (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
+        }
+        guard lines.count == entries.count, !lines.isEmpty else { return nil }
+        return Proposal(text: "Diese \(lines.count) Einträge löschen?", json: SimpleEntry.batchJSON(items: lines, unread: []))
+    }
+
+    // MARK: - Words
+
+    /// Words that say nothing about which entry: small words, verbs of changing, days and times.
+    private static let noise: Set<String> = Set("""
+    der die das den dem des ein eine einen einem einer eines kein keine mein meine meinen meinem meiner dein deine unser unsere \
+    und oder aber auch noch schon doch mal nur erst wieder dann also bitte danke gerne gern ganz eigentlich leider jetzt gleich sofort lieber \
+    ich du er sie es wir ihr mir mich dir dich uns kannst könntest kann können würdest würde soll sollte sollst muss musst darf will möchte \
+    für von vom auf mit bei beim zum zur fürs ins im am um an aus ab bis nach vor über unter statt anstatt gegen zu zwischen \
+    ist sind war waren wird werden hat haben habe hab sein bin gibt geht gehen machen mach mache tu tun nimm nehmen trag leg lege schieb setz sag sage sagen \
+    heute morgen übermorgen gestern montag dienstag mittwoch donnerstag freitag samstag sonnabend sonntag \
+    januar februar märz april mai juni juli august september oktober november dezember \
+    uhr stunde stunden minute minuten min std halbe halben halb viertel tag tage tagen woche wochen monat abend abends morgens mittag mittags \
+    nachmittag nachmittags vormittag vormittags früh spät später früher eher hinten vorne vorn nächste nächsten nächster kommenden diese diesen dieser dieses \
+    heutige heutigen morgige morgigen alle alles sämtliche beide beiden ach nee nein okay hey hallo bitteschön \
+    termin termine eintrag einträge aufgabe aufgaben routine routinen sache sachen ding \
+    zwei drei vier fünf sechs sieben acht neun zehn elf zwölf
+    """.split { $0.isWhitespace }.map(String.init))
+    private static let verbStems = ["verschieb", "verschob", "verleg", "lösch", "gelösch", "absag", "abgesag", "streich", "gestrich", "umbenenn", "benenn",
+                                    "erledig", "fertig", "abhak", "geschafft", "verläng", "verkürz", "kürz", "auslass", "überspring", "entfern",
+                                    "findet", "stattfind", "fällt", "ausfall", "aufschieb", "abbrech"]
+
+    /// The words of a text that could name an entry. `keepAll` keeps small title words („Bio").
+    static func meaningfulWords(in text: String, keepAll: Bool = false) -> [String] {
+        text.components(separatedBy: CharacterSet.letters.inverted)
+            .filter { w in w.count >= 3 && !noise.contains(w) && !verbStems.contains { w.hasPrefix($0) } && (keepAll || w.count >= 3) }
+    }
+
+    /// „lernblöcke" fits „lernen", „zahnarzttermin" fits „zahnarzt", „bio" only „bio".
+    static func fits(_ word: String, _ titleWord: String) -> Bool {
+        if word == titleWord { return true }
+        let short = min(word.count, titleWord.count)
+        guard short >= 4 else { return false }
+        if word.hasPrefix(titleWord) || titleWord.hasPrefix(word) { return true }
+        let common = zip(word, titleWord).prefix { $0 == $1 }.count
+        return common >= 4 && Double(common) >= 0.6 * Double(short)
     }
 
     static func entry(for subject: ChatSubject, modelContext: ModelContext) -> Entry? {

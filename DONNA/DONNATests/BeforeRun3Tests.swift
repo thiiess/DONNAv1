@@ -123,6 +123,185 @@ final class BeforeRun3Tests: XCTestCase {
         XCTAssertEqual(chat.phase, .awaitingConsent)
     }
 
+
+    // MARK: - Phase 2: never the wrong entry (R2-01, R2-02, R2-05)
+
+    private func event(_ title: String, _ start: Date, hours: Double = 2) {
+        _ = handler.execute(.createEvent(title: title, start: start, end: start.addingTimeInterval(hours * 3600), locked: false, notes: nil))
+    }
+
+    func testR2_02_SeveralLearningBlocksOnOneCardNeverTheExam() async {
+        sleep23to7()
+        event("Bio", at(14, 14))
+        for day in [3, 5, 7] { event("Lernen Bio", at(day, 10)) }
+        DONNAUndoManager.shared.clear()
+        for text in ["kannst du die lernblöcke für bio löschen", "lösch die lernzeiten für bio", "bitte alle bio lernblöcke löschen", "lösche alle lerntermine für bio"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertEqual(chat.batchLines.count, 3, "\(text): \(chat.batchLines.map(\.text))")
+            XCTAssertTrue(chat.batchLines.allSatisfy { $0.text.contains("Lernen Bio") }, text)
+        }
+        let chat = chat()
+        await chat.process(userInput: "kannst du die lernblöcke für bio löschen")
+        chat.confirm()
+        XCTAssertEqual(all(CalendarEvent.self).map(\.title), ["Bio"], "only the exam is left")
+    }
+
+    func testR2_02_OneLearningBlock() async {
+        sleep23to7()
+        event("Bio", at(14, 14))
+        event("Lernen Bio", at(3, 10))
+        for text in ["kannst du die lernblöcke für bio löschen", "lösch das bio lernen", "den lernblock für bio bitte löschen"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertTrue(chat.currentProposal?.contains("„Lernen Bio“") == true, "\(text): \(chat.currentProposal ?? "")")
+        }
+    }
+
+    func testR2_02_NoLearningBlocksIsSaid() async {
+        sleep23to7()
+        event("Bio", at(14, 14))
+        let chat = chat()
+        await chat.process(userInput: "kannst du die lernblöcke für bio löschen")
+        XCTAssertNotEqual(chat.phase, .awaitingConsent, "never a card for the exam")
+        XCTAssertTrue(chat.currentClarification?.contains("finde ich keinen Eintrag") == true, chat.currentClarification ?? "")
+        // Only after choosing the exam itself is it offered.
+        await chat.process(userInput: chat.quickReplies.first ?? "")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
+        XCTAssertTrue(chat.currentProposal?.contains("„Bio“") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_02_TwoThatFitEquallyAreAsked() async {
+        sleep23to7()
+        event("Zahnarzt Kontrolle", at(2, 9))
+        event("Zahnarzt Füllung", at(4, 9))
+        let chat = chat()
+        await chat.process(userInput: "lösch den zahnarzt")
+        XCTAssertEqual(chat.phase, .clarifying)
+        XCTAssertEqual(chat.quickReplies.count, 2, "\(chat.quickReplies)")
+        await chat.process(userInput: chat.quickReplies.first { $0.contains("Füllung") } ?? "")
+        XCTAssertTrue(chat.currentProposal?.contains("Zahnarzt Füllung") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_02_SentencesThatDeleteNothing() async {
+        sleep23to7()
+        event("Bio", at(14, 14))
+        event("Lernen Bio", at(3, 10))
+        for text in ["ich hab angst vor der bio klausur", "bio lernen macht keinen spaß", "wann ist bio?"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertNotEqual(chat.phase, .awaitingConsent, text)
+        }
+    }
+
+    func testR2_01_ImpossibleDatesAreSaid() async {
+        sleep23to7()
+        let first = chat()
+        await first.process(userInput: "zahnarzt morgen 9 uhr")
+        first.confirm()
+        for (text, bad) in [("termin am 31.2. 10 uhr", "31.2."), ("friseur am 30.2. um 9", "30.2."), ("treffen 31.4. 15 uhr", "31.4."),
+                            ("verschieb den zahnarzt auf den 31.6.", "31.6.")] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertNotEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertEqual(chat.currentClarification, "Den \(bad) gibt es nicht. Welcher Tag ist gemeint?", text)
+        }
+        XCTAssertEqual(all(CalendarEvent.self).count, 1)
+        XCTAssertEqual(all(CalendarEvent.self).first.map { cal.component(.hour, from: $0.startTime) }, 9, "the dentist was not moved")
+    }
+
+    func testR2_01_RightDayAfterTheQuestion() async {
+        sleep23to7()
+        let chat = chat()
+        await chat.process(userInput: "friseur am 31.2. 10 uhr")
+        await chat.process(userInput: "der 28.2.")
+        XCTAssertEqual(chat.phase, .awaitingConsent, chat.currentClarification ?? chat.lastAssistantMessage ?? "")
+        XCTAssertTrue(chat.currentProposal?.contains("28. Februar") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_01_RealDatesStillWork() async {
+        XCTAssertNotNil(DayWords.date(day: 29, month: 2, year: 2028))
+        XCTAssertNil(DayWords.date(day: 29, month: 2, year: 2027))
+        XCTAssertNil(DayWords.impossibleDate(in: "zahnarzt am 29.2.2028 um 10"))
+        for text in ["zahnarzt 8.30", "treffen am 28.2. 10 uhr", "um 10.15 uhr meeting", "klausur 4.1. 10 uhr", "geburtstag 31.12."] {
+            XCTAssertNil(DayWords.impossibleDate(in: text, now: now), text)
+        }
+        // A 29.2. in a leap year, on the chat's clock (January 2028).
+        sleep23to7()
+        let jan2028 = cal.date(from: DateComponents(year: 2028, month: 1, day: 10, hour: 12))!
+        let chat = chat(at: jan2028)
+        await chat.process(userInput: "zahnarzt am 29.2. um 10 uhr")
+        XCTAssertEqual(chat.phase, .awaitingConsent, chat.currentClarification ?? chat.lastAssistantMessage ?? "")
+        XCTAssertTrue(chat.currentProposal?.contains("29. Februar") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_01_TerminWithoutTitleIsNoCorrection() async {
+        sleep23to7()
+        for text in ["termin morgen 15 uhr", "neuer termin am freitag 10 uhr", "termin um 11"] {
+            setUpFresh()
+            sleep23to7()
+            let chat = chat()
+            await chat.process(userInput: "zahnarzt morgen 9 uhr")
+            chat.confirm()
+            await chat.process(userInput: text)
+            XCTAssertFalse(chat.currentProposal?.contains("Zahnarzt") == true, "\(text): \(chat.currentProposal ?? "")")
+        }
+        // „der Termin" still means the one from just before.
+        setUpFresh()
+        sleep23to7()
+        let chat = chat()
+        await chat.process(userInput: "zahnarzt morgen 9 uhr")
+        chat.confirm()
+        await chat.process(userInput: "der termin ist doch erst um 10")
+        XCTAssertTrue(chat.currentProposal?.contains("10:00") == true, chat.currentProposal ?? chat.lastAssistantMessage ?? "")
+    }
+
+    func testR2_05_NamedTakeBackFindsThatEntry() async {
+        sleep23to7()
+        event("Kino mit Tobi", at(1, 20))
+        _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
+        for text in ["kino doch nicht", "das kino doch lieber nicht", "kino mit tobi doch nicht", "ach das kino doch nicht"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertTrue(chat.currentProposal?.contains("„Kino mit Tobi“") == true && chat.currentProposal?.contains("löschen") == true, "\(text): \(chat.currentProposal ?? "")")
+            XCTAssertFalse(chat.currentProposal?.contains("Wäsche") == true, text)
+        }
+    }
+
+    func testR2_05_KinoWasTheLastChangeSoItIsUndone() async {
+        sleep23to7()
+        _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
+        event("Kino mit Tobi", at(1, 20))
+        let chat = chat()
+        await chat.process(userInput: "kino doch nicht")
+        XCTAssertTrue(chat.currentProposal?.hasPrefix("Zurücknehmen: Termin „Kino mit Tobi“") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_05_NoKinoTakesNothingBack() async {
+        sleep23to7()
+        _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
+        let chat = chat()
+        await chat.process(userInput: "kino doch nicht")
+        XCTAssertNotEqual(chat.phase, .awaitingConsent)
+        XCTAssertTrue(chat.lastAssistantMessage?.contains("finde ich nicht") == true, chat.lastAssistantMessage ?? "")
+        XCTAssertTrue(DONNAUndoManager.shared.canUndo, "nothing was taken back")
+    }
+
+    func testR2_05_PlainTakeBackStillMeansTheLastChange() async {
+        sleep23to7()
+        event("Kino mit Tobi", at(1, 20))
+        _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
+        for text in ["doch nicht", "ach doch nicht", "nee doch lieber nicht"] {
+            XCTAssertTrue(UndoTalk.named(in: text).isEmpty, text)
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertTrue(chat.currentProposal?.contains("Wäsche") == true, "\(text): \(chat.currentProposal ?? "")")
+        }
+    }
+
     // MARK: - Helpers
 
     /// A new empty database inside one test.

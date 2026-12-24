@@ -193,8 +193,8 @@ enum SimpleEntry {
         // „27.12." is a date; „8.30" next to a weekday is a time (handled by `clock`).
         if let m = w.wholeMatch(of: /(\d{1,2})\.(\d{1,2})\.?/), let d = Int(m.1), let mo = Int(m.2), (1...31).contains(d), (1...12).contains(mo),
            w.hasSuffix(".") || previous.map({ weekdays[$0] == nil && shortDays[$0] == nil }) ?? true,
-           let date = cal.date(from: DateComponents(year: cal.component(.year, from: today), month: mo, day: d)) {
-            return date < today ? cal.date(byAdding: .year, value: 1, to: date) : date
+           let date = DayWords.date(day: d, month: mo, now: today) {
+            return date
         }
         return nil
     }

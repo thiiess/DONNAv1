@@ -770,7 +770,7 @@ final class PersonaRun2Tests: XCTestCase {
         await chat.process(userInput: "zahnarzt morgen 9 uhr")
         chat.confirm()
         await chat.process(userInput: "termin am 31.2. 10 uhr")
-        XCTExpectFailure("R2-01: 31.2. right after an entry becomes „„Zahnarzt“ verschieben auf Mittwoch, 3. März“")
+        // Fixed before run 3: DONNA says the day does not exist (DayWords.impossibleDate).
         XCTAssertFalse((chat.currentProposal ?? "").contains("verschieben"), chat.currentProposal ?? "")
     }
 
@@ -780,7 +780,7 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.createEvent(title: "Lernen Bio", start: at(3, 10), end: at(3, 12), locked: false, notes: nil))
         let chat = freshChat()
         await chat.process(userInput: "kannst du die lernblöcke für bio löschen")
-        XCTExpectFailure("R2-02: the card offers to delete the exam „Bio“ itself")
+        // Fixed before run 3: the title that covers most words wins (EntryTalk.find).
         XCTAssertTrue((chat.currentProposal ?? "").contains("Lernen Bio"), chat.currentProposal ?? "")
     }
 
@@ -808,7 +808,7 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
         let chat = freshChat()
         await chat.process(userInput: "kino doch nicht")
-        XCTExpectFailure("R2-05: „kino doch nicht“ offers to take back „Aufgabe „Wäsche“ erstellt“")
+        // Fixed before run 3: a named take-back looks for that entry (UndoTalk.named).
         XCTAssertFalse((chat.currentProposal ?? "").contains("Wäsche"), chat.currentProposal ?? "")
     }
 

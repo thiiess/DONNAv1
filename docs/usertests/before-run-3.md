@@ -7,7 +7,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 ## Checkliste
 
 - [x] Phase 1: Eine Uhr für den Chat (R1-06, R2-10)
-- [ ] Phase 2: Nie der falsche Eintrag (R2-01, R2-02, R2-05)
+- [x] Phase 2: Nie der falsche Eintrag (R2-01, R2-02, R2-05)
 - [ ] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
 - [ ] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
 - [ ] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
@@ -23,3 +23,16 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 **Kleinste Lösung:** Ein Block, der heute schon begonnen hat und noch läuft, behält seinen Eintrag für heute. Ist er schon vorbei, beginnt die Routine wie bisher morgen. Wenn es heute nichts mehr zu verschieben gibt, sagt DONNA das auf dem Gerät („… steht heute nicht mehr offen im Plan …“) und nennt den nächsten Termin, statt den Satz ans Modell zu geben.
 
 **Wie getestet:** `testR1_06` und `testR2_10` sind grün, ohne `XCTExpectFailure`. Neu: Block hat begonnen und Block beginnt in 10 Minuten, je vier Sätze („verschieb das lernen von heute auf morgen“, „das lernen heute bitte auf morgen verlegen“, „das lernen bitte auf morgen verschieben“, „verschieb das lernen auf morgen“): immer eine Karte, nie das Modell. Drei Sätze, die nichts verschieben dürfen („lernen war heute echt zäh“, „wann ist morgen lernen?“, „ich hab heute nicht gelernt“): nie eine Karte. Dazu: die eingesetzte Uhr gilt für Chat und Speichern (Termin „morgen“ von einem Tag in 3 Tagen aus), die Standard-Uhr ist die echte.
+
+## Phase 2: Nie der falsche Eintrag
+
+**R2-02 „kannst du die lernblöcke für bio löschen“ löschte die Klausur.** Ursache: Die Suche zählte nur, ob ein ganzer Titel im Satz steht („bio“ = Klausur „Bio“). „lernblöcke“ passte nicht zu „Lernen Bio“. Lösung: Eine Regel für alle Sätze über bestehende Einträge (`EntryTalk.find`). Es gewinnt der Titel, der die meisten wichtigen Wörter abdeckt („lernblöcke“ passt zu „Lernen“ über den Wortanfang). Passt ein wichtiges Wort nicht zum besten Treffer, oder passen zwei gleich gut, fragt DONNA „Welchen Eintrag meinst du?“ mit Knöpfen. Mehrere Lernblöcke in der Mehrzahl stehen auf einer Karte mit je einer Zeile. Gibt es keine, sagt DONNA: „Zu „lernblöcke“ finde ich keinen Eintrag. Meinst du „Bio“ am …?“. Die Klausur gibt es erst nach dieser Wahl, und dann noch als Karte.
+
+**R2-01 „termin am 31.2. 10 uhr“ verschob den Zahnarzt in den März.** Ursache: Das Datum wurde ohne Prüfung gebaut, der Kalender machte aus dem 31.2. den 3.3. Dazu galt der Satz als Korrektur des letzten Eintrags. Lösung: Ein Datum gilt nur, wenn es den Tag gibt (`DayWords.date`), an allen drei Stellen, die Daten lesen (`DayWords`, `EntryChange`, `SimpleEntry`). Vor allem anderen prüft der Chat: „Den 31.2. gibt es nicht. Welcher Tag ist gemeint?“. Die Antwort („der 28.2.“) setzt DONNA in den ersten Satz ein. Ein Satz mit „termin“ ohne Titel ist keine Korrektur mehr. „der Termin ist doch erst um 10“ zählt weiter als Korrektur, weil er sich auf den Eintrag von eben bezieht.
+
+**R2-05 „kino doch nicht“ wollte die Aufgabe „Wäsche“ zurücknehmen.** Ursache: „doch nicht“ meinte immer die letzte Änderung, egal was davor stand. Lösung: Steht ein Name davor, sucht DONNA diesen Eintrag. War er die letzte Änderung, bietet sie das Zurücknehmen an. Sonst bietet sie an, ihn zu löschen. Findet sie ihn nicht, sagt sie das und nimmt nichts anderes zurück.
+
+**Wie getestet:** `testR2_01`, `testR2_02`, `testR2_05` grün ohne `XCTExpectFailure`. Neu in `BeforeRun3Tests`:
+- R2-02: drei Lernblöcke, vier Sätze („lösch die lernzeiten für bio“, „bitte alle bio lernblöcke löschen“, „lösche alle lerntermine für bio“ …): eine Karte mit drei Zeilen, nach Bestätigen bleibt nur die Klausur. Ein Lernblock, drei Sätze („lösch das bio lernen“, „den lernblock für bio bitte löschen“ …). Kein Lernblock: DONNA sagt es. „Zahnarzt Kontrolle“ und „Zahnarzt Füllung“: DONNA fragt, der Knopf wählt. Nicht gefangen: „ich hab angst vor der bio klausur“, „bio lernen macht keinen spaß“, „wann ist bio?“.
+- R2-01: „termin am 31.2. 10 uhr“, „friseur am 30.2. um 9“, „treffen 31.4. 15 uhr“, „verschieb den zahnarzt auf den 31.6.“: immer die Frage, der Zahnarzt bleibt. „der 28.2.“ danach ergibt die Karte. Ein echter 29.2. (Uhr im Januar 2028) wird eine Karte. Nicht gefangen: „zahnarzt 8.30“, „treffen am 28.2. 10 uhr“, „um 10.15 uhr meeting“, „klausur 4.1. 10 uhr“, „geburtstag 31.12.“. „termin morgen 15 uhr“, „neuer termin am freitag 10 uhr“, „termin um 11“ ändern den Zahnarzt nicht.
+- R2-05: „kino doch nicht“, „das kino doch lieber nicht“, „kino mit tobi doch nicht“, „ach das kino doch nicht“: Karte „Kino mit Tobi“ löschen. War das Kino die letzte Änderung: Zurücknehmen. Kein Kino: DONNA sagt es, nichts wird zurückgenommen. Nicht gefangen (heißt weiter „die letzte Änderung“): „doch nicht“, „ach doch nicht“, „nee doch lieber nicht“.
