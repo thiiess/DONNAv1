@@ -70,6 +70,7 @@ struct GeminiModel: AssistantModel {
     }()
 
     func answer(_ request: ModelRequest) async throws -> String {
+        try ModelNetworkGate.check()
         guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else { throw AssistantError.missingAPIKey }
         // The last turn must be the user's: Gemini rejects a trailing model turn (HTTP 400).
         let body: [String: Any] = [

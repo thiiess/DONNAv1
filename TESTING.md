@@ -118,6 +118,9 @@ Große Schrift: `xcrun simctl ui <gerät> content_size accessibility-large`.
 
 Nur von Hand prüfbar: Mikrofon und Kalenderfreigabe (Systemfrage), Siri-Sätze, Haptik.
 
+## Kein Netz zu Gemini in Tests (R1-22, 24.12.2026)
+`ModelNetworkGate` (in `TestEnvironment.swift`) stoppt jede Anfrage von `GeminiModel` und `ExternalResearchClient`, solange Tests laufen, schon bevor der Schlüssel gelesen wird. Offen nur mit `TEST_RUNNER_DONNA_EVAL=…`. Persona-Tests mit echtem Modell brauchen zusätzlich `TEST_RUNNER_PERSONA_REAL=1`.
+
 ## `ModelEvalTests.swift`: echte Modelle messen (sonst übersprungen)
 ```bash
 TEST_RUNNER_DONNA_EVAL=1 xcodebuild test -scheme DONNA -destination 'platform=macOS' -only-testing:DONNATests/ModelEvalTests

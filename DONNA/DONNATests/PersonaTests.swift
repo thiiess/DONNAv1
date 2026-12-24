@@ -11,7 +11,7 @@ import SwiftData
 // Gemini: every request to generativelanguage.googleapis.com is stopped by
 // `PersonaNetworkGuard` and answered with HTTP 400, so a test run never uses the free quota.
 // A step that would have needed the model is logged as „geht an Gemini – nicht getestet".
-// Real answers only with TEST_RUNNER_PERSONA_REAL=1 (at most 8 requests, see
+// Real answers only with TEST_RUNNER_PERSONA_REAL=1 plus TEST_RUNNER_DONNA_EVAL=1 (at most 8 requests, see
 // `testRealModelSentences`). Transcript: TEST_RUNNER_PERSONA_LOG=/path/file.log.
 
 // MARK: - Network guard
@@ -83,10 +83,13 @@ final class PersonaNetworkGuard: URLProtocol {
     /// Asks through GeminiModel itself, the session DONNA really uses, for a model that does
     /// not exist: stopped here if the guard works, otherwise Google answers 404 (no quota).
     static func works() async -> Bool {
-        let before = blocked
+        let before = stopped
         _ = try? await GeminiModel(models: ["persona-guard-check"]).answer(ModelRequest(system: "-", turns: [.init(isUser: true, text: "-")], schema: [:]))
-        return blocked > before
+        return stopped > before
     }
+
+    /// Requests stopped by the app's own gate (R1-22) or, behind it, by this guard.
+    static var stopped: Int { blocked + ModelNetworkGate.blocked }
 }
 
 extension URLSessionConfiguration {
@@ -132,7 +135,8 @@ final class PersonaTests: XCTestCase {
     override class func setUp() {
         super.setUp()
         PersonaNetworkGuard.install(true)
-        PersonaNetworkGuard.allowReal = ProcessInfo.processInfo.environment["PERSONA_REAL"] == "1"
+        // Real answers need both flags: DONNA_EVAL opens the app's gate (R1-22), PERSONA_REAL this guard.
+        PersonaNetworkGuard.allowReal = ProcessInfo.processInfo.environment["PERSONA_REAL"] == "1" && ModelNetworkGate.isOpen
     }
     override class func tearDown() {
         PersonaNetworkGuard.install(false)
@@ -188,7 +192,7 @@ final class PersonaTests: XCTestCase {
     @discardableResult
     private func say(_ who: String, _ text: String, _ chat: InteractionOrchestrator) async -> Step {
         steps += 1
-        let before = PersonaNetworkGuard.blocked
+        let before = PersonaNetworkGuard.stopped
         PersonaLog.add("\(who) › \(text)")
         if chat.phase == .awaitingConsent {
             await chat.answerProposal(text)
@@ -198,7 +202,7 @@ final class PersonaTests: XCTestCase {
             await chat.process(userInput: text, conversationHistory: history)
             persistReply(chat)
         }
-        let reached = PersonaNetworkGuard.blocked > before
+        let reached = PersonaNetworkGuard.stopped > before
         let reply = describe(chat)
         let asked = chat.phase == .clarifying
         if asked { questions += 1 }
@@ -497,10 +501,10 @@ final class PersonaTests: XCTestCase {
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await chat.process(userInput: "verschieb das lernen auf morgen")
         chat.confirm()
-        let before = PersonaNetworkGuard.blocked
+        let before = PersonaNetworkGuard.stopped
         await chat.process(userInput: "doch nicht")
         XCTExpectFailure("R1-06: „doch nicht“ goes to Gemini, which cannot undo; on the iPhone undo is only the 8-second toast")
-        XCTAssertEqual(PersonaNetworkGuard.blocked, before, "went to the model")
+        XCTAssertEqual(PersonaNetworkGuard.stopped, before, "went to the model")
     }
 
     func testR1_07_TomorrowIsAnsweredOnTheDevice() {
@@ -511,7 +515,7 @@ final class PersonaTests: XCTestCase {
     // MARK: - Real Gemini answers (only with TEST_RUNNER_PERSONA_REAL=1, at most 8 requests)
 
     func testRealModelSentences() async throws {
-        try XCTSkipUnless(PersonaNetworkGuard.allowReal, "set TEST_RUNNER_PERSONA_REAL=1 (uses up to 8 of the ~20 daily Gemini requests)")
+        try XCTSkipUnless(PersonaNetworkGuard.allowReal, "set TEST_RUNNER_PERSONA_REAL=1 TEST_RUNNER_DONNA_EVAL=1 (uses up to 8 of the ~20 daily Gemini requests)")
         header("Echte Gemini-Antworten (max. \(PersonaNetworkGuard.cap) Anfragen)")
         jonasWeek()
         let sentences: [(String, String)] = [

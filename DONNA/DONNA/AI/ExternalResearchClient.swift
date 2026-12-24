@@ -15,6 +15,7 @@ final class ExternalResearchClient {
     /// `query` must be fully anonymised before calling — the caller is responsible
     /// for stripping all personal data (names, locations, schedule details).
     func research(query: String) async throws -> String {
+        try ModelNetworkGate.check()
         guard let apiKey = KeychainHelper.load(key: Self.apiKeyName) else {
             throw AssistantError.missingAPIKey
         }
