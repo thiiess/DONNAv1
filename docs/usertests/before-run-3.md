@@ -12,7 +12,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - [x] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
 - [x] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
 - [x] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
-- [ ] Abschluss: Sätze aus Lauf 1 und 2 noch einmal, Bericht fertig
+- [x] Abschluss: Sätze aus Lauf 1 und 2 noch einmal, Bericht fertig
 
 ## Phase 1: Eine Uhr für den Chat
 
@@ -100,4 +100,31 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - R2-15: nur mit Bildern geprüft (siehe oben).
 - Ganze Testreihe: 433 bestanden, 0 fehlgeschlagen, 8 übersprungen. Mac und iOS-Simulator bauen.
 - R2-16 und R2-17 bleiben wie verlangt offen.
+
+## Abschluss: Sätze aus Lauf 1 und 2 noch einmal
+
+**Wie:** Alle Personen-Tests aus Lauf 1 (`PersonaTests`) und Lauf 2 (`PersonaRun2Tests`) liefen zweimal, ohne echtes Gemini: einmal auf dem Stand von Lauf 2 (Commit `ef85b8b`, eigene Arbeitskopie) und einmal auf dem neuen Stand, mit derselben Uhrzeit. Die beiden Protokolle wurden Zeile für Zeile verglichen.
+
+**Schlechter geworden (gefunden und behoben):**
+1. Bei offener Karte bekamen Sätze, die nichts mit der Karte zu tun haben, einen seltsamen Hinweis. „ok danke“ ergab „„danke“ verstehe ich hier nicht“, „ich muss noch das buch für ana bestellen“ ergab „„muss“, „buch“, „für“ verstehe ich hier nicht“, ebenso „was hab ich morgen“, „aufgabe steuer nächste woche“ und „zwischen den schichten lernen“. Ursache: der neue Hinweis aus Phase 3. Jetzt: Bei Dank, Fragen, neuen Wünschen und langen Sätzen ohne Zeit- oder Änderungswort kommt wieder der alte Hinweis „Dieser Vorschlag ist noch offen. …“. Wörter nennt DONNA nur, wenn der Satz die Karte ändern will.
+2. Karl: „Ja, bitte eintragen.“ ergab „„eintragen“ verstehe ich hier nicht“. Jetzt bestätigt der Satz die Karte, ebenso „bitte eintragen“, „ja trag das ein“, „Ja, das passt.“. Nicht als Ja gelesen: „nicht eintragen“, „ja aber erst um 10“, „eintragen am freitag“.
+3. Nadia: „ich schlaf tagsüber von 7 bis 14 uhr“ bei schon gesetzter Schlafzeit 7–14 bot eine Karte „auf 07:00–14:00 ändern? … Bisher: 07:00–14:00“ an. Jetzt: „Deine Schlafzeit ist schon 07:00–14:00 Uhr, jeden Tag. Da muss ich nichts ändern.“
+Alle drei sind getestet (`testR2_04_WhatIsNotUnderstoodIsNamed`, `testReplay_…`). Danach ergab der Vergleich keine Verschlechterung mehr.
+
+**Anders, aber nicht schlechter (zur Beobachtung in Lauf 3):**
+- „verschieb das lernen auf morgen“ wird jetzt eine Karte statt einer Anfrage an Gemini. Die Karte warnt: „An dem Tag steht „Lernen“ schon um 18:00 Uhr.“ Das stimmt (morgen gibt es schon einen Block), kann aber verwirren.
+- Karls Termin heißt „Hausarzt Dr Meier“ (ohne Punkt). Vorher wurde er gar nicht gelesen.
+- „kannst du die lernblöcke für bio löschen“ ohne Lernblöcke für Bio fragt jetzt: „Welchen Eintrag meinst du?“ (Knöpfe „Lernen“ und „Klausur Bio“). Vorher wurde die Klausur gelöscht.
+- Ein Block, der heute noch läuft, steht jetzt auch im Abendrückblick als offen (vorher fehlte sein Eintrag für heute ganz).
+
+**Besser geworden (Auswahl):** Schrift größer, Datenschutz und Medikamente auf dem Gerät beantwortet (vorher Fehler 400 ohne Netz). Emres Briefing nennt die Miete. „termin am 31.2.“ fragt, statt den Zahnarzt in den März zu legen. „kino doch nicht“ bietet das Kino an. Die Nachtschicht beginnt um 23 Uhr. Lernen behält das Fach. Klausur-Listen behalten „Klausur“. „schlafen 8-15 morgen“ ändert die Schlafzeit, keine Mitteilung mehr in Nadias Schlaf. Offline gibt es einen freundlichen Satz.
+
+**Ganze Testreihe am Ende:** 435 bestanden, 0 fehlgeschlagen, 8 übersprungen (echte Gemini-Tests), keine erwarteten Fehler mehr. Mac und iOS-Simulator bauen.
+
+## Offen
+
+- R2-16 (viele Mitteilungen an vollen Tagen) und R2-17 (Hinweis auf nicht Gespeichertes bei „was war nochmal morgen“), wie verlangt.
+- Höfliche Erinnerungen („Können Sie mich bitte morgen um 9 an … erinnern?“) gehen weiter ans Modell.
+- Größte Schrift: Platzhalter im Chat sehr groß, lange Titel im Ganztags-Streifen gekürzt.
+- Lauf 3 ist nicht gestartet.
 

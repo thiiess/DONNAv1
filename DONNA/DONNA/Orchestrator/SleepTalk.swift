@@ -6,6 +6,7 @@ import SwiftData
 /// every day; there is no sleep window for a single day.
 @MainActor
 enum SleepTalk {
+    /// An empty `json` means: nothing to change, only say `text`.
     static func proposal(in text: String, modelContext: ModelContext) -> (text: String, json: String)? {
         let t = text.lowercased()
         // The word itself, not „Mittagsschlaf" or „Schlafanzug".
@@ -17,8 +18,14 @@ enum SleepTalk {
                                    "wakeHour": wake / 60, "wakeMinute": wake % 60]
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else { return nil }
         let oneDay = DayWords.isRecurring(text) ? "" : (DayWords.hits(in: text).isEmpty && !t.contains("tagsüber") ? "" : " Eine Schlafzeit nur für einen Tag gibt es nicht.")
-        let before = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
-            .map { " Bisher: \(FlexibleTime.clock($0.bedtime))–\(FlexibleTime.clock($0.wakeTime)) Uhr." } ?? ""
+        let current = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+        let cal = Calendar.current
+        // Replay of run 2: the same window again is no change, it is only said (empty json).
+        if let current, cal.component(.hour, from: current.bedtime) == span.hour, cal.component(.minute, from: current.bedtime) == span.minute,
+           cal.component(.hour, from: current.wakeTime) * 60 + cal.component(.minute, from: current.wakeTime) == wake {
+            return ("Deine Schlafzeit ist schon \(FlexibleTime.clock(current.bedtime))–\(FlexibleTime.clock(current.wakeTime)) Uhr, jeden Tag. Da muss ich nichts ändern.", "")
+        }
+        let before = current.map { " Bisher: \(FlexibleTime.clock($0.bedtime))–\(FlexibleTime.clock($0.wakeTime)) Uhr." } ?? ""
         let range = "\(String(format: "%02d:%02d", span.hour, span.minute))–\(String(format: "%02d:%02d", wake / 60, wake % 60))"
         return ("Deine Schlafzeit auf \(range) Uhr ändern? Das gilt dann für jeden Tag.\(oneDay)\(before)", String(decoding: data, as: UTF8.self))
     }

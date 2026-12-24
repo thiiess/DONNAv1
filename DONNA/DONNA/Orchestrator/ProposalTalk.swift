@@ -6,7 +6,10 @@ enum ProposalTalk {
     enum Answer: Equatable { case yes, no, change(EntryChange), longer(Int), askModel, somethingElse }
 
     private static let yes: Set<String> = ["ja", "ja bitte", "ja gerne", "ja passt", "ja genau", "ja mach das", "passt", "passt so", "genau", "ok", "okay", "bestätigen",
-                                           "mach das", "gern", "gerne", "jo", "jau", "jap", "klar", "in ordnung", "sehr gut"]
+                                           "mach das", "gern", "gerne", "jo", "jau", "jap", "klar", "in ordnung", "sehr gut",
+                                           // Karl (replay of run 2): „Ja, bitte eintragen."
+                                           "eintragen", "bitte eintragen", "ja eintragen", "ja bitte eintragen", "trag ein", "trag das ein", "ja trag das ein",
+                                           "ja bitte trag das ein", "bitte trag das ein", "das passt", "ja das passt", "ja gerne eintragen", "gerne eintragen"]
     private static let no: Set<String> = ["nein", "nein danke", "nee", "ne", "doch nicht", "ablehnen", "abbrechen", "lass es", "lieber nicht", "lass mal"]
 
     /// Everything a pure change of time can consist of.

@@ -351,6 +351,15 @@ final class BeforeRun3Tests: XCTestCase {
             XCTAssertTrue(chat.proposalNote?.contains("verstehe ich hier nicht") == true && chat.proposalNote?.contains("unverändert") == true,
                           "\(text): \(chat.proposalNote ?? "")")
         }
+        // Found in the replay of runs 1 and 2: no words picked out of thanks, questions or new requests.
+        for text in ["ok danke", "was hab ich morgen", "ich muss noch das buch für ana bestellen", "aufgabe steuer nächste woche"] {
+            let chat = chat()
+            await chat.process(userInput: "zahnarzt morgen 9 uhr")
+            let before = chat.currentProposal
+            await chat.answerProposal(text)
+            XCTAssertEqual(chat.currentProposal, before, text)
+            XCTAssertFalse(chat.proposalNote?.contains("verstehe ich hier nicht") == true, "\(text): \(chat.proposalNote ?? "")")
+        }
         let chat = chat()
         await chat.process(userInput: "zahnarzt morgen 9 uhr")
         await chat.answerProposal("lieber am 31.2.")
@@ -676,6 +685,35 @@ final class BeforeRun3Tests: XCTestCase {
         // Before their time they are not on the card, so the list keeps them; others always stay in the list.
         XCTAssertEqual(MustCard.shown(in: occurrences, closedOn: "", focus: nil, now: at(1, 8, 30)).map(\.title), ["Kreatin"])
         XCTAssertFalse(MustCard.shown(in: occurrences, closedOn: "", focus: nil, now: at(1, 10)).contains { $0.title == "Laufen" })
+    }
+
+
+    // MARK: - Found in the replay of runs 1 and 2
+
+    func testReplay_YesWithEintragenConfirms() async {
+        sleep23to7()
+        for text in ["Ja, bitte eintragen.", "bitte eintragen", "ja trag das ein", "Ja, das passt."] {
+            setUpFresh()
+            sleep23to7()
+            let chat = chat()
+            await chat.process(userInput: "zahnarzt morgen 9 uhr")
+            await chat.answerProposal(text)
+            XCTAssertEqual(all(CalendarEvent.self).count, 1, "\(text): \(chat.proposalNote ?? "")")
+        }
+        for text in ["nicht eintragen", "ja aber erst um 10", "eintragen am freitag"] {
+            XCTAssertNotEqual(ProposalTalk.read(text, title: "Zahnarzt", start: at(1, 9), now: now), .yes, text)
+        }
+    }
+
+    func testReplay_SameSleepWindowIsOnlySaid() async {
+        _ = handler.execute(.setSleepWindow(bedtime: at(0, 7), wakeTime: at(0, 14)))
+        let before = all(SleepWindow.self).count
+        let chat = chat()
+        await chat.process(userInput: "ich schlaf tagsüber von 7 bis 14 uhr")
+        XCTAssertNotEqual(chat.phase, .awaitingConsent)
+        XCTAssertTrue(chat.lastAssistantMessage?.contains("schon 07:00–14:00") == true, chat.lastAssistantMessage ?? "")
+        XCTAssertEqual(all(SleepWindow.self).count, before)
+        XCTAssertTrue(all(CalendarEvent.self).isEmpty)
     }
 
     // MARK: - Helpers

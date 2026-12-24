@@ -236,7 +236,15 @@ final class InteractionOrchestrator {
             return
         }
         // „schlafen 8-15 morgen": the usual sleep window, never an appointment (R2-07, R2-20).
-        if let sleep = SleepTalk.proposal(in: userInput, modelContext: modelContext) { return offer(sleep.text, sleep.json) }
+        if let sleep = SleepTalk.proposal(in: userInput, modelContext: modelContext) {
+            guard !sleep.json.isEmpty else {
+                lastAssistantMessage = sleep.text
+                lastReplyIsLocalOnly = true
+                phase = .idle
+                return
+            }
+            return offer(sleep.text, sleep.json)
+        }
         if let pending = pendingSwap {
             pendingSwap = nil
             if let reading = SwapTalk.resolve(userInput, pending: pending, modelContext: modelContext, now: now()) { return show(reading) }
@@ -1210,9 +1218,27 @@ final class InteractionOrchestrator {
 
     /// What was not understood, and that nothing changed (R2-04).
     private func notUnderstood(_ text: String, title: String) -> String {
+        // Thanks, a question or a new request is no answer to the card: no words picked out of it.
+        if Self.isOtherThanAnAnswer(text) {
+            return "Dieser Vorschlag ist noch offen. Bestätige ihn, lehne ihn ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+        }
         let unknown = ProposalTalk.unknownWords(text, title: title)
         let what = unknown.isEmpty ? "„\(text.trimmingCharacters(in: .whitespacesAndNewlines))“" : unknown.prefix(3).map { "„\($0)“" }.joined(separator: ", ")
         return "\(what) verstehe ich hier nicht. Die Karte ist unverändert. Bestätige sie, lehne sie ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+    }
+
+    /// „ok danke", „was hab ich morgen", „ich muss noch das buch bestellen": not meant for the open card.
+    static func isOtherThanAnAnswer(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let words = t.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        let courtesy: Set<String> = ["ok", "okay", "danke", "dankeschön", "super", "gut", "alles", "klar", "prima", "toll", "cool", "vielen", "dank"]
+        if !words.isEmpty, words.allSatisfy(courtesy.contains) { return true }
+        if text.contains("?") || OverviewAnswers.isQuestion(t) { return true }
+        if let first = words.first, ["was", "wann", "wie", "wo", "warum", "welche", "welcher", "hab", "habe", "kannst"].contains(first) { return true }
+        if t.firstMatch(of: /^(aufgabe|termin|ich muss|ich will|ich möchte|erinner|trag|neue?r?)\b/) != nil { return true }
+        let changeSignal = t.firstMatch(of: /\d|\b(doch|lieber|falsch|gesagt|meinte|gemeint|eigentlich|später|früher|statt|sondern|nicht|erst|schon)\b/) != nil
+            || !DayWords.hits(in: t).isEmpty
+        return words.count >= 4 && !changeSignal
     }
 
     /// Changes a card for a routine on one day or one moved entry. nil = not such a card;
