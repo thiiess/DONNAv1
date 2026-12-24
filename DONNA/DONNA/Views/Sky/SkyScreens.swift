@@ -196,9 +196,12 @@ struct SkyScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var snapshot = SkySnapshot()
     @State private var selected: SkyFind?
-    @State private var state: SkyReward.State?
+    // Read live, so the stars and the light follow a find the moment its screen closes.
+    @Query private var occurrences: [RoutineOccurrence]
+    @Query private var preferences: [Preference]
 
-    @State private var finds: [SkyFind] = []
+    private var finds: [SkyFind] { SkyReward.finds(in: preferences) }
+    private var state: SkyReward.State? { SkyReward.state(occurrences: occurrences, preferences: preferences, now: .now) }
 
     var body: some View {
         ScrollView {
@@ -233,8 +236,6 @@ struct SkyScreen: View {
     }
 
     private func load() {
-        finds = SkyReward.finds(modelContext: modelContext)
-        state = SkyReward.state(modelContext: modelContext)
         snapshot = WidgetBridge.makeSnapshot(modelContext: modelContext, previous: TestEnvironment.isIsolated ? nil : SkySnapshot.load(), now: .now)
     }
 

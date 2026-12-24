@@ -71,13 +71,20 @@ enum SkyReward {
         return now >= opens
     }
 
-    /// The last four weeks as the data has them now.
+    /// The last four weeks as the data has them now. A find collected during a week starts a new
+    /// section of it: its completions (by `completedAt`) count from zero against the same targets,
+    /// each section capped as a whole week is. The week's share is the sum of its sections, and
+    /// `goals` are those of the last one. Old finds without `found` or `cost` split nothing.
     private static func recent(_ occurrences: [RoutineOccurrence], _ preferences: [Preference], now: Date, defaults: UserDefaults) -> [(key: String, share: Double, isOver: Bool, goals: [WeekGoal])] {
         let rest = restDays(preferences)
+        let moments = finds(in: preferences).filter { $0.cost != nil }.compactMap(\.found).sorted()
         return [3, 2, 1, 0].compactMap { back in
             guard let day = iso.date(byAdding: .weekOfYear, value: -back, to: now), let span = iso.dateInterval(of: .weekOfYear, for: day) else { return nil }
-            let goals = WeekGoal.goals(in: occurrences, week: span, restDays: rest)
-            guard let share = WeekGoal.share(goals) else { return nil }
+            let cuts = moments.filter { span.start <= $0 && $0 < span.end }
+            let bounds: [Date?] = [nil] + cuts.map { $0 } + [nil]
+            let sections = zip(bounds, bounds.dropFirst()).map { WeekGoal.goals(in: occurrences, week: span, restDays: rest, section: ($0, $1)) }
+            guard let goals = sections.last, WeekGoal.share(goals) != nil else { return nil }
+            let share = sections.reduce(0) { $0 + (WeekGoal.share($1) ?? 0) }
             return (week(span.start), share, isOver(span, now: now, defaults: defaults), goals)
         }
     }

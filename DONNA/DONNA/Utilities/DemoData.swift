@@ -96,6 +96,19 @@ enum DemoData {
                 _ = h.execute(.keepSkyFind(key: SkyReward.keyPrefix + find.week, value: String(decoding: (try? JSONEncoder().encode(find)) ?? Data(), as: UTF8.self)))
             }
         }
+        // `-donna_skyweek before|after`: full light from last week; „after" has collected the find
+        // two hours ago and checked off one routine since.
+        if let mode = UserDefaults.standard.string(forKey: "donna_skyweek"),
+           let lastWeek = SkyReward.iso.date(byAdding: .weekOfYear, value: -1, to: Date()) {
+            _ = h.execute(.keepSkyFind(key: SkyReward.lightPrefix + SkyReward.week(lastWeek), value: "1.0000"))
+            try? context.save()
+            if mode == "after", let waiting = SkyReward.state(modelContext: context).waiting {
+                _ = SkyReward.open(waiting, modelContext: context, now: Date().addingTimeInterval(-7200), roll: 0, pick: 0)
+                let today = ((try? context.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
+                    .filter { cal.isDateInToday($0.scheduledDate) && $0.status == .scheduled && $0.routine?.title == "Sport" }
+                if let first = today.first { _ = h.execute(.completeOccurrence(id: first.id)) }
+            }
+        }
         try? context.save()
         DONNAUndoManager.shared.clear()
     }

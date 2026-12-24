@@ -19,21 +19,32 @@ struct WeekGoal: Identifiable {
     static func target(planned: Int) -> Int { planned <= 2 ? planned : planned <= 5 ? planned - 1 : planned <= 7 ? planned - 2 : planned - planned * 2 / 7 }
 
     /// `restDays` („2026-12-16"): recovery days ask for nothing, but what was done counts.
-    static func goals(in occurrences: [RoutineOccurrence], week: DateInterval, restDays: Set<String> = []) -> [WeekGoal] {
+    /// `section`: only completions from `from` (inclusive) until `to` (exclusive) count as done,
+    /// by `completedAt`; nil ends are open. Targets always come from the whole week.
+    static func goals(in occurrences: [RoutineOccurrence], week: DateInterval, restDays: Set<String> = [], section: (from: Date?, to: Date?) = (nil, nil)) -> [WeekGoal] {
         let inWeek = occurrences.filter { occ in
             guard let routine = occ.routine, occ.scheduledDate >= week.start, occ.scheduledDate < week.end else { return false }
             return occ.status == .completed || (routine.isActive && (routine.kind == .must || !restDays.contains(DateFormatter.isoDate.string(from: occ.scheduledDate))))
         }
+        func counts(_ occ: RoutineOccurrence) -> Bool {
+            guard occ.status == .completed else { return false }
+            let moment = occ.completedAt ?? occ.scheduledDate
+            return section.from.map { moment >= $0 } ?? true && section.to.map { moment < $0 } ?? true
+        }
         // „Wenn fällig“ gives stars but asks for nothing.
         let goals = Dictionary(grouping: inWeek.filter { $0.kind == .build }) { $0.routine!.id }.map { id, group in
-            WeekGoal(id: id, title: group[0].routine!.title, done: group.filter { $0.status == .completed }.count, target: target(planned: group.count), exact: nil)
+            WeekGoal(id: id, title: group[0].routine!.title, done: group.filter(counts).count, target: target(planned: group.count), exact: nil)
         }.sorted { ($0.title, $0.id.uuidString) < ($1.title, $1.id.uuidString) }
         // All of it together is one: two tablets must not weigh more than learning.
         let must = inWeek.filter { $0.kind == .must }
         guard !must.isEmpty else { return goals }
         let days = Dictionary(grouping: must) { Calendar.current.startOfDay(for: $0.scheduledDate) }
-        return goals + [WeekGoal(id: mustID, title: "Was sein muss", done: days.values.filter { $0.allSatisfy { $0.status == .completed } }.count, target: days.count,
-                                 exact: Double(must.filter { $0.status == .completed }.count) / Double(must.count))]
+        // A day belongs to the section in which its last one was done.
+        let doneDays = days.values.filter { day in
+            day.allSatisfy { $0.status == .completed } && day.max { ($0.completedAt ?? $0.scheduledDate) < ($1.completedAt ?? $1.scheduledDate) }.map(counts) == true
+        }
+        return goals + [WeekGoal(id: mustID, title: "Was sein muss", done: doneDays.count, target: days.count,
+                                 exact: Double(must.filter(counts).count) / Double(must.count))]
     }
 
     /// nil without routines: such a week is neither good nor bad.
