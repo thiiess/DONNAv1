@@ -51,14 +51,17 @@ struct ProposalDraft {
     var startDate: Date?
 
     private let raw: [String: Any]
+    /// The clock of whoever made the draft (the chat's, in tests a fixed one).
+    let now: Date
 
     // MARK: - Parsing
 
-    init?(json: String) {
+    init?(json: String, now: Date = Date()) {
         guard let dict = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let type = dict["type"] as? String else { return nil }
+        self.now = now
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let today = cal.startOfDay(for: now)
         func time(_ h: String, _ m: String, default dh: Int, on day: Date = today) -> Date {
             cal.date(bySettingHour: dict[h] as? Int ?? dh, minute: dict[m] as? Int ?? 0, second: 0, of: day) ?? day
         }
@@ -79,7 +82,7 @@ struct ProposalDraft {
             case .weekdays: rhythm = .weekdays
             case .weekly:
                 rhythm = .custom
-                days = [cal.component(.weekday, from: Date())]
+                days = [cal.component(.weekday, from: now)]
             case .custom:
                 rhythm = .custom
                 // The JSON counts 1 = Monday.

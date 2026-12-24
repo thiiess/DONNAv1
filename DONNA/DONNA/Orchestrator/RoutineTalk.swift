@@ -7,20 +7,20 @@ import SwiftData
 @MainActor
 enum RoutineTalk {
 
-    static func change(in text: String, modelContext: ModelContext) -> (text: String, json: String)? {
+    static func change(in text: String, modelContext: ModelContext, now: Date = Date()) -> (text: String, json: String)? {
         let t = text.lowercased()
         guard !t.hasSuffix("?"),
-              t.firstMatch(of: /\b(heute|morgen|übermorgen)\b/) == nil || DayWords.start(in: text) != nil,
+              t.firstMatch(of: /\b(heute|morgen|übermorgen)\b/) == nil || DayWords.start(in: text, now: now) != nil,
               t.firstMatch(of: /\b(neue?n?|zusätzlich|zusätzliche|noch eine|weitere)\b/) == nil,
               t.firstMatch(of: /\b(nicht|keine?n?|lösch\w*)\b/) == nil,
               t.firstMatch(of: /\d\s*(uhr)?\s*(-|–|bis)\s*\d/) == nil,
               let routine = mentioned(in: text, modelContext: modelContext) else { return nil }
         var wish = RoutineWish()
-        RoutineSetup.read(EntryTalk.withoutTitle(text, routine.title), into: &wish)
+        RoutineSetup.read(EntryTalk.withoutTitle(text, routine.title), into: &wish, now: now)
         let hasRhythm = wish.weekdays != nil || wish.timesPerWeek != nil || wish.intervalDays != nil
         let isLasting = t.firstMatch(of: /\b(immer|künftig|in zukunft|ab jetzt|ab sofort|generell)\b/) != nil
         guard hasRhythm || wish.startDate != nil || wish.isFlexible == true || (isLasting && (wish.hour != nil || wish.dayPart != nil)) else { return nil }
-        return proposal(wish, for: routine, modelContext: modelContext)
+        return proposal(wish, for: routine, modelContext: modelContext, now: now)
     }
 
     private static func mentioned(in text: String, modelContext: ModelContext) -> Routine? {
@@ -42,12 +42,12 @@ enum RoutineTalk {
               let routine = mentioned(in: text, modelContext: modelContext) else { return nil }
         let rest = EntryTalk.withoutTitle(text, routine.title)
         guard let (hour, minute, minutes) = clock(in: rest) else { return nil }
-        return once(routine, title: activity(in: rest) ?? routine.title, day: day, hour: hour, minute: minute, minutes: minutes ?? routine.durationMinutes)
+        return once(routine, title: activity(in: rest) ?? routine.title, day: day, hour: hour, minute: minute, minutes: minutes ?? routine.durationMinutes, now: now)
     }
 
-    static func once(_ routine: Routine, title: String, day: Date, hour: Int, minute: Int, minutes: Int) -> (text: String, json: String)? {
+    static func once(_ routine: Routine, title: String, day: Date, hour: Int, minute: Int, minutes: Int, now: Date = Date()) -> (text: String, json: String)? {
         let cal = Calendar.current
-        guard let start = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day), start > Date() else { return nil }
+        guard let start = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day), start > now else { return nil }
         let json: [String: Any] = ["type": "planRoutineOnce", "routineID": routine.id.uuidString, "title": title, "start": start.timeIntervalSince1970, "durationMinutes": minutes]
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else { return nil }
         let what = title.lowercased() == routine.title.lowercased() ? "„\(routine.title)“" : "„\(title)“ als „\(routine.title)“"
@@ -79,15 +79,15 @@ enum RoutineTalk {
     }
 
     /// What the wish leaves open stays as it is.
-    static func proposal(_ wish: RoutineWish, for routine: Routine, modelContext: ModelContext) -> (text: String, json: String)? {
+    static func proposal(_ wish: RoutineWish, for routine: Routine, modelContext: ModelContext, now: Date = Date()) -> (text: String, json: String)? {
         var json: [String: Any] = ["type": "updateRoutine", "routineID": routine.id.uuidString, "routineTitle": routine.title,
                                    "durationMinutes": wish.minutes ?? routine.durationMinutes]
         // Rhythm
         if let interval = wish.intervalDays {
             json["frequency"] = "custom"
             json["intervalDays"] = interval
-            if wish.startDate == nil, interval != routine.intervalDays { json["startDate"] = DateFormatter.isoDate.string(from: RoutineScheduler.defaultStart(for: routine)) }
-        } else if let days = wish.weekdays ?? wish.timesPerWeek.map({ RoutineSetup.suggestedDays($0, modelContext: modelContext, ignoring: routine.id) }) {
+            if wish.startDate == nil, interval != routine.intervalDays { json["startDate"] = DateFormatter.isoDate.string(from: RoutineScheduler.defaultStart(for: routine, now: now)) }
+        } else if let days = wish.weekdays ?? wish.timesPerWeek.map({ RoutineSetup.suggestedDays($0, modelContext: modelContext, ignoring: routine.id, now: now) }) {
             json["frequency"] = days.count == 7 ? "daily" : "custom"
             if days.count < 7 { json["weekdays"] = days.map { ($0 + 5) % 7 + 1 }.sorted() }
         } else {
@@ -110,15 +110,15 @@ enum RoutineTalk {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else { return nil }
         let string = String(decoding: data, as: UTF8.self)
-        guard let summary = ProposalDraft(json: string)?.summary else { return nil }
-        return ("\(summary) Bisher: \(label(routine)).", string)
+        guard let summary = ProposalDraft(json: string, now: now)?.summary else { return nil }
+        return ("\(summary) Bisher: \(label(routine, now: now)).", string)
     }
 
     /// „täglich um 07:00", „Mo, Do, Uhrzeit am Vortag"
-    static func label(_ routine: Routine) -> String {
+    static func label(_ routine: Routine, now: Date = Date()) -> String {
         var rhythm = routine.frequencyLabel
         for (old, new) in [("Täglich", "täglich"), ("Jeden", "jeden"), ("Keine festen Tage", "ohne feste Tage")] { rhythm = rhythm.replacingOccurrences(of: old, with: new) }
-        if let start = routine.intervalStart, start > Date() { rhythm += " ab \(DayWords.label(start))" }
+        if let start = routine.intervalStart, start > now { rhythm += " ab \(DayWords.label(start))" }
         if routine.isFlexible { return rhythm + ", Uhrzeit am Vortag" }
         return rhythm + (routine.timeLabel.map { " um \($0)" } ?? "")
     }

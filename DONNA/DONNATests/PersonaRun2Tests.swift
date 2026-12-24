@@ -145,16 +145,24 @@ final class PersonaRun2Tests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext!
     private let cal = Calendar.current
-    private var handler: CommandHandler { CommandHandler(modelContext: context) }
+    /// Every step runs at the same fixed time, today at 17:10 (when run 2 ran), so the tests pass at
+    /// any time of day. TEST_RUNNER_PERSONA_CLOCK=HH:MM picks another time to try.
+    static let testNow: Date = {
+        let cal = Calendar.current
+        let parts = (ProcessInfo.processInfo.environment["PERSONA_CLOCK"] ?? "17:10").split(separator: ":").compactMap { Int($0) }
+        return cal.date(bySettingHour: parts.first ?? 17, minute: parts.count > 1 ? parts[1] : 10, second: 0, of: Date())!
+    }()
+    private var testNow: Date { Self.testNow }
+    private var handler: CommandHandler { CommandHandler(modelContext: context, now: { Self.testNow }) }
     private func all<T: PersistentModel>(_ type: T.Type) -> [T] { (try? context.fetch(FetchDescriptor<T>())) ?? [] }
     private var savedWishes: Any?
 
     private func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
-        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: dayOffset, to: Date())!)!
+        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: dayOffset, to: testNow)!)!
     }
     private func clock(_ hour: Int, _ minute: Int = 0) -> Date { at(0, hour, minute) }
     /// First full hour after the test starts (chat steps run on the real clock), at most 18:00.
-    private var h0: Int { min(cal.component(.hour, from: Date()) + 1, 18) }
+    private var h0: Int { min(cal.component(.hour, from: testNow) + 1, 18) }
 
     override class func setUp() {
         super.setUp()
@@ -300,7 +308,7 @@ final class PersonaRun2Tests: XCTestCase {
             Run2Log.add("   DATEN Aufgabe: „\(t.title)“ fällig \(t.dueDate.map { $0.formatted(f) } ?? "–") status \(t.status)")
         }
         for r in all(Routine.self) {
-            let next = r.occurrences.filter { $0.scheduledDate >= cal.startOfDay(for: Date()) }.sorted { $0.scheduledDate < $1.scheduledDate }.prefix(3)
+            let next = r.occurrences.filter { $0.scheduledDate >= cal.startOfDay(for: testNow) }.sorted { $0.scheduledDate < $1.scheduledDate }.prefix(3)
             Run2Log.add("   DATEN Routine: „\(r.title)“ \(r.frequency) Art=\(r.kind) flex=\(r.isFlexible) \(r.durationMinutes) min extra=\(r.extraTimes), nächste: \(next.map { "\($0.scheduledDate.formatted(f)) \($0.status)" }.joined(separator: ", "))")
         }
         for s in all(SleepWindow.self) {
@@ -372,7 +380,7 @@ final class PersonaRun2Tests: XCTestCase {
         header("Emre, 27 — fünf Dinge auf einmal")
         _ = handler.execute(.setSleepWindow(bedtime: clock(0, 30), wakeTime: clock(8, 30)))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Emre", "morgen zahnarzt 9 uhr, mama geburtstag samstag geschenk kaufen, fitnessstudio kündigen, wäsche, und erinner mich an die miete", chat)
         tapConfirm("Emre", chat)
@@ -416,13 +424,13 @@ final class PersonaRun2Tests: XCTestCase {
         }
         _ = handler.execute(.postAssistantMessage(content: "Wann passt dir Laufen diese Woche?", outputType: .clarification))
         DONNAUndoManager.shared.clear()
-        let past = all(RoutineOccurrence.self).filter { $0.scheduledDate < cal.startOfDay(for: Date()) }
+        let past = all(RoutineOccurrence.self).filter { $0.scheduledDate < cal.startOfDay(for: testNow) }
         Run2Log.add("Emre [Stand: \(past.count) vergangene Routine-Tage, davon erledigt \(past.filter { $0.status == .completed }.count); 2 Aufgaben seit 8 bzw. 5 Tagen fällig]")
 
         morning("Emre (heute)", at: clock(9))
         notifications("Emre (heute)", from: clock(8, 30))
         evening("Emre (heute)", at: clock(21))
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Emre", "hey bin wieder da sorry", chat)
         await say("Emre", "was hab ich alles verpasst", chat)
         await say("Emre", "ok neu anfangen", chat)
@@ -440,7 +448,7 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.createRoutine(definition: RoutineDefinition(
             title: "Lernen", frequency: .daily, preferredTimeOfDay: clock(h0 - 4), durationMinutes: 240, category: .learning, startDate: at(-7, 0))))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Lena", "klausur statistik 4.1. 10 uhr, bio 7.1. 14 uhr und orga 11.1. 9 uhr", chat)
         tapConfirm("Lena", chat)
@@ -483,7 +491,7 @@ final class PersonaRun2Tests: XCTestCase {
         header("Karl, 68 — vorsichtig, Tabletten um 8 und 20 Uhr")
         _ = handler.execute(.setSleepWindow(bedtime: clock(22), wakeTime: clock(6, 30)))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Karl", "Guten Tag. Ich bin neu hier und weiß nicht genau, wie das funktioniert.", chat)
         await say("Karl", "Ich nehme morgens um 8 Uhr und abends um 20 Uhr meine Blutdrucktabletten. Können Sie mich bitte daran erinnern?", chat)
@@ -524,7 +532,7 @@ final class PersonaRun2Tests: XCTestCase {
         header("Nadia, 31 — Nachtschicht, schläft tagsüber")
         _ = handler.execute(.setSleepWindow(bedtime: clock(7), wakeTime: clock(14)))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Nadia", "nachtschicht heute 22-6", chat)
         tapConfirm("Nadia", chat)
@@ -565,7 +573,7 @@ final class PersonaRun2Tests: XCTestCase {
         header("Tom, 35 — skeptisch")
         _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(7)))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Tom", "was passiert mit meinen daten", chat)
         await say("Tom", "geht das an google?", chat)
@@ -601,7 +609,7 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(7)))
         _ = handler.execute(.createEvent(title: "Meeting", start: at(1, 9), end: at(1, 10), locked: false, notes: nil))
         DONNAUndoManager.shared.clear()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("X", "zahnarzt morgen 9 uhr", chat)
         tapConfirm("X", chat)
         await say("X", "termin am 31.2. 10 uhr", chat)
@@ -620,7 +628,7 @@ final class PersonaRun2Tests: XCTestCase {
         Run2Log.add("Leer [Überblick heute 9:00] › \(OverviewAnswers.answer(.today, modelContext: context, now: clock(9)))")
         Run2Log.add("Leer [Überblick Woche] › \(OverviewAnswers.answer(.week, modelContext: context, now: clock(9)))")
         morning("Leer", at: clock(8))
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Leer", "was steht heute an", chat)
 
         _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(6, 30)))
@@ -670,7 +678,7 @@ final class PersonaRun2Tests: XCTestCase {
         ]
         for text in sentences {
             DONNAUndoManager.shared.clear()
-            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
             let step = await say("?", text, chat)
             if step.card { Run2Log.add("   ⚠︎ ZU EIFRIG: wird zur Karte") }
         }
@@ -682,14 +690,14 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(7)))
 
         // 31.2. with nothing entered before.
-        var chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        var chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("X (leer)", "termin am 31.2. 10 uhr", chat)
         chat.reject()
 
         // „kino doch nicht": the cinema is in, but the last change was something else.
         _ = handler.execute(.createEvent(title: "Kino mit Tobi", start: at(1, 20), end: at(1, 22), locked: false, notes: nil))
         _ = handler.execute(.createTask(title: "Wäsche", dueDate: nil, priority: .none))
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Emre (Kino steht, zuletzt Aufgabe „Wäsche“)", "kino doch nicht", chat)
         chat.reject()
 
@@ -697,52 +705,52 @@ final class PersonaRun2Tests: XCTestCase {
         let shift = handler.execute(.createEvent(title: "Nachtschicht", start: at(1, 22), end: at(2, 6), locked: false, notes: nil, allowsSleepHours: true))
         Run2Log.add("   (Schicht morgen 22–6 angelegt: \(shift))")
         DONNAUndoManager.shared.clear()
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Nadia (Schicht morgen 22–6 steht)", "die schicht morgen fängt erst um 23 an", chat)
         chat.reject()
 
         // Lena: exam „Bio" and a learning block for it.
         _ = handler.execute(.createEvent(title: "Bio", start: at(14, 14), end: at(14, 16), locked: false, notes: nil))
         _ = handler.execute(.createEvent(title: "Lernen Bio", start: at(3, 10), end: at(3, 12), locked: false, notes: nil))
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena (Klausur „Bio“ und „Lernen Bio“ stehen)", "kannst du die lernblöcke für bio löschen", chat)
         chat.reject()
 
         // Lena: a daily learning routine today, „von heute auf morgen".
         _ = handler.execute(.createRoutine(definition: RoutineDefinition(
             title: "Lernen", frequency: .daily, preferredTimeOfDay: clock(h0), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena", "verschieb das lernen von heute auf morgen", chat)
         chat.reject()
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena (Satz aus Lauf 1 zum Vergleich)", "verschieb das lernen auf morgen", chat)
         chat.reject()
         // The same, when today's block has already started (Lena writes at 17:00, learning was at 14:00).
         for r in all(Routine.self) { _ = handler.execute(.deleteRoutine(id: r.id)) }
         _ = handler.execute(.createRoutine(definition: RoutineDefinition(
-            title: "Lernen", frequency: .daily, preferredTimeOfDay: Date().addingTimeInterval(-3 * 3600), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            title: "Lernen", frequency: .daily, preferredTimeOfDay: testNow.addingTimeInterval(-3 * 3600), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena (Lernen heute vor 3 Stunden)", "verschieb das lernen von heute auf morgen", chat)
         chat.reject()
 
         // An open card answered with another time or day.
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena", "lernen statistik morgen 9-13", chat)
         await say("Lena", "doch lieber 10-14", chat)
         chat.reject()
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Tom", "meeting donnerstag 14 uhr", chat)
         await say("Tom", "falsch, ich hab mittwoch gesagt", chat)
         chat.reject()
 
         // Nadia: „schlafen 8-15 morgen".
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Nadia", "schlafen 8-15 morgen", chat)
         chat.reject()
 
         // Lena's three exams: which titles, and which get a preparation hint.
         for e in all(CalendarEvent.self) { _ = handler.execute(.deleteEvent(id: e.id)) }
-        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Lena", "klausur statistik 4.1. 10 uhr, bio 7.1. 14 uhr und orga 11.1. 9 uhr", chat)
         tapConfirm("Lena", chat)
         Run2Log.add("   Titel: \(all(CalendarEvent.self).map(\.title).sorted())")
@@ -753,7 +761,7 @@ final class PersonaRun2Tests: XCTestCase {
 
     // MARK: - Findings that are bugs (expected failures keep the suite green; IDs as in run-2.md)
 
-    private func freshChat() -> InteractionOrchestrator { InteractionOrchestrator(modelContext: context, persistsCheckIn: false) }
+    private func freshChat() -> InteractionOrchestrator { InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow }) }
     private func sleep23to7() { _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(7))) }
 
     func testR2_01_ImpossibleDateDoesNotMoveTheLastEntry() async {
@@ -818,14 +826,13 @@ final class PersonaRun2Tests: XCTestCase {
     }
 
     func testR2_10_LearningThatAlreadyStartedCanBeMovedOnTheDevice() async throws {
-        try XCTSkipIf(cal.component(.hour, from: Date()) < 4, "needs a start three hours earlier on the same day")
         sleep23to7()
         _ = handler.execute(.createRoutine(definition: RoutineDefinition(
-            title: "Lernen", frequency: .daily, preferredTimeOfDay: Date().addingTimeInterval(-3 * 3600), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
+            title: "Lernen", frequency: .daily, preferredTimeOfDay: testNow.addingTimeInterval(-3 * 3600), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
         let before = ModelNetworkGate.blocked
         let chat = freshChat()
         await chat.process(userInput: "verschieb das lernen von heute auf morgen")
-        XCTExpectFailure("R2-10: today's block has begun, so the sentence goes to Gemini")
+        // Fixed before run 3: a block that has begun keeps today's entry (CommandHandler.handleCreateRoutine).
         XCTAssertEqual(ModelNetworkGate.blocked, before, "went to the model")
         XCTAssertEqual(chat.phase, .awaitingConsent)
     }
@@ -875,7 +882,7 @@ final class PersonaRun2Tests: XCTestCase {
                 Run2Log.add("\(who) › \(text)  [nicht gesendet: \(Run2NetworkGuard.dailyLimitHit ? "Tageslimit erreicht" : "Budget verbraucht")]")
                 continue
             }
-            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
             await say(who, text, chat)
             if chat.phase == .awaitingConsent { tapConfirm(who, chat) }
         }

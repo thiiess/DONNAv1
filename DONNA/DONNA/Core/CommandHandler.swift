@@ -248,8 +248,12 @@ final class CommandHandler {
     /// How far ahead recurring series are materialised.
     static let eventSeriesHorizonWeeks = 12
 
-    init(modelContext: ModelContext) {
+    /// The current time; tests and the chat pass their own clock.
+    private let now: () -> Date
+
+    init(modelContext: ModelContext, now: @escaping () -> Date = Date.init) {
         self.modelContext = modelContext
+        self.now = now
         self.undoManager = DONNAUndoManager.shared
         self.conflictDetector = ConflictDetector()
         self.routineScheduler = RoutineScheduler()
@@ -581,7 +585,7 @@ final class CommandHandler {
         case let .skipOccurrences(ids):
             for occ in fetchAll(RoutineOccurrence.self) where ids.contains(occ.id) && occ.status == .scheduled {
                 occ.status = .skipped
-                if let routine = occ.routine { settleDue(routine, from: Date()) }
+                if let routine = occ.routine { settleDue(routine, from: now()) }
             }
             return persist()
         case .markAssistantMessagesRead:
@@ -672,7 +676,7 @@ final class CommandHandler {
             return .failure(.notFound(id: id))
         }
         task.status = .completed
-        task.completedAt = Date()
+        task.completedAt = now()
         return persist()
     }
 
@@ -828,8 +832,9 @@ final class CommandHandler {
         return (created, skipped, overlaps)
     }
 
-    private func seriesHorizon(from date: Date = Date()) -> Date {
-        Calendar.current.date(byAdding: .weekOfYear, value: Self.eventSeriesHorizonWeeks, to: date) ?? date
+    private func seriesHorizon(from date: Date? = nil) -> Date {
+        let date = date ?? now()
+        return Calendar.current.date(byAdding: .weekOfYear, value: Self.eventSeriesHorizonWeeks, to: date) ?? date
     }
 
     private func handleCreateEventSeries(title: String, start: Date, end: Date, locked: Bool, notes: String?, recurrence: EventRecurrence, allowsSleepHours: Bool = false, location: String? = nil) -> CommandResult {
@@ -870,7 +875,7 @@ final class CommandHandler {
         event.seriesID = seriesID
         event.recurrenceRaw = recurrence.rawValue
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let today = cal.startOfDay(for: now())
         var next = event.startTime
         repeat {
             guard let later = cal.date(byAdding: .weekOfYear, value: recurrence.intervalWeeks, to: next) else { break }
@@ -996,7 +1001,8 @@ final class CommandHandler {
         return changed ? persist() : .success()
     }
 
-    private func handleExtendRoutineOccurrences(now: Date = Date()) -> CommandResult {
+    private func handleExtendRoutineOccurrences() -> CommandResult {
+        let now = self.now()
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
         guard let horizon = cal.date(byAdding: .day, value: 30, to: today) else { return .success() }
@@ -1046,19 +1052,20 @@ final class CommandHandler {
         routine.dayPartRaw = definition.dayPart?.rawValue
         if definition.intervalDays > 1 {
             routine.intervalDays = definition.intervalDays
-            routine.intervalStart = Date()
+            routine.intervalStart = now()
         }
         if let start = definition.startDate { routine.intervalStart = Calendar.current.startOfDay(for: start) }
         routine.kindRaw = definition.kind == .build ? nil : definition.kind.rawValue
         routine.extraTimes = definition.extraTimes
         modelContext.insert(routine)
         createdObject = (.routine, routine.id)
-        let now = Date()
+        let now = self.now()
         let end = Calendar.current.date(byAdding: .day, value: 30, to: now) ?? now
         if routine.kind == .due { settleDue(routine, next: definition.startDate ?? now) }
         for occ in routineScheduler.generateOccurrences(for: routine, from: now, to: end) {
-            // A time that has already passed today starts tomorrow, not as "missed".
-            if routine.preferredTimeOfDay != nil, occ.scheduledDate < now { continue }
+            // A block that is already over today starts tomorrow, not as "missed". One that has
+            // begun and is still running stays: it can be moved or finished like any other.
+            if routine.preferredTimeOfDay != nil, occ.scheduledDate.addingTimeInterval(TimeInterval(max(routine.durationMinutes, 1) * 60)) <= now { continue }
             modelContext.insert(occ)
         }
         return persist()
@@ -1121,7 +1128,8 @@ final class CommandHandler {
     }
 
     /// Another kind or other times: what is still ahead is planned anew, what happened stays.
-    private func rebuildOccurrences(of routine: Routine, next: Date? = nil, now: Date = Date()) {
+    private func rebuildOccurrences(of routine: Routine, next: Date? = nil) {
+        let now = self.now()
         let today = Calendar.current.startOfDay(for: now)
         let open = routine.occurrences.filter { $0.status == .scheduled && !$0.isCounted && (routine.kind == .due || $0.scheduledDate >= today) }
         let current = open.map(\.scheduledDate).min()
@@ -1144,7 +1152,7 @@ final class CommandHandler {
         guard open.isEmpty else { return open.dropFirst().forEach(modelContext.delete) }
         let last = base ?? all.filter { $0.status != .scheduled }.map { $0.completedAt ?? $0.scheduledDate }.max()
         let counted = last.flatMap { cal.date(byAdding: .day, value: max(1, routine.intervalDays), to: $0) }
-        let day = cal.startOfDay(for: next ?? counted ?? max(routine.intervalStart ?? .distantPast, Date()))
+        let day = cal.startOfDay(for: next ?? counted ?? max(routine.intervalStart ?? .distantPast, now()))
         let time = routine.preferredTimeOfDay.map { cal.dateComponents([.hour, .minute], from: $0) }
         let date = time.flatMap { cal.date(bySettingHour: $0.hour ?? 0, minute: $0.minute ?? 0, second: 0, of: day) } ?? day
         modelContext.insert(RoutineOccurrence(routine: routine, scheduledDate: date))
@@ -1153,7 +1161,8 @@ final class CommandHandler {
     /// After a frequency change: drops pending future days that no longer apply and adds the
     /// missing ones. Past and settled occurrences stay. A `.custom`
     /// routine without chosen days is left alone.
-    private func realignOccurrences(of routine: Routine, now: Date = Date()) {
+    private func realignOccurrences(of routine: Routine) {
+        let now = self.now()
         guard routine.isActive, routine.frequency != .custom || routine.weekdayMask != 0 || routine.intervalDays > 1,
               let horizon = Calendar.current.date(byAdding: .day, value: 30, to: now) else { return }
         let existing = Set(routine.occurrences.map { Calendar.current.startOfDay(for: $0.scheduledDate) })
@@ -1178,7 +1187,7 @@ final class CommandHandler {
         if active {
             if routine.kind == .build, routine.extraTimes.isEmpty { realignOccurrences(of: routine) } else { rebuildOccurrences(of: routine) }
         } else {
-            let today = Calendar.current.startOfDay(for: Date())
+            let today = Calendar.current.startOfDay(for: now())
             for occ in routine.occurrences where occ.status == .scheduled && occ.scheduledDate >= today {
                 modelContext.delete(occ)
             }
@@ -1212,9 +1221,9 @@ final class CommandHandler {
             return .failure(.notFound(id: id))
         }
         occ.status = .completed
-        occ.completedAt = Date()
+        occ.completedAt = now()
         // Checked off while the learning block is running: the time so far.
-        let learned = LearnStore.load().first { $0.id == id && $0.isRunning(at: Date()) }?.focusMinutes(until: Date())
+        let learned = LearnStore.load().first { $0.id == id && $0.isRunning(at: now()) }?.focusMinutes(until: now())
         occ.actualMinutes = minutes ?? learned
 
         // Completing one occurrence means the routine has been caught up, so the other
@@ -1222,7 +1231,7 @@ final class CommandHandler {
         // them from piling up and re-firing ProactiveMonitor's consolidated proposal.
         // The filter mirrors detectForgottenRoutines' definition of "forgotten".
         if let routineID = occ.routine?.id {
-            let now = Date()
+            let now = self.now()
             let staleSiblings = all.filter {
                 $0.id != occ.id
                     && $0.routine?.id == routineID
@@ -1235,7 +1244,7 @@ final class CommandHandler {
                 sibling.skippedReason = "automatisch übersprungen – Routine nachgeholt"
             }
         }
-        if let routine = occ.routine { settleDue(routine, from: Date()) }
+        if let routine = occ.routine { settleDue(routine, from: now()) }
 
         return persist()
     }
@@ -1247,7 +1256,7 @@ final class CommandHandler {
         }
         occ.status = .skipped
         occ.skippedReason = reason
-        if let routine = occ.routine { settleDue(routine, from: Date()) }
+        if let routine = occ.routine { settleDue(routine, from: now()) }
         return persist()
     }
 
@@ -1293,7 +1302,7 @@ final class CommandHandler {
                 scope: .global,
                 isActive: true,
                 source: .explicit,
-                confirmedAt: Date()
+                confirmedAt: now()
             ))
         }
         // "Nicht-fixe" Routinen: everything except high priority becomes optional for the day.
@@ -1317,7 +1326,7 @@ final class CommandHandler {
         if !TestEnvironment.isIsolated {
             BriefingTime.wakeTimeChanged(from: fetchSleepWindows().max { $0.date < $1.date }?.wakeTime, to: wakeTime)
         }
-        let window = SleepWindow(date: Date(), bedtime: bedtime, wakeTime: wakeTime, isProtected: isProtected)
+        let window = SleepWindow(date: now(), bedtime: bedtime, wakeTime: wakeTime, isProtected: isProtected)
         modelContext.insert(window)
         createdObject = (.sleepWindow, window.id)
         return persist()
@@ -1341,7 +1350,7 @@ final class CommandHandler {
             existing.scope = .global
             existing.source = .explicit
             existing.isActive = true
-            existing.confirmedAt = Date()
+            existing.confirmedAt = now()
         } else {
             modelContext.insert(Preference(
                 key: key,
@@ -1349,7 +1358,7 @@ final class CommandHandler {
                 scope: .global,
                 isActive: true,
                 source: .explicit,
-                confirmedAt: Date()
+                confirmedAt: now()
             ))
         }
         return persist()
@@ -1388,10 +1397,10 @@ final class CommandHandler {
         for mode in allModes { mode.isActive = false }
         if let match = allModes.first(where: { $0.name.lowercased() == name.lowercased() }) {
             match.isActive = true
-            match.startDate = Date()
+            match.startDate = now()
             match.endDate = until
         } else {
-            modelContext.insert(ContextMode(name: name, isActive: true, startDate: Date(), endDate: until))
+            modelContext.insert(ContextMode(name: name, isActive: true, startDate: now(), endDate: until))
         }
         return persist()
     }

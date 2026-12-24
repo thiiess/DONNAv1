@@ -103,7 +103,7 @@ extension ProposalDraft {
             return true
         case .task:
             guard change.durationMinutes == nil else { return false }
-            let from = moment ?? (change.hour == nil ? cal.startOfDay(for: Date()) : Date())
+            let from = moment ?? (change.hour == nil ? cal.startOfDay(for: now) : now)
             let to = moved(from)
             hasTime = hasTime || change.hour != nil || (change.shiftMinutes ?? 1440) % 1440 != 0
             hasDate = true

@@ -98,6 +98,21 @@ enum EntryTalk {
         "Was soll ich bei „\(title)“ ändern? Zum Beispiel „auf Freitag 15 Uhr“, „eine Stunde später“ oder „löschen“."
     }
 
+    /// „verschieb das lernen auf morgen" when the routine has no open entry today any more:
+    /// said on the device, instead of handing the sentence to a model that cannot do more.
+    static func nothingToday(_ change: EntryChange, for subject: ChatSubject, modelContext: ModelContext, now: Date = Date()) -> String? {
+        guard subject.kind == .routine, change.action != .delete, change.action != .rename, change.action != .other,
+              change.action != .move || change.day != nil || change.shiftMinutes != nil,
+              let routine = ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.id == subject.id }) else { return nil }
+        let cal = Calendar.current
+        guard !routine.occurrences.contains(where: { $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: now) }) else { return nil }
+        let next = routine.occurrences.filter { $0.status == .scheduled && $0.scheduledDate > now }.min { $0.scheduledDate < $1.scheduledDate }
+        let when = next.map { occ in
+            " Als Nächstes steht es am \(day(occ.scheduledDate))\(NotificationPlanner.hasTime(occ) ? " um \(clock(occ.scheduledDate)) Uhr" : "") an."
+        } ?? ""
+        return "„\(routine.title)“ steht heute nicht mehr offen im Plan, da gibt es nichts zu verschieben.\(when)"
+    }
+
     // MARK: - Proposal
 
     /// nil if the change makes no sense for this entry.

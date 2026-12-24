@@ -258,9 +258,9 @@ enum RoutineSetup {
         return found.sorted()
     }
 
-    static func read(_ text: String, into wish: inout RoutineWish) {
+    static func read(_ text: String, into wish: inout RoutineWish, now: Date = Date()) {
         var t = text.lowercased()
-        if let start = DayWords.start(in: text) {
+        if let start = DayWords.start(in: text, now: now) {
             wish.startDate = start
             // „ab Montag dreimal pro Woche": Monday is where it starts, not the rhythm.
             t = t.replacing(/\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|heute|übermorgen|morgen)\b/, with: " ")

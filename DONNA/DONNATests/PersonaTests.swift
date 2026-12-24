@@ -122,13 +122,21 @@ final class PersonaTests: XCTestCase {
     private var container: ModelContainer!
     private var context: ModelContext!
     private let cal = Calendar.current
-    private var handler: CommandHandler { CommandHandler(modelContext: context) }
+    /// Every step runs at the same fixed time, today at 17:10 (when run 2 ran), so the tests pass at
+    /// any time of day. TEST_RUNNER_PERSONA_CLOCK=HH:MM picks another time to try.
+    static let testNow: Date = {
+        let cal = Calendar.current
+        let parts = (ProcessInfo.processInfo.environment["PERSONA_CLOCK"] ?? "17:10").split(separator: ":").compactMap { Int($0) }
+        return cal.date(bySettingHour: parts.first ?? 17, minute: parts.count > 1 ? parts[1] : 10, second: 0, of: Date())!
+    }()
+    private var testNow: Date { Self.testNow }
+    private var handler: CommandHandler { CommandHandler(modelContext: context, now: { Self.testNow }) }
     private func all<T: PersistentModel>(_ type: T.Type) -> [T] { (try? context.fetch(FetchDescriptor<T>())) ?? [] }
     private var savedWishes: Any?
 
     /// Today at the given time (chat steps run on the real clock; see report, „nicht getestet").
     private func at(_ dayOffset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
-        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: dayOffset, to: Date())!)!
+        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: dayOffset, to: testNow)!)!
     }
     private func clock(_ hour: Int, _ minute: Int = 0) -> Date { at(0, hour, minute) }
 
@@ -259,7 +267,7 @@ final class PersonaTests: XCTestCase {
             PersonaLog.add("   DATEN Aufgabe: „\(t.title)“ fällig \(t.dueDate.map { $0.formatted(f) } ?? "–") status \(t.status)")
         }
         for r in all(Routine.self) {
-            let next = r.occurrences.filter { $0.scheduledDate >= cal.startOfDay(for: Date()) }.sorted { $0.scheduledDate < $1.scheduledDate }.prefix(3)
+            let next = r.occurrences.filter { $0.scheduledDate >= cal.startOfDay(for: testNow) }.sorted { $0.scheduledDate < $1.scheduledDate }.prefix(3)
             PersonaLog.add("   DATEN Routine: „\(r.title)“ \(r.frequency) flex=\(r.isFlexible) \(r.durationMinutes) min, nächste: \(next.map { "\($0.scheduledDate.formatted(f)) \($0.status)" }.joined(separator: ", "))")
         }
         PersonaLog.add("   ZÄHLUNG \(who): \(steps) Schritte, \(questions) Rückfragen")
@@ -300,7 +308,7 @@ final class PersonaTests: XCTestCase {
 
     func testMiraFirstDay() async {
         header("Mira, 21 — erster Tag")
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         // Onboarding as OnboardingView.finish() leaves it: defaults kept (23:00/7:00, „Morgens"), only „Lernen" picked.
         _ = handler.execute(.setSleepWindow(bedtime: clock(23), wakeTime: clock(7)))
@@ -341,7 +349,7 @@ final class PersonaTests: XCTestCase {
     // MARK: - Jonas, 24, student with a café job and changing shifts
 
     /// First full hour after the test starts (chat steps run on the real clock), at most 17:00.
-    private var h0: Int { min(cal.component(.hour, from: Date()) + 1, 17) }
+    private var h0: Int { min(cal.component(.hour, from: testNow) + 1, 17) }
 
     private func jonasWeek() {
         // Entered by hand before the test day: learning, gym, then the evening shift; Saturday shift.
@@ -360,7 +368,7 @@ final class PersonaTests: XCTestCase {
         jonasWeek()
         morning("Jonas", at: clock(8, 45))
         notifications("Jonas", from: clock(8, 30))
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         await say("Jonas", "hab do doch keine schicht, dafür fr 15-20", chat)
         if chat.phase == .awaitingConsent { tapConfirm("Jonas", chat) }
@@ -391,7 +399,7 @@ final class PersonaTests: XCTestCase {
         DONNAUndoManager.shared.clear()
         morning("Sabine", at: clock(6, 30))
         notifications("Sabine", from: clock(6, 15))
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
 
         for text in ["zahnarzt mi 8:30", "elternabend donnerstag 19 uhr", "geschenk für lea bis samstag", "irgendwann nächste woche steuer"] {
             await say("Sabine", text, chat)
@@ -436,7 +444,7 @@ final class PersonaTests: XCTestCase {
     func testMiraSetsUpLearningWithButtons() async {
         header("Mira — Lernen nur mit Knöpfen einrichten")
         RoutineSetup.defaults.set(["learning"], forKey: RoutineSetup.wishesKey)
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await say("Mira", RoutineSetup.startLabel, chat)
         var rounds = 0
         while (chat.phase == .clarifying || !chat.quickReplies.isEmpty), rounds < 8 {
@@ -450,7 +458,7 @@ final class PersonaTests: XCTestCase {
     func testRecoveryAfterFailures() async {
         header("Erholung nach Fehlern")
         jonasWeek()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         // Jonas, after „Das kann ich nicht.": says it again, more plainly.
         await say("Jonas", "lösch die schicht heute", chat)
         if chat.phase == .awaitingConsent { tapConfirm("Jonas", chat) }
@@ -478,8 +486,8 @@ final class PersonaTests: XCTestCase {
         // („do", „fr" on the test day), so it holds on every day of the week.
         jonasWeek()
         let short = ["am so", "mo", "di", "mi", "do", "fr", "sa"]
-        let today = short[cal.component(.weekday, from: Date()) - 1], tomorrow = short[cal.component(.weekday, from: at(1, 0)) - 1]
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let today = short[cal.component(.weekday, from: testNow) - 1], tomorrow = short[cal.component(.weekday, from: at(1, 0)) - 1]
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await chat.process(userInput: "hab \(today) doch keine schicht, dafür \(tomorrow) 15-20")
         XCTAssertEqual(chat.phase, .awaitingConsent, chat.lastAssistantMessage ?? "")
         XCTAssertTrue(chat.currentProposal?.contains("„Schicht“ von") == true, chat.currentProposal ?? "")
@@ -493,7 +501,7 @@ final class PersonaTests: XCTestCase {
 
     func testR1_05_MovingOntoTheSameRoutineSaysSo() async {
         jonasWeek()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await chat.process(userInput: "verschieb das lernen auf morgen")
         // Fixed before run 2: the card names the overlap (proposalWarning) and offers the next free time.
         let card = (chat.currentProposal ?? "") + " " + (chat.proposalWarning ?? "")
@@ -504,7 +512,7 @@ final class PersonaTests: XCTestCase {
 
     func testR1_06_DochNichtRightAfterAChangeTakesItBack() async {
         jonasWeek()
-        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
         await chat.process(userInput: "verschieb das lernen auf morgen")
         chat.confirm()
         let before = PersonaNetworkGuard.stopped
@@ -539,7 +547,7 @@ final class PersonaTests: XCTestCase {
                 PersonaLog.add("\(who) › \(text)  [nicht gesendet: Anfragen-Budget verbraucht]")
                 continue
             }
-            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { Self.testNow })
             let before = PersonaNetworkGuard.forwarded
             await say(who, text, chat)
             PersonaLog.add("   (echte Anfragen für diesen Satz: \(PersonaNetworkGuard.forwarded - before), gesamt \(PersonaNetworkGuard.forwarded))")
