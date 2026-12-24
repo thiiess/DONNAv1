@@ -35,6 +35,11 @@ enum SwapTalk {
         guard let word = cancelled(in: before) else { return nil }
         let new = newTime(in: after, now: now)
         guard new.day != nil || new.hour != nil else { return nil }
+        // „keine vorlesung, aber um 15 uhr zahnarzt": something else takes its place. The old
+        // entry is never moved: it goes for that day and the new one is added (last fixes, part 3).
+        if let other = newThing(in: after, instead: word) {
+            return instead(of: word, before: before, new: new, title: other, modelContext: modelContext, now: now)
+        }
 
         let candidates = matches(word, in: before, modelContext: modelContext, now: now)
         let name = word.prefix(1).uppercased() + word.dropFirst()
@@ -73,6 +78,61 @@ enum SwapTalk {
         }
         guard picked.count == 1 else { return nil }
         return card(moving: picked[0].1, to: pending.new)
+    }
+
+    // MARK: - Something else instead
+
+    /// Words that say nothing about what happens: times, days, „ich geh", „lieber".
+    private static let notAThing: Set<String> = Set("""
+    um uhr am ab bis von vom dann dafür stattdessen statt dessen ich hab habe habs hab's ein eine einen gehe geh gehen gehts mache mach machen ins zum zur in im den die das der \
+    noch lieber termin wieder auch ja doch mal es schon zu und so gegen ca etwa halb viertel heute morgen übermorgen abends morgens mittags nachmittags vormittags früh spät \
+    montag dienstag mittwoch donnerstag freitag samstag sonntag sonnabend mo di mi do fr sa so nächsten nächste kommenden diesen
+    """.split { $0.isWhitespace }.map(String.init))
+
+    /// The title of what comes instead, if the second half names something other than the cancelled entry.
+    static func newThing(in after: String, instead word: String) -> String? {
+        let words = after.components(separatedBy: CharacterSet.letters.inverted).filter { $0.count >= 2 && !notAThing.contains($0) }
+        guard !words.isEmpty, words.count <= 3, !words.contains(where: { $0.contains(word) || word.contains($0) }) else { return nil }
+        return SimpleEntry.title(words)
+    }
+
+    /// One card: the old entry goes for that day (an appointment is removed, a routine skipped) and
+    /// the new one is added. Old one not found: only the new one.
+    private static func instead(of word: String, before: String, new: NewTime, title: String, modelContext: ModelContext, now: Date) -> Reading? {
+        let cal = Calendar.current
+        let named = DayWords.hits(in: before, now: now).first?.day
+        let day = new.day ?? named ?? cal.startOfDay(for: now)
+        guard let hour = new.hour, let start = cal.date(bySettingHour: hour, minute: new.minute, second: 0, of: day) else { return nil }
+        var end = start.addingTimeInterval(3600)
+        if let eh = new.endHour, let e = cal.date(bySettingHour: eh, minute: new.endMinute, second: 0, of: day) {
+            end = e <= start ? cal.date(byAdding: .day, value: 1, to: e) ?? e : e
+        }
+        let create = SimpleEntry.json(.event(title, start, end))
+        let oldDay = named ?? day
+        let events = matches(word, in: before, modelContext: modelContext, now: now).filter { $0.occurs(on: oldDay) }
+        let entries = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter {
+            $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: oldDay)
+                && (EntryTalk.match(title: $0.title, in: word) > 0 || $0.title.lowercased().contains(word))
+        }
+        var remove: String?
+        let name: String
+        if events.count == 1, entries.isEmpty, let event = events.first {
+            name = event.title
+            remove = SimpleEntry.encode(["type": "deleteEvent", "eventID": event.id.uuidString,
+                                         "lineText": "„\(event.title)“ am \(longDay(event.startTime)) streichen"])
+        } else if entries.count == 1, events.isEmpty, let occ = entries.first {
+            name = occ.title
+            let when = cal.isDateInToday(occ.scheduledDate) ? "heute" : "am \(longDay(occ.scheduledDate))"
+            remove = SimpleEntry.encode(["type": "skipOccurrence", "occurrenceID": occ.id.uuidString, "lineText": "„\(occ.title)“ \(when) auslassen"])
+        } else {
+            name = word.prefix(1).uppercased() + word.dropFirst()
+        }
+        guard let remove else {
+            // Not found (or not clear which): only the new one, never a guess at the old one.
+            guard let summary = ProposalDraft(json: create)?.summary else { return nil }
+            return .card(text: summary, json: create)
+        }
+        return .card(text: "Statt „\(name)“ lieber „\(title)“?", json: SimpleEntry.batchJSON(items: [remove, create], unread: []))
     }
 
     // MARK: - Reading

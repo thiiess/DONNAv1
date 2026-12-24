@@ -156,3 +156,63 @@ final class LastFixesTests: XCTestCase {
         XCTAssertEqual(DONNAUndoManager.shared.actionLabel, label, "the earlier undo stays")
     }
 }
+
+// MARK: - 3. SwapTalk: something new after „aber/dafür" never moves the old entry
+
+extension LastFixesTests {
+    func testSomethingNewNeverMovesTheOldAppointment() async {
+        let lecture = event("Vorlesung", day(1, 10), hours: 2)
+        let c = chat()
+        await c.process(userInput: "hab morgen keine vorlesung, aber um 15 uhr zahnarzt")
+        XCTAssertEqual(c.currentProposal, "Statt „Vorlesung“ lieber „Zahnarzt“?")
+        XCTAssertEqual(c.batchLines.map(\.canChange), [false, true])
+        XCTAssertTrue(c.batchLines[0].text.contains("streichen"), c.batchLines[0].text)
+        c.confirm()
+        XCTAssertFalse(all(CalendarEvent.self).contains { $0.id == lecture?.id }, "the lecture is gone for that day")
+        let dentist = all(CalendarEvent.self).first { $0.title == "Zahnarzt" }
+        XCTAssertEqual(dentist?.startTime, day(1, 15))
+        // One undo brings the lecture back and takes the dentist away.
+        _ = handler.execute(.undo)
+        XCTAssertEqual(all(CalendarEvent.self).map(\.title), ["Vorlesung"])
+        XCTAssertEqual(all(CalendarEvent.self).first?.startTime, day(1, 10))
+    }
+
+    func testSomethingNewSkipsTheRoutineForThatDay() async {
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(title: "Gym", frequency: .daily, preferredTimeOfDay: day(0, 17), durationMinutes: 60, category: .sport)))
+        let today = all(RoutineOccurrence.self).first { cal.isDate($0.scheduledDate, inSameDayAs: day(1)) }
+        let c = chat()
+        await c.process(userInput: "morgen kein gym, dafür fußball um 18")
+        XCTAssertEqual(c.currentProposal, "Statt „Gym“ lieber „Fußball“?")
+        XCTAssertTrue(c.batchLines.first?.text.contains("auslassen") == true, c.batchLines.first?.text ?? "")
+        c.confirm()
+        XCTAssertNotNil(today)
+        XCTAssertEqual(all(RoutineOccurrence.self).first { $0.id == today?.id }?.status, .skipped)
+        XCTAssertEqual(all(RoutineOccurrence.self).first { $0.id == today?.id }.map { cal.component(.hour, from: $0.scheduledDate) }, 17, "not moved")
+        XCTAssertEqual(all(CalendarEvent.self).first?.title, "Fußball")
+        XCTAssertEqual(all(CalendarEvent.self).first?.startTime, day(1, 18))
+    }
+
+    func testMovingTheSameThingStillWorksAndUnknownOldOneOffersOnlyTheNew() async {
+        let thursday = next(5, 18)
+        let shift = event("Schicht", thursday, hours: 4)
+        let c = chat()
+        await c.process(userInput: "hab do keine schicht, dafür fr 15-20")
+        XCTAssertTrue(c.currentProposal?.contains("verschieben") == true, c.currentProposal ?? "")
+        c.confirm()
+        XCTAssertEqual(all(CalendarEvent.self).first { $0.id == shift?.id }?.startTime, next(6, 15))
+        // Nothing called „Training": only the new one.
+        let d = chat()
+        await d.process(userInput: "morgen kein training, dafür kino um 20 uhr")
+        XCTAssertTrue(d.batchLines.isEmpty)
+        XCTAssertTrue(d.currentProposal?.contains("Kino") == true, d.currentProposal ?? "")
+        XCTAssertTrue(d.pendingProposalJSON?.contains("createEvent") == true)
+    }
+
+    func testNewThingWords() {
+        XCTAssertEqual(SwapTalk.newThing(in: " um 15 uhr zahnarzt", instead: "vorlesung"), "Zahnarzt")
+        XCTAssertEqual(SwapTalk.newThing(in: " fußball um 18", instead: "gym"), "Fußball")
+        XCTAssertNil(SwapTalk.newThing(in: " fr 15-20", instead: "schicht"))
+        XCTAssertNil(SwapTalk.newThing(in: " freitag die schicht um 15", instead: "schicht"))
+        XCTAssertNil(SwapTalk.newThing(in: " am samstag", instead: "training"))
+    }
+}

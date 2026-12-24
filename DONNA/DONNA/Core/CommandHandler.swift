@@ -337,7 +337,7 @@ final class CommandHandler {
         case .deleteTask(let id):       return "Aufgabe\(name(task: id)) gelöscht"
         case .createEvent(let title, _, _, _, _, _, _, _, _, _): return "Termin „\(title)“ erstellt"
         case .createEvents:             return "Termine erstellt"
-        case .batch(let commands):      return "\(commands.count) Einträge erstellt: " + commands.compactMap(\.newTitle).map { "„\($0)“" }.joined(separator: ", ")
+        case .batch(let commands):      return commands.compactMap { undoLabel(for: $0) }.joined(separator: ", ")
         case .countAsRoutine:           return "Als Routine eingetragen"
         case .planRoutineOnce:          return "Für diesen Tag eingetragen"
         case .updateEvent(let id, _):   return "Termin\(name(event: id)) geändert"
@@ -1480,13 +1480,4 @@ final class CommandHandler {
 
 extension DONNACommand {
     var isNewEvent: Bool { if case .createEvent = self { true } else { false } }
-
-    /// The title of a new entry, for the undo label of a card with several.
-    var newTitle: String? {
-        switch self {
-        case .createEvent(let title, _, _, _, _, _, _, _, _, _), .createEventSeries(let title, _, _, _, _, _, _, _): title
-        case .createTask(let title, _, _, _, _, _, _): title
-        default: nil
-        }
-    }
 }

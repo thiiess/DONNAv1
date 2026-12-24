@@ -59,10 +59,12 @@ struct ProposalCard: View {
                             .foregroundStyle(DS.Colors.textSecondary)
                     }
                     HStack(spacing: 16) {
-                        Button("Ändern") {
-                            draft = orchestrator.batchDraft(line.id)
-                            editingLine = draft == nil ? nil : line.id
-                            orchestrator.isEditingProposal = draft != nil
+                        if line.canChange {
+                            Button("Ändern") {
+                                draft = orchestrator.batchDraft(line.id)
+                                editingLine = draft == nil ? nil : line.id
+                                orchestrator.isEditingProposal = draft != nil
+                            }
                         }
                         Button("Entfernen") { orchestrator.removeBatchLine(line.id) }
                     }

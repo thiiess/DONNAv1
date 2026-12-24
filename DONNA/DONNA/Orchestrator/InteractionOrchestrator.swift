@@ -766,6 +766,8 @@ final class InteractionOrchestrator {
         let id: Int
         let text: String
         let warning: String?
+        /// Removing or skipping an existing entry has nothing to change.
+        let canChange: Bool
     }
 
     /// The lines of an open card with several entries, each with its own overlap.
@@ -773,7 +775,8 @@ final class InteractionOrchestrator {
         guard phase == .awaitingConsent, let batch = SimpleEntry.batch(in: pendingProposalJSON) else { return [] }
         return batch.items.enumerated().map { i, json in
             let draft = ProposalDraft(json: json)
-            return BatchLine(id: i, text: draft?.summary ?? "Eintrag", warning: draft.flatMap { overlap(of: $0).overlapWarning })
+            let said = Self.object(json)?["lineText"] as? String
+            return BatchLine(id: i, text: said ?? draft?.summary ?? "Eintrag", warning: draft.flatMap { overlap(of: $0).overlapWarning }, canChange: draft != nil)
         }
     }
 
