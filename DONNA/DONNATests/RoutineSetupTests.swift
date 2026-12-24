@@ -103,7 +103,7 @@ final class RoutineSetupTests: XCTestCase {
 
     func testSeveralFromOnboardingAndLeaving() async {
         let o = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
-        UserDefaults.standard.set(["sport", "learning"], forKey: RoutineSetup.wishesKey)
+        RoutineSetup.defaults.set(["sport", "learning"], forKey: RoutineSetup.wishesKey)
         await o.process(userInput: RoutineSetup.startLabel)
         XCTAssertTrue(o.currentClarification?.contains("Welchen Sport") == true)
         await talk(o, ["Yoga täglich um 7 Uhr", "20 Minuten"])
@@ -214,5 +214,22 @@ final class RoutineSetupTests: XCTestCase {
 private extension NotificationSettings {
     static func hourOfBriefing(_ defaults: UserDefaults) -> Int {
         Calendar.current.component(.hour, from: Date(timeIntervalSinceReferenceDate: defaults.double(forKey: briefingTimeKey)))
+    }
+}
+
+/// Test classes run in parallel processes, and every process shares `UserDefaults.standard`
+/// (the app's own domain). The wishes from onboarding must not be visible to another process.
+@MainActor
+final class RoutineSetupIsolationTests: XCTestCase {
+    func testAnotherProcessCannotChangeTheWishes() {
+        let saved = RoutineSetup.defaults.object(forKey: RoutineSetup.wishesKey)
+        defer { RoutineSetup.defaults.set(saved, forKey: RoutineSetup.wishesKey) }
+        RoutineSetup.defaults.set(["sport", "learning"], forKey: RoutineSetup.wishesKey)
+        // What a parallel test process writes: the app's domain, as it sees it.
+        let otherProcess = UserDefaults.standard
+        let before = otherProcess.object(forKey: RoutineSetup.wishesKey)
+        otherProcess.set(["learning"], forKey: RoutineSetup.wishesKey)
+        defer { otherProcess.set(before, forKey: RoutineSetup.wishesKey) }
+        XCTAssertEqual(RoutineSetup.pendingWishes.map(\.category), [.sport, .learning])
     }
 }

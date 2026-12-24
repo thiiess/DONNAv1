@@ -27,12 +27,12 @@ struct RoutineSetupState: Codable, Equatable {
 
     private static let storeKey = "donna_routine_setup"
     static func load(now: Date = Date()) -> RoutineSetupState? {
-        guard let data = UserDefaults.standard.data(forKey: storeKey), let state = try? JSONDecoder().decode(RoutineSetupState.self, from: data),
+        guard let data = RoutineSetup.defaults.data(forKey: storeKey), let state = try? JSONDecoder().decode(RoutineSetupState.self, from: data),
               now.timeIntervalSince(state.savedAt) < 24 * 3600 else { return nil }
         return state
     }
     static func save(_ state: RoutineSetupState?) {
-        UserDefaults.standard.set(state.flatMap { try? JSONEncoder().encode($0) }, forKey: storeKey)
+        RoutineSetup.defaults.set(state.flatMap { try? JSONEncoder().encode($0) }, forKey: storeKey)
     }
 }
 
@@ -46,12 +46,29 @@ enum RoutineSetup {
 
     static let startLabel = "Routinen einrichten"
     static let wishesKey = "donna_routine_wishes"
+    /// Where the wishes and the running setup are kept. Test classes run in parallel processes
+    /// that all share `UserDefaults.standard` (the app's own domain, the user's too), so while
+    /// tests run every process has its own, emptied at start.
+    nonisolated static let defaults: UserDefaults = {
+        guard TestEnvironment.isRunningTests else { return .standard }
+        let name = "donna-tests-\(ProcessInfo.processInfo.processIdentifier)"
+        // Those of earlier test processes that have ended are removed, so none pile up.
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Preferences")
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? [] where file.hasPrefix("donna-tests-") {
+            guard let pid = Int32(file.dropFirst("donna-tests-".count).replacing(".plist", with: "")), kill(pid, 0) != 0 else { continue }
+            UserDefaults.standard.removePersistentDomain(forName: String(file.dropLast(".plist".count)))
+            try? FileManager.default.removeItem(at: folder.appending(path: file))
+        }
+        let store = UserDefaults(suiteName: name) ?? .standard
+        store.removePersistentDomain(forName: name)
+        return store
+    }()
 
     // MARK: Starting
 
     /// The areas picked in onboarding, until they were talked about.
     static var pendingWishes: [RoutineWish] {
-        (UserDefaults.standard.stringArray(forKey: wishesKey) ?? []).compactMap(RoutineCategory.init(rawValue:)).map { RoutineWish(category: $0) }
+        (defaults.stringArray(forKey: wishesKey) ?? []).compactMap(RoutineCategory.init(rawValue:)).map { RoutineWish(category: $0) }
     }
 
     static func isStart(_ text: String) -> Bool {
@@ -80,7 +97,7 @@ enum RoutineSetup {
     }
 
     static func start(_ wishes: [RoutineWish], modelContext: ModelContext) -> Reply {
-        UserDefaults.standard.removeObject(forKey: wishesKey)
+        defaults.removeObject(forKey: wishesKey)
         return ask(RoutineSetupState(queue: wishes.isEmpty ? [RoutineWish()] : wishes), modelContext: modelContext)
     }
 

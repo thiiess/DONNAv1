@@ -153,12 +153,12 @@ final class PersonaTests: XCTestCase {
         context = container.mainContext
         DONNAUndoManager.shared.clear()
         AppRouter.shared.subject = nil
-        savedWishes = UserDefaults.standard.object(forKey: RoutineSetup.wishesKey)
+        savedWishes = RoutineSetup.defaults.object(forKey: RoutineSetup.wishesKey)
         let guarded = await PersonaNetworkGuard.works()
         try XCTSkipUnless(guarded, "network guard not active: a real Gemini request could leave the Mac")
     }
     override func tearDown() async throws {
-        UserDefaults.standard.set(savedWishes, forKey: RoutineSetup.wishesKey)
+        RoutineSetup.defaults.set(savedWishes, forKey: RoutineSetup.wishesKey)
         PersonaLog.flush()
     }
 
@@ -307,7 +307,7 @@ final class PersonaTests: XCTestCase {
         for (key, value) in [("productive_time_of_day", "morning"), ("productive_hours_start", "8"), ("productive_hours_end", "12")] {
             _ = handler.execute(.setExplicitPreference(key: key, value: value))
         }
-        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        RoutineSetup.defaults.set(["learning"], forKey: RoutineSetup.wishesKey)
         _ = handler.execute(.postAssistantMessage(
             content: "Du möchtest dir regelmäßig Zeit nehmen für Lernen. Sollen wir kurz klären, wie oft und wann?",
             outputType: .interpretation, isLocalOnly: true,
@@ -435,7 +435,7 @@ final class PersonaTests: XCTestCase {
 
     func testMiraSetsUpLearningWithButtons() async {
         header("Mira — Lernen nur mit Knöpfen einrichten")
-        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        RoutineSetup.defaults.set(["learning"], forKey: RoutineSetup.wishesKey)
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await say("Mira", RoutineSetup.startLabel, chat)
         var rounds = 0

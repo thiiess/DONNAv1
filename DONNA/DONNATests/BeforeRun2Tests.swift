@@ -438,9 +438,9 @@ final class BeforeRun2Tests: XCTestCase {
         for text in ["was steht heute an?", "wie spät ist es?", "kannst du mir was erklären?", "neuer termin morgen"] {
             XCTAssertTrue(RoutineSetup.isUnrelated(text), text)
         }
-        let saved = UserDefaults.standard.object(forKey: RoutineSetup.wishesKey)
-        defer { UserDefaults.standard.set(saved, forKey: RoutineSetup.wishesKey) }
-        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        let saved = RoutineSetup.defaults.object(forKey: RoutineSetup.wishesKey)
+        defer { RoutineSetup.defaults.set(saved, forKey: RoutineSetup.wishesKey) }
+        RoutineSetup.defaults.set(["learning"], forKey: RoutineSetup.wishesKey)
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await chat.process(userInput: RoutineSetup.startLabel)
         await chat.process(userInput: "ich will mehr lernen")
@@ -499,9 +499,9 @@ final class BeforeRun2Tests: XCTestCase {
             RoutineSetup.read(text, into: &wish)
             XCTAssertNotEqual(wish.weekdays, Array(1...7), text)
         }
-        let saved = UserDefaults.standard.object(forKey: RoutineSetup.wishesKey)
-        defer { UserDefaults.standard.set(saved, forKey: RoutineSetup.wishesKey) }
-        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        let saved = RoutineSetup.defaults.object(forKey: RoutineSetup.wishesKey)
+        defer { RoutineSetup.defaults.set(saved, forKey: RoutineSetup.wishesKey) }
+        RoutineSetup.defaults.set(["learning"], forKey: RoutineSetup.wishesKey)
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await chat.process(userInput: RoutineSetup.startLabel)
         await chat.process(userInput: "ich will mehr lernen")

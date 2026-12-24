@@ -191,7 +191,7 @@ struct OnboardingView: View {
         // How often and when is settled in the chat, not guessed here.
         if !selectedRoutines.isEmpty {
             let chosen = RoutineChoice.allCases.filter(selectedRoutines.contains)
-            UserDefaults.standard.set(chosen.map(\.category.rawValue), forKey: RoutineSetup.wishesKey)
+            RoutineSetup.defaults.set(chosen.map(\.category.rawValue), forKey: RoutineSetup.wishesKey)
             let names = chosen.map(\.title)
             let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " und " + (names.last ?? "")
             _ = handler.execute(.postAssistantMessage(
