@@ -1448,7 +1448,7 @@ final class InteractionOrchestrator {
                 let isUnsure = json.contains("\"unsure\":true")
                 // The model answers one thing; what else the message held stays on the card (R1-10).
                 if !isUnsure, let rest = SimpleEntry.complement(of: json, text: userText) {
-                    offer(items: [json] + rest.items, unread: rest.unread)
+                    offer(items: [rest.place.map { SimpleEntry.adding(place: $0, to: json) } ?? json] + rest.items, unread: rest.unread)
                     return
                 }
                 currentProposal     = (isUnsure ? "Ich bin mir nicht sicher. Meinst du das so? " : "") + (ProposalDraft(json: json)?.summary ?? parsed.content)

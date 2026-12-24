@@ -9,10 +9,13 @@ enum SimpleEntry {
     enum Item: Equatable {
         case event(String, Date, Date)
         case task(String, Date)
+        /// „milch kaufen": a clear thing to do without a date. Only ever next to a dated entry.
+        case todo(String)
 
         var title: String {
-            switch self { case .event(let t, _, _), .task(let t, _): t }
+            switch self { case .event(let t, _, _), .task(let t, _), .todo(let t): t }
         }
+        var isTodo: Bool { if case .todo = self { true } else { false } }
     }
 
     struct Reading {
@@ -37,6 +40,8 @@ enum SimpleEntry {
         let parts = self.parts(of: t, now: now)
         let items = parts.compactMap { if case .item(let i) = $0 { i } else { nil } }
         let unread = parts.compactMap { if case .unread(let s) = $0 { s } else { nil } }
+        // A lone thing to do goes the existing way; next to an appointment it joins the card.
+        guard items.contains(where: { !$0.isTodo }) else { return nil }
         if items.count == 1, unread.isEmpty { return Reading(items: items, unread: []) }
         if items.count >= 2 { return Reading(items: items, unread: unread) }
         return nil
@@ -58,6 +63,9 @@ enum SimpleEntry {
             if let item = group.item, !group.words.contains(where: blocked.contains), !DayWords.isRecurring(group.words.joined(separator: " ")) {
                 flushUnread()
                 parts.append(.item(item))
+            } else if group.isUndated, let name = todo(group.title) {
+                flushUnread()
+                parts.append(.item(.todo(name)))
             } else {
                 pending += group.words
             }
@@ -85,6 +93,7 @@ enum SimpleEntry {
         var due: Date?
         var unclear = false
 
+        var isUndated: Bool { day == nil && time == nil && due == nil && !unclear }
         var isComplete: Bool { !title.isEmpty && ((day != nil && time != nil && due == nil) || (due != nil && day == nil && time == nil)) }
 
         var item: Item? {
@@ -113,8 +122,9 @@ enum SimpleEntry {
             let raw = Array(tokens[i..<min(tokens.count, i + used)])
             switch token {
             case .word(let w):
-                // A new title after a complete entry starts the next entry.
-                if current.isComplete { close() }
+                // A new title after a complete entry, or after a thing to do („paket abholen, mama
+                // anrufen"), starts the next entry. „kuchen backen für oma" stays together.
+                if current.isComplete || (current.isUndated && current.title.last.map(todoVerbs.contains) == true && !small.contains(w)) { close() }
                 current.title.append(w)
             case .day(let d):
                 if current.day != nil || current.due != nil { if current.isComplete { close() } else { current.unclear = true } }
@@ -227,6 +237,27 @@ enum SimpleEntry {
     termin termine aufgabe aufgaben routine routinen
     """.split { $0.isWhitespace }.map(String.init))
 
+    /// The last word of a clear thing to do: „milch kaufen", „steuer machen", „mama anrufen".
+    static let todoVerbs: Set<String> = Set("""
+    kaufen einkaufen besorgen holen abholen bestellen bezahlen überweisen anrufen schreiben zurückrufen antworten \
+    machen erledigen putzen aufräumen waschen spülen saugen packen ausräumen einräumen reparieren \
+    abgeben zurückgeben wegbringen abschicken schicken verschicken ausdrucken drucken unterschreiben ausfüllen \
+    kündigen beantragen buchen verlängern abmelden anmelden vorbereiten
+    """.split { $0.isWhitespace }.map(String.init))
+
+    /// „milch kaufen" → „Milch kaufen"; nil unless it is clearly something to do.
+    static func todo(_ words: [String]) -> String? {
+        guard (2...5).contains(words.count), let verb = words.last, todoVerbs.contains(verb), !small.contains(words[0]),
+              words.allSatisfy({ w in w.allSatisfy(\.isLetter) }),
+              !words.dropLast().contains(where: { blocked.contains($0) || todoVerbs.contains($0) }) else { return nil }
+        return title(Array(words.dropLast())) + " " + verb
+    }
+
+    /// Parts that say nothing on their own.
+    private static let filler: Set<String> = ["bitte", "danke", "dankeschön", "ok", "okay", "ja", "gerne", "gern", "super", "prima", "hallo", "hi", "hey", "donna", "noch", "auch", "dann", "und", "sowie"]
+    private static let placeWords: Set<String> = ["in", "im", "bei", "beim", "an", "auf"]
+    private static let articles: Set<String> = ["der", "die", "das", "dem", "den"]
+
     private static let small: Set<String> = ["mit", "für", "beim", "bei", "zum", "zur", "von", "vom", "im", "in", "an", "auf", "und"]
 
     private static func words(of t: String) -> [String] {
@@ -267,6 +298,8 @@ enum SimpleEntry {
                     "isAllDay": false, "isLocked": false]
         case let .task(title, due):
             data = ["type": "createTask", "title": title, "dueDate": DateFormatter.isoDate.string(from: due), "priority": "none"]
+        case let .todo(title):
+            data = ["type": "createTask", "title": title, "priority": "none"]
         }
         return encode(data)
     }
@@ -295,13 +328,15 @@ enum SimpleEntry {
 
     // MARK: - What a model's single proposal left out
 
-    /// Entries read on the device that the model's proposal does not cover, plus unread parts
-    /// that look like entries. Nothing of a message disappears without being named.
-    static func complement(of proposalJSON: String, text: String, now: Date = Date()) -> (items: [String], unread: [String])? {
+    /// Entries read on the device that the model's proposal does not cover: clear things to do
+    /// become tasks without a date, a place right after an appointment belongs to it, and any other
+    /// part with real content is named as not understood. Filler is not. Nothing of a message
+    /// disappears without being named.
+    static func complement(of proposalJSON: String, text: String, now: Date = Date()) -> (items: [String], unread: [String], place: String?)? {
         guard let data = try? JSONSerialization.jsonObject(with: Data(proposalJSON.utf8)) as? [String: Any],
               ["createEvent", "createTask"].contains(data["type"] as? String ?? ""), let title = data["title"] as? String else { return nil }
         let parts = parts(of: text, now: now)
-        guard parts.count >= 2, parts.contains(where: { if case .item = $0 { true } else { false } }) else { return nil }
+        guard parts.count >= 2 else { return nil }
         let named = words(of: title.lowercased()).filter { $0.count >= 3 }
         func covers(_ s: String) -> Bool {
             let w = words(of: s.lowercased())
@@ -309,17 +344,50 @@ enum SimpleEntry {
         }
         var items: [String] = []
         var unread: [String] = []
+        var place: String?
         var covered = false
+        /// What the part before was: the model's own entry, an appointment read here, or neither.
+        enum Before { case proposal, event(Int), other }
+        var before = Before.other
         for part in parts {
             switch part {
             case .item(let item):
-                if !covered, covers(item.title) { covered = true; continue }
+                if !covered, covers(item.title) { covered = true; before = .proposal; continue }
                 items.append(json(item))
+                if case .event = item { before = .event(items.count - 1) } else { before = .other }
             case .unread(let s):
-                if !covered, covers(s) { covered = true; continue }
-                if DayWords.hits(in: s, now: now).isEmpty == false || s.firstMatch(of: /\d/) != nil { unread.append(s) }
+                if !covered, covers(s) { covered = true; before = .proposal; continue }
+                let w = words(of: s)
+                defer { before = .other }
+                guard w.contains(where: { !filler.contains($0) && $0.count >= 2 }) else { continue }
+                // „zahnarzt mi 8:30 in der osterstraße": where the appointment is.
+                let tokens = s.split(separator: " ").map(String.init)
+                if let first = tokens.first, placeWords.contains(first) {
+                    let rest = Array(tokens.dropFirst().drop { articles.contains($0) })
+                    if rest.first?.first?.isLetter == true {
+                        let where_ = SimpleEntry.title(rest)
+                        switch before {
+                        case .proposal where data["type"] as? String == "createEvent":
+                            if (data["location"] as? String ?? "").isEmpty { place = where_ }
+                            continue
+                        case .event(let index):
+                            items[index] = adding(place: where_, to: items[index])
+                            continue
+                        default: break
+                        }
+                    }
+                }
+                unread.append(s)
             }
         }
-        return items.isEmpty && unread.isEmpty ? nil : (items, unread)
+        return items.isEmpty && unread.isEmpty && place == nil ? nil : (items, unread, place)
+    }
+
+    /// The appointment with its place, if it has none yet.
+    static func adding(place: String, to json: String) -> String {
+        guard var data = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              data["type"] as? String == "createEvent", (data["location"] as? String ?? "").isEmpty else { return json }
+        data["location"] = place
+        return encode(data)
     }
 }
