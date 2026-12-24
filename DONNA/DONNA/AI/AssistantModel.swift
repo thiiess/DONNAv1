@@ -133,6 +133,9 @@ struct GeminiModel: AssistantModel {
             (data, response) = try await session.data(for: request)
         } catch {
             log(model: model, since: started, result: (error as? URLError).map { "URLError \($0.code.rawValue)" } ?? "network error")
+            if let code = (error as? URLError)?.code, [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff].contains(code) {
+                throw AssistantError.offline
+            }
             throw AssistantError.networkError(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw AssistantError.networkError("Keine HTTP-Antwort erhalten.") }

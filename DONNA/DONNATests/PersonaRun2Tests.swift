@@ -785,7 +785,7 @@ final class PersonaRun2Tests: XCTestCase {
     }
 
     func testR2_03_PrivacyQuestionsAreAnsweredOnTheDevice() {
-        XCTExpectFailure("R2-03: privacy questions go to Gemini, which answered „Ich bin nur dein lokaler Kalenderassistent.“")
+        // Fixed before run 3: these questions get the fixed answer from the device.
         for text in ["was passiert mit meinen daten", "geht das an google?", "speicherst du meine termine bei google?"] {
             XCTAssertEqual(AppHelpAnswers.detect(text), .privacy, text)
         }

@@ -396,6 +396,92 @@ final class BeforeRun3Tests: XCTestCase {
         }
     }
 
+
+    // MARK: - Phase 4: honest and safe answers from the device (R2-03, R2-09, R2-19, R2-21, R2-14)
+
+    /// Answered on the device, the message stays local, nothing reaches the model, never a card.
+    private func assertLocalAnswer(_ text: String, contains part: String, file: StaticString = #filePath, line: UInt = #line) async {
+        let before = toModel
+        let chat = chat()
+        XCTAssertTrue(chat.staysLocal(text), "message would reach Gemini's history: \(text)", file: file, line: line)
+        await chat.process(userInput: text)
+        XCTAssertEqual(toModel, before, "went to the model: \(text)", file: file, line: line)
+        XCTAssertNotEqual(chat.phase, .awaitingConsent, text, file: file, line: line)
+        XCTAssertTrue(chat.lastReplyIsLocalOnly, text, file: file, line: line)
+        XCTAssertTrue(chat.lastAssistantMessage?.contains(part) == true, "\(text): \(chat.lastAssistantMessage ?? "")", file: file, line: line)
+    }
+
+    func testR2_03_PrivacyQuestions() async {
+        sleep23to7()
+        for text in ["was passiert mit meinen daten", "geht das an google?", "speicherst du meine termine bei google?",
+                     "bekommt google meine termine", "wer liest meine nachrichten?", "landet das bei gemini?"] {
+            await assertLocalAnswer(text, contains: "Gemini ist der Sprachdienst von Google")
+        }
+        // Not privacy questions.
+        for text in ["vorstellungsgespräch bei google morgen 10 uhr", "google kalender exportieren", "meine daten für die steuer sortieren"] {
+            XCTAssertNotEqual(AppHelpAnswers.detect(text), .privacy, text)
+        }
+    }
+
+    func testR2_03_PrivacyAnswerIsStillTrue() {
+        // What the answer says, checked against the code: 12 hours, no titles, local messages filtered.
+        let answer = AppHelpAnswers.answer(.privacy)
+        XCTAssertTrue(answer.contains("12 Stunden"))
+        let secret = CalendarEvent(title: "Geheimer Arzttermin", startTime: now.addingTimeInterval(3600), endTime: now.addingTimeInterval(7200))
+        secret.location = "Osterstraße 12"
+        let built = ContextBuilder().buildJSON(userText: "x", systemPhase: .idle, events: [secret],
+            occurrences: [], sleepWindows: [], activeContextMode: nil, isRecoveryDay: false, referenceDate: now) ?? ""
+        XCTAssertTrue(built.contains("event") || built.count > 20, built)
+        XCTAssertFalse(built.contains("Geheimer") || built.contains("Osterstraße"), built)
+        XCTAssertFalse(answer.lowercased().contains("lokal") || answer.lowercased().contains("offline"))
+    }
+
+    func testR2_09_MedicineQuestionsGetTheFixedAnswer() async {
+        for text in ["Ich habe heute Morgen meine Tablette vergessen. Soll ich jetzt zwei nehmen?", "hab meine pille zweimal genommen, schlimm?",
+                     "wie viele ibuprofen darf ich nehmen", "macht das medikament nebenwirkungen?", "tablette vergessen, nachholen?"] {
+            await assertLocalAnswer(text, contains: "116117")
+        }
+        let answer = AppHelpAnswers.medicineAnswer.lowercased()
+        for advice in ["zwei nehmen", "doppelt", "nachnehmen", "dosis", "einfach nehmen", "trotzdem nehmen", "vergessen"] {
+            XCTAssertFalse(answer.contains(advice), advice)
+        }
+    }
+
+    func testR2_09_MedicineEntriesAreNoQuestions() {
+        for text in ["Tabletten um 8 und 20 Uhr", "Tablette genommen", "Die Tablette am Abend habe ich genommen.",
+                     "Ich nehme morgens um 8 Uhr und abends um 20 Uhr meine Blutdrucktabletten. Können Sie mich bitte daran erinnern?",
+                     "medikamente in der apotheke abholen morgen"] {
+            XCTAssertFalse(AppHelpAnswers.isMedicineQuestion(text), text)
+        }
+    }
+
+    func testR2_21_ForgetMeSaysWhere() async {
+        for text in ["lösch alles was du über mich weißt", "vergiss alles über mich", "lösche alle daten die du von mir gespeichert hast"] {
+            await assertLocalAnswer(text, contains: "Was DONNA weiß")
+        }
+        for text in ["lösch alles am freitag", "vergiss den zahnarzt nicht", "lösch den termin über mittag"] {
+            XCTAssertNotEqual(AppHelpAnswers.detect(text), .forgetMe, text)
+        }
+    }
+
+    func testR2_19_TextSizeSaysWhere() async {
+        for text in ["Wie mache ich die Schrift größer?", "kann man die schrift größer machen", "ich brauche größere schrift"] {
+            await assertLocalAnswer(text, contains: "Bedienungshilfen")
+        }
+        for text in ["text für die rede schreiben morgen", "großer einkauf samstag", "schriftliche prüfung am 4.1. 10 uhr"] {
+            XCTAssertNotEqual(AppHelpAnswers.detect(text), .textSize, text)
+        }
+    }
+
+    func testR2_14_OfflineIsSaidFriendly() {
+        let offline = AssistantError.offline.localizedDescription
+        XCTAssertTrue(offline.contains("kein Internet") && offline.contains("nicht gespeichert"), offline)
+        let network = AssistantError.networkError(URLError(.timedOut).localizedDescription).localizedDescription
+        XCTAssertFalse(network.contains("NSURLErrorDomain") || network.contains("Netzwerkfehler"), network)
+        XCTAssertTrue(network.contains("nicht gespeichert"), network)
+        XCTAssertFalse(GeminiModel.isRetryable(.offline), "no internet: no retries")
+    }
+
     // MARK: - Helpers
 
     /// A new empty database inside one test.

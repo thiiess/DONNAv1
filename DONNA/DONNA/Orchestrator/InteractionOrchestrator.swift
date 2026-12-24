@@ -147,6 +147,16 @@ final class InteractionOrchestrator {
             return
         }
 
+        // Medicine (R2-09), data (R2-03, R2-21) and text size (R2-19): fixed answers from the device,
+        // before anything could read the sentence as an entry, and never a model's.
+        if let topic = AppHelpAnswers.detect(userInput), [.medicine, .privacy, .forgetMe, .textSize].contains(topic) {
+            checkIn = nil
+            lastAssistantMessage = AppHelpAnswers.answer(topic)
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
+        }
+
         // Weekly check-in (B4): fixed steps, on-device. Anything clearly unrelated leaves it.
         let offered = conversationHistory.last.map(ProactiveMonitor.isWeeklySummary) == true
         if WeeklyCheckIn.isStart(userInput) || (offered && WeeklyCheckIn.isYes(userInput)) {
@@ -328,6 +338,7 @@ final class InteractionOrchestrator {
         // would otherwise guess about features, bugs or privacy (Bloom, Kap. 7.4).
         if let topic = AppHelpAnswers.detect(userInput) {
             lastAssistantMessage = AppHelpAnswers.answer(topic)
+            lastReplyIsLocalOnly = true
             phase = .idle
             return
         }
@@ -686,6 +697,8 @@ final class InteractionOrchestrator {
     /// Check-in answers and crisis messages are never part of Gemini's history.
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
+        // Medicine and questions about DONNA herself never reach Gemini, not even as history.
+        if AppHelpAnswers.detect(text) != nil { return true }
         if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
         if RoutineTalk.change(in: text, modelContext: modelContext, now: now()) != nil || RoutineTalk.once(in: text, modelContext: modelContext, now: now()) != nil { return true }
         if placeProposal(text) != nil { return true }

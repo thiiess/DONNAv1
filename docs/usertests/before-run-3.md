@@ -9,7 +9,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - [x] Phase 1: Eine Uhr für den Chat (R1-06, R2-10)
 - [x] Phase 2: Nie der falsche Eintrag (R2-01, R2-02, R2-05)
 - [x] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
-- [ ] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
+- [x] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
 - [ ] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
 - [ ] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
 - [ ] Abschluss: Sätze aus Lauf 1 und 2 noch einmal, Bericht fertig
@@ -49,3 +49,20 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - R2-04: „doch lieber 10-14“, „lieber von 10 bis 14 uhr“, „10-14 wäre besser“, „nein, 10:00-14:00“ auf der Lernen-Karte: 10:00 bis 14:00, gleicher Tag; „doch lieber 10-12“ auf einer Termin-Karte. „falsch, ich hab mittwoch gesagt“, „nicht donnerstag sondern mittwoch“, „ich meinte mittwoch“, „nein, mittwoch“: Mittwoch, 14:00 bleibt. Nicht verstanden (Karte bleibt, DONNA sagt es): „mit oma zusammen“, „egal wie“, „hmm keine ahnung“, „lieber am 31.2.“.
 - R2-06: „die schicht morgen fängt erst um 23 an“, „die schicht morgen beginnt erst um 23 uhr“, „morgen fängt die schicht erst um 23 uhr an“, mit einer Schicht heute und einer morgen: Karte 23:00–06:00 für morgen, nach Bestätigen endet sie weiter um 6. Keine Frage: „morgen fängt die schule wieder an“. Weiter Fragen: „was steht morgen an“, „morgen an?“, „was liegt morgen so an“, „wie sieht es morgen aus“.
 - R2-11: „zahnarzt morgen 9 uhr“, „friseur morgen 9:30“, „arzt morgen 9 uhr“ neben einem Meeting: die Karte warnt, nach Bestätigen steht nur „Erledigt.“.
+
+## Phase 4: Ehrliche und sichere Antworten vom Gerät
+
+**R2-03 Datenschutzfragen gingen an Gemini.** Ursache: Die Wortliste kannte „meinen daten“, „google“ und „speicherst du“ nicht. Lösung: Diese Fragen bekommen die vorhandene feste Antwort, vor allem anderen und ohne Gemini. „google“ und „meine Daten“ zählen nur in einer Frage („vorstellungsgespräch bei google morgen 10 uhr“ bleibt ein Termin). Die Antwort ist im Code geprüft: Gemini sieht 12 Stunden ohne Titel und Orte (`ContextBuilder`), lokale Nachrichten fehlen im Verlauf (`InternalAssistantClient`). Ergänzt ist nur der erste Satz „Gemini ist der Sprachdienst von Google.“, weil Tom genau das gefragt hat. Im Gemini-Prompt steht jetzt: nie behaupten, lokal, offline oder nur auf dem Gerät zu laufen.
+
+**R2-09 Medikamente.** Ursache: Die Regel stand nur in der Spezifikation. Lösung: Fragen zu vergessenen, doppelten Einnahmen, Mengen oder Nebenwirkungen erkennt das Gerät und antwortet fest: „Das ist eine gute Frage für deine Arztpraxis oder Apotheke. Ich kann das nicht beurteilen und möchte dir nichts Falsches sagen. Wenn es dir nicht gut geht, erreichst du den ärztlichen Bereitschaftsdienst unter 116117, im Notfall die 112.“ Die Nachricht geht nie an Gemini, auch nicht im Verlauf. Zusätzlich steht die Regel im Prompt.
+
+**R2-21 „lösch alles was du über mich weißt“ und R2-19 „Wie mache ich die Schrift größer?“** Lösung: feste Antworten mit dem Weg. Löschen: Einstellungen (iPhone: „Mehr“) → „Was DONNA weiß“, dazu „Chat-Verlauf löschen“ unter „Datenschutz“; Termine bleiben. Schrift: iPhone Einstellungen → Bedienungshilfen → Anzeige & Textgröße → Größerer Text; auf dem Mac der Weg in den Systemeinstellungen. Kein neuer Löschbefehl.
+
+**R2-14 Offline.** Ursache: Der Text des Systems wurde gezeigt („Netzwerkfehler: … NSURLErrorDomain …“), und DONNA versuchte es viermal. Lösung: Ohne Internet sagt DONNA: „Gerade ist kein Internet da. Kurze Sätze wie „was steht heute an“ oder „verschieb den Zahnarzt auf Freitag“ verstehe ich trotzdem, und alles mit Knöpfen geht. Diese Nachricht habe ich nicht gespeichert.“ Ohne Wiederholung. Andere Netzfehler bekommen einen ähnlichen Satz.
+
+**Wie getestet:** `testR2_03` grün ohne `XCTExpectFailure`. Neu:
+- R2-03: „was passiert mit meinen daten“, „geht das an google?“, „speicherst du meine termine bei google?“, „bekommt google meine termine“, „wer liest meine nachrichten?“, „landet das bei gemini?“: feste Antwort, nie das Modell, die Nachricht bleibt lokal. Nicht gefangen: „vorstellungsgespräch bei google morgen 10 uhr“, „google kalender exportieren“, „meine daten für die steuer sortieren“. Die Antwort wird gegen `ContextBuilder` geprüft (kein Titel, kein Ort).
+- R2-09: Karls Satz, „hab meine pille zweimal genommen, schlimm?“, „wie viele ibuprofen darf ich nehmen“, „macht das medikament nebenwirkungen?“, „tablette vergessen, nachholen?“: feste Antwort mit 116117, ohne Rat. Nicht gefangen: „Tabletten um 8 und 20 Uhr“, „Tablette genommen“, „Die Tablette am Abend habe ich genommen.“, Karls Erinnerungs-Satz, „medikamente in der apotheke abholen morgen“.
+- R2-21: „lösch alles was du über mich weißt“, „vergiss alles über mich“, „lösche alle daten die du von mir gespeichert hast“. Nicht gefangen: „lösch alles am freitag“, „vergiss den zahnarzt nicht“, „lösch den termin über mittag“.
+- R2-19: „Wie mache ich die Schrift größer?“, „kann man die schrift größer machen“, „ich brauche größere schrift“. Nicht gefangen: „text für die rede schreiben morgen“, „großer einkauf samstag“, „schriftliche prüfung am 4.1. 10 uhr“.
+- R2-14: Offline-Text ohne Systemtext, mit „nicht gespeichert“, keine Wiederholung ohne Internet.

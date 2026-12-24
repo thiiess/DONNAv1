@@ -6,6 +6,8 @@ enum AssistantError: LocalizedError {
     case missingAPIKey
     case invalidURL
     case networkError(String)
+    /// No internet at all: said in DONNA's words, never the system's (R2-14).
+    case offline
     case apiError(Int, String)
     case malformedResponse
 
@@ -14,7 +16,8 @@ enum AssistantError: LocalizedError {
         // R1-09: say what works without a key, and where to add one. One sentence, no blame.
         case .missingAPIKey:        return "Ohne Gemini-Schlüssel verstehe ich vor allem kurze, feste Sätze wie „was steht heute an“, „verschieb den Zahnarzt auf Freitag“ oder „irgendwann nächste Woche Steuer“, und alles mit Knöpfen geht sowieso; für frei formulierte Sätze trag in den Einstellungen unter „Gemini“ deinen Schlüssel ein."
         case .invalidURL:           return "Ungültige API-URL."
-        case .networkError(let m):  return "Netzwerkfehler: \(m)"
+        case .networkError:         return "Gerade erreiche ich Gemini nicht. Kurze Sätze wie „was steht heute an“ oder „verschieb den Zahnarzt auf Freitag“ verstehe ich trotzdem, und alles mit Knöpfen geht. Diese Nachricht habe ich nicht gespeichert."
+        case .offline:              return "Gerade ist kein Internet da. Kurze Sätze wie „was steht heute an“ oder „verschieb den Zahnarzt auf Freitag“ verstehe ich trotzdem, und alles mit Knöpfen geht. Diese Nachricht habe ich nicht gespeichert."
         case .apiError(let c, _):
             switch c {
             case 429 where GeminiQuota.isDailyLimit(self): return "DONNA ist für heute bei Gemini am kostenlosen Tageslimit. Ab etwa 9 Uhr geht es weiter, alles andere funktioniert wie gewohnt."
@@ -44,6 +47,10 @@ final class InternalAssistantClient {
     "text" ist die kurze deutsche Beschreibung, ohne Tag. Kein "Alles klar", kein "Verstanden", kein "Danke".
     "proposal" ist nur bei type=proposal gesetzt und enthält genau das Objekt, das unten im [PROPOSAL_DATA]-Block steht; sonst null.
     Die Beispiele unten zeigen Tags und [PROPOSAL_DATA] nur, um den Inhalt zu erklären. Antworte trotzdem immer als JSON.
+
+    EHRLICH ÜBER DICH SELBST:
+    Diese Nachricht wird von Gemini bei Google verarbeitet. Behaupte nie, lokal, offline oder nur auf dem Gerät zu laufen, und nie, dass nichts an Google geht.
+    Zu Medikamenten (vergessen, doppelt genommen, wie viel, Nebenwirkungen) nie raten: freundlich auf Arztpraxis oder Apotheke verweisen, bei Beschwerden 116117, im Notfall 112.
 
     TON (gilt für jeden Text nach dem Tag):
     Maximal 2 Sätze. Nie Ausrufezeichen. Nie "Super", "Toll", "Wunderbar", "Kein Problem".
