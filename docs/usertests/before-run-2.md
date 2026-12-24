@@ -11,8 +11,13 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-1.md`. Lauf 2 ist **nicht** ge
 - [x] Phase 4: Kleine Entscheidungen (R1-17, R1-09, R1-08, R1-02, R1-07, weitere)
 - [x] Phase 5: Weniger Auswahl (Neue Routine, Neuer Termin, Neue Aufgabe, dazu Chat und Routinen-Tab bei großer Schrift)
 - [x] Abschluss: Sätze aus Lauf 1 noch einmal, Bericht fertig
+- [x] Letzte Fixes, Teil 1: einfache Einträge auf dem Gerät
+- [x] Letzte Fixes, Teil 2: mehrere Einträge in einer Nachricht (R1-10)
+- [x] Letzte Fixes, Teil 3: Fehler bei „aber/dafür“ (SwapTalk)
+- [x] Letzte Fixes, Teil 4: größte Schrift
+- [x] Letzte Fixes, Teil 5: R1-11, R1-15, R1-18, Überschneidungen bei neuer Uhrzeit
 
-Am Ende: 324 Tests grün, Mac- und iPhone-Simulator-Build gelingen.
+Am Ende: 343 Tests grün, Mac- und iPhone-Simulator-Build gelingen. Keine echte Gemini-Anfrage bei den letzten Fixes.
 
 ## Alle Befunde aus Lauf 1
 
@@ -29,22 +34,22 @@ Am Ende: 324 Tests grün, Mac- und iPhone-Simulator-Build gelingen.
 | R1-07 | „was hab ich morgen“ ging an Gemini | **Behoben.** Antwort kommt vom Gerät. | Test, Personen-Lauf |
 | R1-08 | Lange Wartezeiten | **Teilweise.** Zeitlimits nicht geändert (wie verlangt). Neu: In DEBUG-Builds steht je Anfrage eine Zeile mit Modell, Dauer und Ergebnis, ohne Inhalt. | Test |
 | R1-09 | Ohne eigenen Schlüssel scheitert fast alles | **Teilweise, wie verlangt.** Schlüssel bleibt vorerst. Ohne Schlüssel sagt DONNA in einem freundlichen Satz, was trotzdem geht und wo man den Schlüssel einträgt. | Test |
-| R1-10 | Zwei Termine in einer Nachricht | **Offen.** Im echten Test (siehe unten) kam nur der Zahnarzt, der Elternabend ging verloren, ohne Nachfrage. Das ist schlechter als in Lauf 1. | Echtes Gemini (1 Satz) |
-| R1-11 | Routine mit Knöpfen: kein Nachmittag, max. 90 min, Knopftext als Name | **Teilweise.** Knöpfe „Nachmittags“ und „2 Stunden“ ergänzt. Offen: Der Knopftext („Fürs Studium lernen“) wird weiter zum Namen. | Test |
-| R1-12 | Größte Schrift | **Behoben für Chat und Editoren.** Die Frage ist ganz lesbar, das Textfeld bleibt sichtbar, die Knöpfe unten brechen nicht mehr mitten im Wort, die Wochentage stehen in einer Reihe, „Tag“ steht über dem Datum. | Bild (vorher/nachher) |
+| R1-10 | Zwei Termine in einer Nachricht | **Behoben.** Eine Karte mit allen Einträgen, Überschneidung je Zeile, jede Zeile änderbar oder entfernbar, ein „Bestätigen“, ein Rückgängig für alles. Was DONNA nicht verstanden hat, steht auf der Karte. Auch wenn Gemini nur einen Eintrag liefert, ergänzt das Gerät die übrigen (ohne weitere Anfrage). | Test |
+| R1-11 | Routine mit Knöpfen: kein Nachmittag, max. 90 min, Knopftext als Name | **Behoben.** Knöpfe „Nachmittags“ und „2 Stunden“ ergänzt. „Fürs Studium lernen“ (auch „für die Uni lernen“) ergibt den Namen „Lernen“, der Bereich bleibt Lernen. | Test |
+| R1-12 | Größte Schrift | **Behoben** (Korrektur: Die frühere Angabe „behoben für Chat und Editoren“ stimmte nicht. Auf `nachher-chat-large.png` waren die Knöpfe der Frage abgeschnitten, Mikrofon und Pfeil lagen übereinander, und auf `nachher-routines-large.png` berührte der Kreis den Titel.) Jetzt: Fragekarte ganz sichtbar, Symbole im Textfeld getrennt, Kreis mit Abstand, Kalendertag mit Datum in einer Zeile und ganzen Uhrzeiten. | Bild: `final-chat-large.png`, `final-routines-large.png`, `final-calendar-large.png`, `final-tasks-large.png` |
 | R1-13 | Auswahl-Chips zu klein | **Behoben.** Mindestens 44 pt hoch. | Bild |
 | R1-14 | „(1 von 3)“ und „noch nichts abgehakt“ am Abend | **Behoben.** Kein Zähler mehr, Text: „Magst du kurz auf heute schauen?“ | Test, Personen-Lauf |
-| R1-15 | Überblick am Abend blickt auf heute | **Offen.** | – |
+| R1-15 | Überblick am Abend blickt auf heute | **Behoben.** Ab der Abendzeit (Standard 20:30) beginnt der Überblick mit „Guten Abend.“ und nennt morgen. „Was steht heute an?“ am Abend nennt heute und morgen. | Test |
 | R1-16 | Schlafzeile jeden Tag im Briefing | **Offen** (kein Fehler, nur ein Vorschlag). | – |
 | R1-17 | Morgenbriefing für neue Nutzer | **Behoben.** Für neue Nutzer an, eine bestehende Wahl bleibt, keine Frage nach Mitteilungen. | Test |
-| R1-18 | Verpasste Tage als „Ausgelassen“-Liste | **Offen.** | – |
+| R1-18 | Verpasste Tage als „Ausgelassen“-Liste | **Behoben.** Vergangene Tage zeigen nur, was erledigt wurde (Wochen- und Tagesansicht, Routine-Details „Zuletzt“). Offene und ausgelassene Tage bleiben leer. Es werden keine Daten gelöscht. | Test |
 | R1-19 | Oben im Chat und in Routinen zu viel | **Behoben.** Chat oben: nur die offene Frage. Routinen oben: höchstens eine Karte (erst Frage, dann Hinweis, dann Fund der Woche). | Bild |
 | R1-20 | Schnellantwort am Rand abgeschnitten | **Offen, aber harmlos.** Die Leiste lässt sich seitlich schieben; der zweite Knopf ist angeschnitten. | Bild |
 | R1-21 | Hinweis nach Verschieben ohne Namen | **Behoben.** Rückgängig-Texte nennen den Eintrag („„Lernen“ verschoben“). | Test |
 | R1-22 | Tests konnten echtes Gemini erreichen | **Behoben.** Eine zentrale Sperre (`ModelNetworkGate`) blockiert jede Anfrage in Tests, außer `DONNA_EVAL` ist gesetzt. | Test |
 | R1-23 | Zu viele Mitteilungen (2 je Routine) | **Offen.** | – |
 
-Ebenfalls offen: Eine **dauerhafte** Änderung der Uhrzeit einer Routine prüft keine Überschneidungen (nur das einmalige Verschieben tut das).
+Ebenfalls erledigt: Eine **dauerhafte** neue Uhrzeit einer Routine prüft jetzt die nächsten zwei Wochen. Die Karte nennt den ersten Tag mit Überschneidung und wie viele Tage es sind.
 
 ## Weniger Auswahl: Entscheidungen beim ersten Blick
 
@@ -73,7 +78,7 @@ Mit `PersonaTests`, gleiche Personen, gleiche Sätze, ohne echtes Gemini (Sperre
 | Mira | „so 2 stunden am tag?“ beendete die Einrichtung, am Ende keine Routine | Bleibt in der Einrichtung: täglich, 2 Stunden, nachmittags werden übernommen; danach fragt DONNA nur noch nach der Uhrzeit |
 | Mira | „was hab ich morgen“ → an Gemini | Antwort vom Gerät |
 
-Noch immer ans Modell (ohne Schlüssel daher **nicht getestet**): „hallo“, „ok danke“, „zwischen den schichten lernen“, „fußball war geil 2h“, „schicht sa 8-14“, „schicht fr 15-20“, „zahnarzt mi 8:30“, „elternabend donnerstag 19 uhr“.
+Noch immer ans Modell (ohne Schlüssel daher **nicht getestet**): „hallo“, „ok danke“, „zwischen den schichten lernen“, „fußball war geil 2h“. Seit den letzten Fixes auf dem Gerät: „schicht sa 8-14“, „schicht fr 15-20“, „zahnarzt mi 8:30“, „elternabend donnerstag 19 uhr“.
 
 ### Echte Gemini-Anfragen: 5 von 5 verbraucht
 
@@ -92,7 +97,36 @@ Ein Satz brauchte drei Anfragen (wohl eine Nachfrage an das Modell, weil Daten f
 3. **Größte Schrift** (Einstellungen → Bedienungshilfen → Anzeige & Textgröße): Chat mit offener Frage, Editoren.
 4. **Morgenbriefing**: Bei dir bleibt deine bisherige Einstellung. Neu installiert sollte es an sein, ohne Frage nach Mitteilungen.
 5. **Ohne Schlüssel**: in den Einstellungen den Schlüssel kurz entfernen und einen freien Satz schreiben. Passt der Satz von DONNA?
-6. **R1-10** entscheiden: Zwei Termine in einer Nachricht gehen gerade still verloren. Das sollte vor Lauf 2 gelöst werden (Vorschlag: zwei Karten nacheinander).
+6. **Die Karte mit mehreren Einträgen** (R1-10): Schreib zum Beispiel „zahnarzt mi 8.30 elternabend do 19uhr“. Ist die Karte verständlich, auch mit „Entfernen“ und „Ändern“ je Zeile?
+7. **Abends** nach 20:30 „Was steht heute an?“ fragen: Passt der Blick auf morgen?
+
+## Letzte Fixes vor Lauf 2
+
+### 1. Einfache Einträge auf dem Gerät
+
+Klare Sätze werden ohne Gemini zur Karte (`SimpleEntry`): „zahnarzt mi 8:30“, „elternabend donnerstag 19 uhr“, „schicht fr 15-20“, „Zahnarzt morgen um 10“. Titel mit Frist wird eine Aufgabe: „geschenk für lea bis samstag“. Streng: Bleibt ein Wort übrig oder ist etwas unklar, geht der Satz den bisherigen Weg. Fragen, Änderungen, Verneinungen, Routinen und Rhythmen werden nicht erfasst. Die bestehenden Rückfragen bleiben („morgen Uni“, fehlende Uhrzeit). „8.30“ neben einem Wochentag ist eine Uhrzeit, „27.12.“ bleibt ein Datum.
+
+**Die 30 Alltagssätze** (`EverydaySentencesTests`, vor dem Lesecode geschrieben, danach nicht geändert): 15 sollen auf dem Gerät klappen, 15 dürfen nicht erfasst werden. Ehrliches erstes Ergebnis: 15 von 15 und 15 von 15 beim ersten Lauf. Aber: Mein erster Entwurf hätte „Zahnarzt morgen um 10“ (Stunde ohne „uhr“ nach „um“) nicht erkannt. Das fiel mir beim Durchlesen des Codes vor dem ersten Lauf auf, nicht durch den Test.
+
+### 2. Mehrere Einträge in einer Nachricht (R1-10)
+
+Siehe Tabelle oben. Termine und Aufgaben lassen sich mischen. Scheitert beim Speichern ein Eintrag, wird keiner gespeichert. Ist nur noch eine Zeile übrig, wird daraus die normale Karte.
+
+### 3. Fehler bei „aber/dafür“
+
+Nachgestellt: „hab morgen keine vorlesung, aber um 15 uhr zahnarzt“ und „heute kein gym, dafür fußball um 18“ verschoben die Vorlesung bzw. Gym auf die neue Uhrzeit. Jetzt: Kommt nach „aber/dafür/stattdessen“ etwas anderes, bietet eine Karte an, den alten Eintrag für diesen Tag zu streichen (Termin) oder auszulassen (Routine) und den neuen einzutragen. Ein Rückgängig für beides. „hab do keine schicht, dafür fr 15-20“ verschiebt weiter die Schicht. Wird der alte Eintrag nicht gefunden, gibt es nur den neuen.
+
+### 4. Größte Schrift
+
+Siehe R1-12. Kalender und Aufgaben angesehen: lesbar. Bleibt: Im Kalendertag überdecken sich bei größter Schrift Blöcke, die nah beieinander liegen (zum Beispiel „Sport 17:00“ und eine Aufgabe um 18:00). Der Text ist dort angeschnitten, aber der Block lässt sich antippen.
+
+### 5. Kleine Punkte
+
+R1-11, R1-15, R1-18 und die neue Uhrzeit einer Routine: siehe oben. R1-16, R1-20 und R1-23 bleiben wie verlangt.
+
+### Ein wackliger Test
+
+`RoutineSetupTests.testSeveralFromOnboardingAndLeaving` schlug einmal in der ganzen Suite fehl und lief allein und beim zweiten Mal durch. Vermutlich teilen sich parallel laufende Tests einen Eintrag in den `UserDefaults`. Nicht behoben.
 
 ## Nicht von mir, nicht eingecheckt
 
