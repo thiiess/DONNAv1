@@ -88,11 +88,23 @@ final class SkyFindTests: XCTestCase {
     func testLightNeverGoesDown() {
         let r = routine("Lernen", done: [0, 1, 2], missed: [3, 4])
         XCTAssertNil(state(day(6, 15)).waiting)
-        XCTAssertEqual(state(day(6, 15)).light, 0, "Sunday afternoon: the week is still running")
+        XCTAssertEqual(state(day(6, 15)).light, 0.75, accuracy: 0.001, "the running week counts at once")
         XCTAssertEqual(state(day(6, 15)).current, 0.75, accuracy: 0.001)
         SkyReward.settle(modelContext: context, now: sunday, defaults: defaults)
         _ = handler.execute(.deleteRoutine(id: r.id))
         XCTAssertEqual(state(sunday.addingTimeInterval(60 * 86_400)).light, 0.75, accuracy: 0.001)
+    }
+
+    func testFullLightOpensDuringTheWeekAndStaysUsed() {
+        routine("Lernen", done: [0, 1, 2, 3, 4], missed: [])
+        let thursday = day(3, 18)
+        let w = try! XCTUnwrap(state(thursday).waiting, "full on Thursday: no waiting for Sunday")
+        XCTAssertNotNil(SkyReward.open(w, modelContext: context, now: thursday, roll: 0, pick: 0))
+        XCTAssertNil(state(thursday).waiting)
+        // A harder week afterwards takes nothing back and gives nothing twice.
+        routine("Sport", done: [], missed: [4, 5])
+        XCTAssertEqual(state(day(5)).light, 0, accuracy: 0.001)
+        XCTAssertNil(state(sunday.addingTimeInterval(86_400)).waiting)
     }
 
     func testFindsFromBeforeStayAndUseUpOnlyTheirWeek() {

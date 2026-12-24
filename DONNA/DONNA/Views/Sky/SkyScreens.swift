@@ -6,6 +6,9 @@ struct WeekFindCard: View {
     @Query private var occurrences: [RoutineOccurrence]
     @Query private var preferences: [Preference]
     @State private var opened: SkyReward.Waiting?
+    /// Inside a screen that has its own margins.
+    var inset = true
+    var onClose: () -> Void = {}
 
     private var waiting: SkyReward.Waiting? {
         SkyReward.state(occurrences: occurrences, preferences: preferences, now: Self.now).waiting
@@ -38,14 +41,14 @@ struct WeekFindCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, DS.Spacing.horizontal)
-                .padding(.vertical, 6)
+                .padding(.horizontal, inset ? DS.Spacing.horizontal : 0)
+                .padding(.vertical, inset ? 6 : 0)
             }
         }
         #if os(iOS)
-        .fullScreenCover(item: $opened) { WeekFindScreen(waiting: $0) }
+        .fullScreenCover(item: $opened, onDismiss: onClose) { WeekFindScreen(waiting: $0) }
         #else
-        .sheet(item: $opened) { WeekFindScreen(waiting: $0).frame(width: 480, height: 640) }
+        .sheet(item: $opened, onDismiss: onClose) { WeekFindScreen(waiting: $0).frame(width: 480, height: 640) }
         #endif
     }
 }
@@ -202,10 +205,12 @@ struct SkyScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 sky.frame(height: 340).clipShape(RoundedRectangle(cornerRadius: DS.Radius.card))
 
+                // Full light: collect it right here.
+                WeekFindCard(inset: false, onClose: load)
                 if let state, !state.goals.isEmpty { week(state) }
 
                 if finds.isEmpty {
-                    Text("Jede angefangene Routine wird ein Stern und macht das Licht hinter den Hügeln heller. Ist es ganz hell, wartet am Sonntag etwas, das dauerhaft bleibt.")
+                    Text("Jede angefangene Routine wird ein Stern und macht das Licht hinter den Hügeln heller. Ist es ganz hell, kannst du sofort etwas abholen, das dauerhaft bleibt.")
                         .font(.callout).foregroundStyle(DS.Colors.textSecondary)
                 }
                 DonnaSectionHeader("Deine Sammlung")

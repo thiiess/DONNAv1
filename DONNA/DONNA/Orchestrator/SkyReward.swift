@@ -1,8 +1,8 @@
 import Foundation
 import SwiftData
 
-/// The light behind the hills grows with every week (WeekGoal). When it is full it becomes a
-/// find; what is missing simply carries over. Nothing ever goes down or expires.
+/// The light behind the hills grows with every week (WeekGoal), the running one included. When it
+/// is full it becomes a find right away; what is missing simply carries over. Nothing ever goes down or expires.
 /// Finds and weeks are kept as preferences, so backup and restore already cover them.
 @MainActor
 enum SkyReward {
@@ -18,14 +18,14 @@ enum SkyReward {
     }
 
     struct State {
-        /// From weeks that are over, minus what finds have used.
+        /// From all weeks so far, this one included, minus what finds have used.
         var light: Double
-        /// What this week adds so far.
+        /// What this week adds so far (already part of light).
         var current: Double
         var goals: [WeekGoal]
         var waiting: Waiting?
         /// 0…1 for the picture.
-        var shown: Double { min(1, light + current) }
+        var shown: Double { min(1, light) }
     }
 
     static var iso: Calendar {
@@ -90,7 +90,9 @@ enum SkyReward {
         let finds = finds(in: preferences)
         let recent = recent(occurrences, preferences, now: now, defaults: defaults)
         var weeks = stored(preferences)
-        for item in recent where item.isOver { weeks[item.key] = max(weeks[item.key] ?? 0, item.share) }
+        // The running week counts at once: a find should not have to wait for Sunday. Once a find
+        // has used it, open() writes it down, so it cannot shrink afterwards.
+        for item in recent { weeks[item.key] = max(weeks[item.key] ?? 0, item.share) }
         // Weeks that already gave a find under the first rule are used up.
         for find in finds where find.cost == nil { weeks[find.week] = nil }
         let light = max(0, weeks.values.reduce(0, +) - finds.reduce(0) { $0 + ($1.cost ?? 0) })
@@ -114,12 +116,12 @@ enum SkyReward {
     }
 
     /// Writes finished weeks down, so deleting a routine later takes nothing away.
-    static func settle(modelContext: ModelContext, now: Date = Date(), defaults: UserDefaults = .standard) {
+    static func settle(modelContext: ModelContext, now: Date = Date(), defaults: UserDefaults = .standard, running: Bool = false) {
         let preferences = (try? modelContext.fetch(FetchDescriptor<Preference>())) ?? []
         let known = stored(preferences)
         let handler = CommandHandler(modelContext: modelContext)
         for item in recent((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [], preferences, now: now, defaults: defaults)
-        where item.isOver && item.share > (known[item.key] ?? 0) + 0.001 {
+        where (item.isOver || running) && item.share > (known[item.key] ?? 0) + 0.001 {
             _ = handler.execute(.keepSkyFind(key: lightPrefix + item.key, value: String(format: "%.4f", item.share)))
         }
     }
@@ -128,7 +130,8 @@ enum SkyReward {
     static func open(_ waiting: Waiting, modelContext: ModelContext, now: Date = Date(), roll: Double = .random(in: 0..<1), pick: Double = .random(in: 0..<1)) -> SkyFind? {
         let owned = finds(modelContext: modelContext)
         if let there = owned.first(where: { $0.week == waiting.week }) { return there }
-        settle(modelContext: modelContext, now: now)
+        // The running week too: what this find used stays used, even if the week gets harder later.
+        settle(modelContext: modelContext, now: now, running: true)
         // The new one goes nowhere until the user says so.
         save(layout(modelContext: modelContext), modelContext: modelContext)
         let find = SkyFind.draw(week: waiting.week, owned: owned, roll: roll, pick: pick, seed: Int.random(in: 0..<1_000_000), now: now)
