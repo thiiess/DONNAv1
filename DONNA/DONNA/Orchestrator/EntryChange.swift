@@ -15,6 +15,8 @@ struct EntryChange: Equatable {
     var shiftMinutes: Int? = nil
     var durationMinutes: Int? = nil
     var title: String? = nil
+    /// „fängt erst um 23 an": only the start moves, the end stays (R2-06).
+    var keepsEnd = false
 
     // MARK: - Rules
 
@@ -62,8 +64,29 @@ struct EntryChange: Equatable {
             return change
         }
         change.day = day(in: target, entryStart: entryStart, now: now, cal: cal)
-        if let (h, m) = time(in: target) { change.hour = h; change.minute = m }
+        // „10-14", „17:30 bis 19 Uhr": start and length (R2-04).
+        if let span = span(in: target) {
+            change.hour = span.hour; change.minute = span.minute; change.durationMinutes = span.minutes
+        } else if let (h, m) = time(in: target) ?? (t.firstMatch(of: /\b(fängt|beginnt|startet)\b/) != nil ? bareHour(in: target) : nil) {
+            change.hour = h; change.minute = m
+            change.keepsEnd = t.firstMatch(of: /\b(fängt|beginnt|startet)\b/) != nil
+        }
         return change.day == nil && change.hour == nil ? nil : change
+    }
+
+    /// „10-14" → 10:00 for 240 minutes; „22-6" runs past midnight.
+    static func span(in t: String) -> (hour: Int, minute: Int, minutes: Int)? {
+        guard let m = t.firstMatch(of: /(?:^|[^\d.])\b([01]?\d|2[0-3])(?:[:.]([0-5]\d))?\s*(?:uhr)?\s*(?:-|–|bis)\s*([01]?\d|2[0-4])(?:[:.]([0-5]\d))?\b(?!\.\d)/),
+              let a = Int(m.1), let b = Int(m.3) else { return nil }
+        let from = a * 60 + (m.2.flatMap { Int($0) } ?? 0), to = b * 60 + (m.4.flatMap { Int($0) } ?? 0)
+        guard to != from else { return nil }
+        return (a, from % 60, to > from ? to - from : to + 1440 - from)
+    }
+
+    /// „fängt erst um 23 an": a number on its own is the hour.
+    private static func bareHour(in t: String) -> (Int, Int)? {
+        guard let m = t.firstMatch(of: /\b(?:um|ab)\s+([01]?\d|2[0-3])\b(?![.:\d])/), let h = Int(m.1) else { return nil }
+        return (h, 0)
     }
 
     private static func duration(in t: String) -> Int? {

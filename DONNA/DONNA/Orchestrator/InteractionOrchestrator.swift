@@ -422,6 +422,9 @@ final class InteractionOrchestrator {
     /// User confirmed a proposal — parse the JSON, build DONNACommand, execute.
     func confirm() {
         guard phase == .awaitingConsent else { return }
+        // The card has named the overlap already, so it is not asked about again (R2-11).
+        // Read while the card is still open: the warning needs it.
+        let wasTold = proposalWarning != nil
         isEditingProposal = false
         AppRouter.shared.subject = nil
         phase = .executing
@@ -456,8 +459,6 @@ final class InteractionOrchestrator {
 
         // The card offered to count it as the routine; asking again would be nagging.
         let declinedSame = command.isNewEvent && alternative != nil
-        // The card has named the overlap already, so it is not asked about again.
-        let wasTold = proposalWarning != nil
         let handler = handler()
         let result = handler.execute(command)
         var succeeded = false
@@ -1144,7 +1145,17 @@ final class InteractionOrchestrator {
         proposalNote = nil
         // „mach das rückgängig" with a card open: nothing has happened yet, so the card goes.
         if UndoTalk.isTakeBack(text) { return reject() }
+        if let bad = DayWords.impossibleDate(in: text, now: now()) {
+            proposalNote = "Den \(bad) gibt es nicht. Die Karte ist unverändert."
+            return
+        }
         let draft = makeProposalDraft()
+        // A routine for one day („Lernen nur am Freitag") or one entry moved: their own way.
+        if draft == nil, let reading = routineCardChange(text) {
+            if let card = reading { return replaceCard(card.text, card.json) }
+            proposalNote = notUnderstood(text, title: "")
+            return
+        }
         var changed = draft
         var understood = false
         switch ProposalTalk.read(text, title: draft?.title ?? "", start: draft?.moment, now: now()) {
@@ -1168,9 +1179,58 @@ final class InteractionOrchestrator {
             applyProposalEdit(changed)
         } else {
             proposalNote = batchLines.isEmpty
-                ? "Dieser Vorschlag ist noch offen. Bestätige ihn, lehne ihn ab oder schreib zum Beispiel „lieber 30 Minuten später“."
-                : "Diese Einträge sind noch offen. Bestätige sie, lehne sie ab oder ändere einzelne Zeilen auf der Karte."
+                ? notUnderstood(text, title: draft?.title ?? "")
+                : "Das habe ich nicht verstanden. Die Einträge sind unverändert. Bestätige sie, lehne sie ab oder ändere einzelne Zeilen auf der Karte."
         }
+    }
+
+    /// What was not understood, and that nothing changed (R2-04).
+    private func notUnderstood(_ text: String, title: String) -> String {
+        let unknown = ProposalTalk.unknownWords(text, title: title)
+        let what = unknown.isEmpty ? "„\(text.trimmingCharacters(in: .whitespacesAndNewlines))“" : unknown.prefix(3).map { "„\($0)“" }.joined(separator: ", ")
+        return "\(what) verstehe ich hier nicht. Die Karte ist unverändert. Bestätige sie, lehne sie ab oder schreib zum Beispiel „lieber 30 Minuten später“."
+    }
+
+    /// Changes a card for a routine on one day or one moved entry. nil = not such a card;
+    /// .some(nil) = such a card, but the answer names no new day or time.
+    private func routineCardChange(_ text: String) -> (text: String, json: String)?? {
+        guard let json = pendingProposalJSON, var data = Self.object(json), let type = data["type"] as? String,
+              ["planRoutineOnce", "moveOccurrence"].contains(type) else { return nil }
+        let cal = Calendar.current
+        let start: Date
+        var minutes = data["durationMinutes"] as? Int ?? 60
+        if type == "planRoutineOnce", let t = data["start"] as? Double { start = Date(timeIntervalSince1970: t) }
+        else if let base = (data["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),
+                let s = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base) { start = s }
+        else { return .some(nil) }
+        guard case .change(let change) = ProposalTalk.read(text, title: data["title"] as? String ?? "", start: start, now: now()),
+              change.action == .move else { return .some(nil) }
+        let hour = change.hour ?? cal.component(.hour, from: start)
+        let minute = change.hour != nil ? change.minute ?? 0 : cal.component(.minute, from: start)
+        guard var new = cal.date(bySettingHour: hour, minute: minute, second: 0, of: change.day ?? start) else { return .some(nil) }
+        if let shift = change.shiftMinutes { new = start.addingTimeInterval(TimeInterval(shift * 60)) }
+        if let length = change.durationMinutes { minutes = length }
+        if type == "planRoutineOnce" {
+            guard let id = (data["routineID"] as? String).flatMap(UUID.init(uuidString:)),
+                  let routine = ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.id == id }) else { return .some(nil) }
+            let once = RoutineTalk.once(routine, title: data["title"] as? String ?? routine.title, day: cal.startOfDay(for: new),
+                                        hour: cal.component(.hour, from: new), minute: cal.component(.minute, from: new), minutes: minutes, now: now())
+            return .some(once)
+        }
+        data["date"] = DateFormatter.isoDate.string(from: new)
+        data["startHour"] = cal.component(.hour, from: new)
+        data["startMinute"] = cal.component(.minute, from: new)
+        guard let out = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map({ String(decoding: $0, as: UTF8.self) }) else { return .some(nil) }
+        let title = (currentProposal?.firstMatch(of: /„([^“]+)“/)).map { String($0.1) } ?? "Routine"
+        return .some(("„\(title)“ nur diesmal auf \(DayWords.label(new)), \(FlexibleTime.clock(new)) Uhr legen?", out))
+    }
+
+    private func replaceCard(_ text: String, _ json: String) {
+        pendingProposalJSON = json
+        currentProposal = text
+        isEditingProposal = false
+        proposalNote = nil
+        persistSystemMessage("Angepasst: \(text)", isPrivate: true)
     }
 
     // MARK: - Buttons below DONNA's own messages

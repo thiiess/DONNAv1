@@ -55,7 +55,7 @@ enum Correction {
 
     /// „nicht Samstag, sondern Freitag" → „Freitag".
     private static func cleaned(_ text: String) -> String {
-        text.replacing(/(?i)\bnicht\s+(am\s+|den\s+|der\s+|um\s+)?(\w*tag|mittwoch|sonnabend|heute|morgen|übermorgen|\d{1,2}([.:]\d{1,2})?\.?(\s*uhr)?)/, with: " ")
+        ProposalTalk.cleaned(text)
             .replacing(/(?i)\b(ist|war|wäre|meinte|meine|gemeint|falsch|stimmt|sondern|eigentlich|richtig|quatsch|sorry|ups|also|damit|habe|hab|sein|korrigiere?|berichtige?|ändere?|findet)\b/, with: " ")
             .trimmingCharacters(in: .whitespaces)
     }

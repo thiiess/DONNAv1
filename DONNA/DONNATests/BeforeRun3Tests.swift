@@ -302,6 +302,100 @@ final class BeforeRun3Tests: XCTestCase {
         }
     }
 
+
+    // MARK: - Phase 3: correcting an open card (R2-04, R2-06, R2-11)
+
+    private func learningRoutine() {
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+            title: "Lernen", frequency: .daily, preferredTimeOfDay: at(0, 14), durationMinutes: 240, category: .learning, startDate: at(0, 0))))
+    }
+
+    func testR2_04_SpanChangesTheTimeAndKeepsTheDay() async {
+        sleep23to7()
+        learningRoutine()
+        for text in ["doch lieber 10-14", "lieber von 10 bis 14 uhr", "10-14 wäre besser", "nein, 10:00-14:00"] {
+            let chat = chat()
+            await chat.process(userInput: "lernen statistik morgen 9-13")
+            XCTAssertEqual(chat.phase, .awaitingConsent)
+            await chat.answerProposal(text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, text)
+            XCTAssertTrue(chat.currentProposal?.contains("10:00 bis 14:00") == true, "\(text): \(chat.currentProposal ?? "") \(chat.proposalNote ?? "")")
+            XCTAssertTrue(chat.currentProposal?.contains(DayWords.label(at(1, 0))) == true, "\(text): day kept")
+        }
+        // On an appointment card too.
+        let chat = chat()
+        await chat.process(userInput: "zahnarzt morgen 9 uhr")
+        await chat.answerProposal("doch lieber 10-12")
+        XCTAssertTrue(chat.currentProposal?.contains("10:00") == true && chat.currentProposal?.contains("12:00") == true, chat.currentProposal ?? "")
+    }
+
+    func testR2_04_WeekdayChangesTheDayAndKeepsTheTime() async {
+        sleep23to7()
+        for text in ["falsch, ich hab mittwoch gesagt", "nicht donnerstag sondern mittwoch", "ich meinte mittwoch", "nein, mittwoch"] {
+            let chat = chat()
+            await chat.process(userInput: "meeting donnerstag 14 uhr")
+            await chat.answerProposal(text)
+            XCTAssertTrue(chat.currentProposal?.contains("Mittwoch") == true && chat.currentProposal?.contains("14:00") == true,
+                          "\(text): \(chat.currentProposal ?? "") \(chat.proposalNote ?? "")")
+        }
+    }
+
+    func testR2_04_WhatIsNotUnderstoodIsNamed() async {
+        sleep23to7()
+        for text in ["mit oma zusammen", "egal wie", "hmm keine ahnung"] {
+            let chat = chat()
+            await chat.process(userInput: "zahnarzt morgen 9 uhr")
+            let before = chat.currentProposal
+            await chat.answerProposal(text)
+            XCTAssertEqual(chat.currentProposal, before, text)
+            XCTAssertTrue(chat.proposalNote?.contains("verstehe ich hier nicht") == true && chat.proposalNote?.contains("unverändert") == true,
+                          "\(text): \(chat.proposalNote ?? "")")
+        }
+        let chat = chat()
+        await chat.process(userInput: "zahnarzt morgen 9 uhr")
+        await chat.answerProposal("lieber am 31.2.")
+        XCTAssertEqual(chat.proposalNote, "Den 31.2. gibt es nicht. Die Karte ist unverändert.")
+    }
+
+    func testR2_06_ShiftStartMovesAndTheEndStays() async {
+        _ = handler.execute(.setSleepWindow(bedtime: at(0, 7), wakeTime: at(0, 14)))
+        for text in ["die schicht morgen fängt erst um 23 an", "die schicht morgen beginnt erst um 23 uhr", "morgen fängt die schicht erst um 23 uhr an"] {
+            setUpFresh()
+            _ = handler.execute(.setSleepWindow(bedtime: at(0, 7), wakeTime: at(0, 14)))
+            _ = handler.execute(.createEvent(title: "Nachtschicht", start: at(1, 22), end: at(2, 6), locked: false, notes: nil, allowsSleepHours: true))
+            _ = handler.execute(.createEvent(title: "Nachtschicht", start: at(0, 22), end: at(1, 6), locked: false, notes: nil, allowsSleepHours: true))
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(chat.phase, .awaitingConsent, "\(text): \(chat.lastAssistantMessage ?? chat.currentClarification ?? "")")
+            XCTAssertTrue(chat.currentProposal?.contains("23:00–06:00") == true, "\(text): \(chat.currentProposal ?? "")")
+            chat.confirm()
+            let moved = all(CalendarEvent.self).first { cal.isDate($0.startTime, inSameDayAs: at(1, 0)) }
+            XCTAssertEqual(moved?.endTime, at(2, 6), text)
+            XCTAssertEqual(moved.map { cal.component(.hour, from: $0.startTime) }, 23, text)
+        }
+    }
+
+    func testR2_06_QuestionsEndingInAnStayQuestions() {
+        XCTAssertNil(OverviewAnswers.detect("die schicht morgen fängt erst um 23 an"))
+        XCTAssertNil(OverviewAnswers.detect("morgen fängt die schule wieder an"))
+        for text in ["was steht morgen an", "morgen an?", "was liegt morgen so an", "wie sieht es morgen aus"] {
+            XCTAssertNotNil(OverviewAnswers.detect(text), text)
+        }
+    }
+
+    func testR2_11_OverlapOnTheCardIsNotAskedAgain() async {
+        sleep23to7()
+        event("Meeting", at(1, 9), hours: 1)
+        for text in ["zahnarzt morgen 9 uhr", "friseur morgen 9:30", "arzt morgen 9 uhr"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertNotNil(chat.proposalWarning, text)
+            chat.confirm()
+            let last = all(ChatMessage.self).sorted { $0.timestamp < $1.timestamp }.last?.content ?? ""
+            XCTAssertEqual(last, "Erledigt.", text)
+        }
+    }
+
     // MARK: - Helpers
 
     /// A new empty database inside one test.

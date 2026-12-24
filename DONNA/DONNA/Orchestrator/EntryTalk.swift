@@ -24,6 +24,7 @@ enum EntryTalk {
     private static let changeWords = [
         "verschieb", "verleg", "lösch", "absag", "streich", "umbenenn", "später", "früher", "eher", "fällt aus",
         "erledigt", "fertig", "abhak", "geschafft", "verläng", "verkürz", "auslassen", "überspring", "findet nicht statt", "nach hinten", "nach vorn",
+        "fängt", "beginnt",
     ]
     private static let newEntryStarts = ["termin ", "neu", "trag", "erinner", "aufgabe ", "erstell", "leg ", "plane ", "jeden "]
 
@@ -171,7 +172,7 @@ enum EntryTalk {
     """.split { $0.isWhitespace }.map(String.init))
     private static let verbStems = ["verschieb", "verschob", "verleg", "lösch", "gelösch", "absag", "abgesag", "streich", "gestrich", "umbenenn", "benenn",
                                     "erledig", "fertig", "abhak", "geschafft", "verläng", "verkürz", "kürz", "auslass", "überspring", "entfern",
-                                    "findet", "stattfind", "fällt", "ausfall", "aufschieb", "abbrech"]
+                                    "findet", "stattfind", "fällt", "ausfall", "aufschieb", "abbrech", "fängt", "beginnt", "startet", "anfang"]
 
     /// The words of a text that could name an entry. `keepAll` keeps small title words („Bio").
     static func meaningfulWords(in text: String, keepAll: Bool = false) -> [String] {
@@ -185,6 +186,8 @@ enum EntryTalk {
         let short = min(word.count, titleWord.count)
         guard short >= 4 else { return false }
         if word.hasPrefix(titleWord) || titleWord.hasPrefix(word) { return true }
+        // German compounds end in what they are: a „Nachtschicht" is a „Schicht".
+        if short >= 5, word.hasSuffix(titleWord) || titleWord.hasSuffix(word) { return true }
         let common = zip(word, titleWord).prefix { $0 == $1 }.count
         return common >= 4 && Double(common) >= 0.6 * Double(short)
     }
@@ -291,7 +294,9 @@ enum EntryTalk {
             let wholeDay = (event.isAnnual || event.spansWholeDay) && c.hour == nil
             let length = event.spansWholeDay ? 60 : Int(event.endTime.timeIntervalSince(event.startTime) / 60)
             guard let start = moved(event.startTime, by: c) else { return nil }
-            let end = start.addingTimeInterval(TimeInterval((c.durationMinutes ?? length) * 60))
+            // „fängt erst um 23 an": the end stays where it was.
+            let kept = c.keepsEnd && event.endTime > start ? Int(event.endTime.timeIntervalSince(start) / 60) : nil
+            let end = start.addingTimeInterval(TimeInterval((c.durationMinutes ?? kept ?? length) * 60))
             let title = c.title ?? event.title
             let s = cal.dateComponents([.hour, .minute], from: start)
             // An end before the start means the next day (see buildCommand).

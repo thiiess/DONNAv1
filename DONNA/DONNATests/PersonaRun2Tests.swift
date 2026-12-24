@@ -798,7 +798,7 @@ final class PersonaRun2Tests: XCTestCase {
         let chat = freshChat()
         await chat.process(userInput: "lernen statistik morgen 9-13")
         await chat.answerProposal("doch lieber 10-14")
-        XCTExpectFailure("R2-04: „doch lieber 10-14“ leaves the card at 09:00 and only says it is still open")
+        // Fixed before run 3: spans are read on an open card (EntryChange.span).
         XCTAssertTrue((chat.currentProposal ?? "").contains("10:00"), chat.currentProposal ?? "")
     }
 
@@ -813,7 +813,7 @@ final class PersonaRun2Tests: XCTestCase {
     }
 
     func testR2_06_StatementEndingInAnIsNotAnOverviewQuestion() {
-        XCTExpectFailure("R2-06: „… fängt erst um 23 an“ counts as a question (isQuestion: ends in „an“)")
+        // Fixed before run 3: „an" at the end asks only with a question word or „?".
         XCTAssertNil(OverviewAnswers.detect("die schicht morgen fängt erst um 23 an"))
     }
 
@@ -844,7 +844,7 @@ final class PersonaRun2Tests: XCTestCase {
         await chat.process(userInput: "zahnarzt morgen 9 uhr")
         XCTAssertNotNil(chat.proposalWarning)
         chat.confirm()
-        XCTExpectFailure("R2-11: after confirming: „Erledigt. Überschneidet sich … Soll ich ihn so lassen oder verschieben?“")
+        // Fixed before run 3: confirm() reads the warning while the card is still open.
         XCTAssertFalse(messages().last?.content.contains("Soll ich") == true, messages().last?.content ?? "")
     }
 

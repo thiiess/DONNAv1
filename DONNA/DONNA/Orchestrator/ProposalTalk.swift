@@ -11,7 +11,7 @@ enum ProposalTalk {
 
     /// Everything a pure change of time can consist of.
     private static let known: Set<String> = Set("""
-    lieber bitte kannst können könntest du das den die der es ihn sie wir ich doch mach mache leg lege verschieb verschiebe verleg ne nein ja nee aber auf um besser am an \
+    wäre wär würde besser falsch gesagt hab habe meinte meine gemeint eigentlich sorry richtig sondern lieber bitte kannst können könntest du das den die der es ihn sie wir ich doch mach mache leg lege verschieb verschiebe verleg ne nein ja nee aber auf um besser am an \
     erst eher oder dann geht mir passt wie eine einer einen ein und nur länger kürzer dauert dauer stunde stunden std minute minuten min tag tage tagen woche wochen später früher nach \
     hinten vorne vorn halbe halben anderthalb halb heute morgen übermorgen nächste nächsten abend abends nachmittag nachmittags früh mittag mittags vormittag uhr gegen so von bis ab \
     montag dienstag mittwoch donnerstag freitag samstag sonnabend sonntag januar februar märz april mai juni juli august september oktober november dezember \
@@ -22,7 +22,7 @@ enum ProposalTalk {
         let plain = text.lowercased().replacingOccurrences(of: ",", with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .!,\n"))
         if yes.contains(plain) { return .yes }
         if no.contains(plain) { return .no }
-        let rest = text.replacingOccurrences(of: title, with: " ", options: .caseInsensitive)
+        let rest = cleaned(text.replacingOccurrences(of: title, with: " ", options: .caseInsensitive))
         if let change = EntryChange.parse(rest, entryStart: start, now: now), change.action == .rename { return .change(change) }
 
         let unknown = rest.components(separatedBy: CharacterSet.letters.inverted)
@@ -36,6 +36,19 @@ enum ProposalTalk {
         case .move:   return unknown.isEmpty ? .change(change) : .askModel
         default:      return .somethingElse
         }
+    }
+
+    /// „nicht Samstag, sondern Freitag" → „Freitag"; small words of a correction go.
+    static func cleaned(_ text: String) -> String {
+        text.replacing(/(?i)\bnicht\s+(am\s+|den\s+|der\s+|um\s+)?(\w*tag|mittwoch|sonnabend|heute|morgen|übermorgen|\d{1,2}([.:]\d{1,2})?\.?(\s*uhr)?)/, with: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The words of an answer DONNA cannot place, for „… verstehe ich hier nicht".
+    static func unknownWords(_ text: String, title: String) -> [String] {
+        cleaned(text.replacingOccurrences(of: title, with: " ", options: .caseInsensitive))
+            .components(separatedBy: CharacterSet.letters.inverted)
+            .filter { $0.count > 2 && !known.contains($0.lowercased()) && !yes.contains($0.lowercased()) && !no.contains($0.lowercased()) }
     }
 
     /// „eine halbe Stunde länger" → 30, „20 Minuten kürzer" → -20.
@@ -91,6 +104,11 @@ extension ProposalDraft {
             let times = normalizedEventTimes
             var length = isWholeDay ? 60 * 60 : times.end.timeIntervalSince(times.start)
             if let minutes = change.durationMinutes { length = TimeInterval(minutes * 60) }
+            // „fängt erst um 23 an": the end stays.
+            if change.keepsEnd, !isWholeDay, change.durationMinutes == nil {
+                let newStart = moved(times.start)
+                if times.end > newStart { length = times.end.timeIntervalSince(newStart) }
+            }
             let timeOnly = change.hour != nil || change.durationMinutes != nil || (change.shiftMinutes ?? 1440) % 1440 != 0
             if isWholeDay, !timeOnly {
                 date = cal.startOfDay(for: moved(date))

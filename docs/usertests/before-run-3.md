@@ -8,7 +8,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 
 - [x] Phase 1: Eine Uhr für den Chat (R1-06, R2-10)
 - [x] Phase 2: Nie der falsche Eintrag (R2-01, R2-02, R2-05)
-- [ ] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
+- [x] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
 - [ ] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
 - [ ] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
 - [ ] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
@@ -36,3 +36,16 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - R2-02: drei Lernblöcke, vier Sätze („lösch die lernzeiten für bio“, „bitte alle bio lernblöcke löschen“, „lösche alle lerntermine für bio“ …): eine Karte mit drei Zeilen, nach Bestätigen bleibt nur die Klausur. Ein Lernblock, drei Sätze („lösch das bio lernen“, „den lernblock für bio bitte löschen“ …). Kein Lernblock: DONNA sagt es. „Zahnarzt Kontrolle“ und „Zahnarzt Füllung“: DONNA fragt, der Knopf wählt. Nicht gefangen: „ich hab angst vor der bio klausur“, „bio lernen macht keinen spaß“, „wann ist bio?“.
 - R2-01: „termin am 31.2. 10 uhr“, „friseur am 30.2. um 9“, „treffen 31.4. 15 uhr“, „verschieb den zahnarzt auf den 31.6.“: immer die Frage, der Zahnarzt bleibt. „der 28.2.“ danach ergibt die Karte. Ein echter 29.2. (Uhr im Januar 2028) wird eine Karte. Nicht gefangen: „zahnarzt 8.30“, „treffen am 28.2. 10 uhr“, „um 10.15 uhr meeting“, „klausur 4.1. 10 uhr“, „geburtstag 31.12.“. „termin morgen 15 uhr“, „neuer termin am freitag 10 uhr“, „termin um 11“ ändern den Zahnarzt nicht.
 - R2-05: „kino doch nicht“, „das kino doch lieber nicht“, „kino mit tobi doch nicht“, „ach das kino doch nicht“: Karte „Kino mit Tobi“ löschen. War das Kino die letzte Änderung: Zurücknehmen. Kein Kino: DONNA sagt es, nichts wird zurückgenommen. Nicht gefangen (heißt weiter „die letzte Änderung“): „doch nicht“, „ach doch nicht“, „nee doch lieber nicht“.
+
+## Phase 3: Eine offene Karte korrigieren
+
+**R2-04 „doch lieber 10-14“ und „falsch, ich hab mittwoch gesagt“ änderten die Karte nicht.** Ursachen: Eine Zeitspanne ohne „Uhr“ („10-14“) wurde nicht gelesen. Wörter wie „falsch“ und „gesagt“ galten als unbekannt, darum ging die Antwort ans Modell. Karten für eine Routine an einem Tag („Lernen nur am Freitag …“) ließen sich gar nicht ändern. Lösung: `EntryChange` liest Spannen („10-14“ = 10:00, 4 Stunden; „22-6“ über Mitternacht). Die Wörter einer Korrektur sind bekannt, „nicht Donnerstag, sondern Mittwoch“ wird vorher bereinigt. Routinen-Karten für einen Tag und verschobene Routinen-Einträge ändern sich mit. „Mittwoch“ behält die Uhrzeit, „10-14“ behält den Tag. Versteht DONNA eine Antwort nicht, nennt sie die Wörter („„egal“ verstehe ich hier nicht. Die Karte ist unverändert. …“). Ein unmögliches Datum: „Den 31.2. gibt es nicht. Die Karte ist unverändert.“
+
+**R2-06 „die schicht morgen fängt erst um 23 an“ wurde als Frage gelesen.** Ursache: Jeder Satz, der auf „an“ endet, galt als Frage. Außerdem war „fängt … an“ kein Wort für eine Änderung, und „Schicht“ passte nicht zum Titel „Nachtschicht“. Lösung: „an“ am Ende ist nur mit Fragewort oder „?“ eine Frage. „fängt/beginnt … um 23“ verschiebt nur den Anfang, das Ende bleibt. Ein Wort passt auch zum Ende eines zusammengesetzten Titels (Nachtschicht ist eine Schicht). „morgen“ wählt unter gleichen Titeln den Eintrag von morgen.
+
+**R2-11 Zweite Frage zur Überschneidung nach dem Bestätigen.** Ursache: `confirm()` las die Warnung der Karte erst, nachdem die Karte schon geschlossen war, also war sie immer leer. Lösung: Die Warnung wird gelesen, solange die Karte offen ist.
+
+**Wie getestet:** `testR2_04`, `testR2_06`, `testR2_11` grün ohne `XCTExpectFailure`. Neu:
+- R2-04: „doch lieber 10-14“, „lieber von 10 bis 14 uhr“, „10-14 wäre besser“, „nein, 10:00-14:00“ auf der Lernen-Karte: 10:00 bis 14:00, gleicher Tag; „doch lieber 10-12“ auf einer Termin-Karte. „falsch, ich hab mittwoch gesagt“, „nicht donnerstag sondern mittwoch“, „ich meinte mittwoch“, „nein, mittwoch“: Mittwoch, 14:00 bleibt. Nicht verstanden (Karte bleibt, DONNA sagt es): „mit oma zusammen“, „egal wie“, „hmm keine ahnung“, „lieber am 31.2.“.
+- R2-06: „die schicht morgen fängt erst um 23 an“, „die schicht morgen beginnt erst um 23 uhr“, „morgen fängt die schicht erst um 23 uhr an“, mit einer Schicht heute und einer morgen: Karte 23:00–06:00 für morgen, nach Bestätigen endet sie weiter um 6. Keine Frage: „morgen fängt die schule wieder an“. Weiter Fragen: „was steht morgen an“, „morgen an?“, „was liegt morgen so an“, „wie sieht es morgen aus“.
+- R2-11: „zahnarzt morgen 9 uhr“, „friseur morgen 9:30“, „arzt morgen 9 uhr“ neben einem Meeting: die Karte warnt, nach Bestätigen steht nur „Erledigt.“.

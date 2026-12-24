@@ -35,7 +35,9 @@ enum OverviewAnswers {
     static func isQuestion(_ text: String) -> Bool {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if t.firstMatch(of: /^(und\s+)?(was|wie|welche\w*|wann|zeig\w*|gib\s+mir|hab\s+ich|habe\s+ich|steht|stehen|gibt\s+es|ist|bin\s+ich|erzähl\w*|sag\s+mir)\b/) != nil { return true }
-        if t.contains("überblick") || t.contains("übersicht") || t.firstMatch(of: /\b(an|los|geplant|ansteht)\s*\?*$/) != nil { return true }
+        if t.contains("überblick") || t.contains("übersicht") || t.firstMatch(of: /\b(an|los|geplant|ansteht)\s*\?+$/) != nil { return true }
+        // „… fängt erst um 23 an" says something (R2-06): „an" at the end asks only with a question word.
+        if t.firstMatch(of: /\b(an|los|geplant|ansteht)$/) != nil, t.firstMatch(of: /\b(was|wie|wann|welche\w*|wo|wer)\b/) != nil { return true }
         // Only the phrase itself: „meine woche?"
         return t.replacing(/[?!.\s]+/, with: " ").trimmingCharacters(in: .whitespaces) == "meine woche"
     }
