@@ -821,7 +821,7 @@ final class PersonaRun2Tests: XCTestCase {
         _ = handler.execute(.setSleepWindow(bedtime: clock(7), wakeTime: clock(14)))
         let chat = freshChat()
         await chat.process(userInput: "schlafen 8-15 morgen")
-        XCTExpectFailure("R2-07: becomes the appointment „Schlafen“, later a reminder inside the sleep window")
+        // Fixed before run 3: sleep sentences offer the sleep window for every day (SleepTalk).
         XCTAssertFalse((chat.currentProposal ?? "").contains("Termin „Schlafen“"), chat.currentProposal ?? "")
     }
 
@@ -854,7 +854,7 @@ final class PersonaRun2Tests: XCTestCase {
         await chat.process(userInput: "klausur statistik 4.1. 10 uhr, bio 7.1. 14 uhr und orga 11.1. 9 uhr")
         chat.confirm()
         let exams = all(CalendarEvent.self).filter { $0.title.lowercased().contains("klausur") }
-        XCTExpectFailure("R2-12: titles become „Klausur Statistik“, „Bio“, „Orga“; only one gets learning time offered")
+        // Fixed before run 3: the kind named first counts for single-word parts (SimpleEntry.sharingKind).
         XCTAssertEqual(exams.count, 3, all(CalendarEvent.self).map(\.title).joined(separator: ", "))
     }
 

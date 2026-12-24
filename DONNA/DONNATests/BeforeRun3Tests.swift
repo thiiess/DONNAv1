@@ -482,6 +482,113 @@ final class BeforeRun3Tests: XCTestCase {
         XCTAssertFalse(GeminiModel.isRetryable(.offline), "no internet: no retries")
     }
 
+
+    // MARK: - Phase 5: sleep, polite sentences, exam lists, subjects, the smaller model (R2-07, R2-20, R2-08, R2-12, R2-18)
+
+    func testR2_07_SleepSentencesOfferTheSleepWindow() async {
+        for (text, bed, wake) in [("schlafen 8-15 morgen", 8, 15), ("ich schlaf tagsüber von 7 bis 14 uhr", 7, 14),
+                                  ("morgen penne ich von 9 bis 16 uhr", 9, 16), ("schlafzeit 0-8", 0, 8)] {
+            setUpFresh()
+            sleep23to7()
+            let before = toModel
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(toModel, before, "went to the model: \(text)")
+            XCTAssertEqual(chat.phase, .awaitingConsent, "\(text): \(chat.lastAssistantMessage ?? "")")
+            XCTAssertTrue(chat.currentProposal?.contains("jeden Tag") == true, "\(text): \(chat.currentProposal ?? "")")
+            XCTAssertFalse(chat.currentProposal?.contains("Termin") == true, "\(text): \(chat.currentProposal ?? "")")
+            XCTAssertTrue(chat.staysLocal(text), text)
+            chat.confirm()
+            XCTAssertTrue(all(CalendarEvent.self).isEmpty, "never an appointment: \(text)")
+            XCTAssertTrue(all(SleepWindow.self).contains { cal.component(.hour, from: $0.bedtime) == bed && cal.component(.hour, from: $0.wakeTime) == wake },
+                          "sleep window not changed: \(text)")
+        }
+    }
+
+    func testR2_07_OtherSleepWordsAreNoSleepWindow() {
+        sleep23to7()
+        for text in ["mittagsschlaf morgen 13-14 uhr", "schlafanzug kaufen morgen", "ich konnte nicht schlafen",
+                     "wann schlafe ich morgen?", "ich hab heute von 1 bis 6 schlecht geschlafen"] {
+            XCTAssertNil(SleepTalk.proposal(in: text, modelContext: context), text)
+        }
+    }
+
+    func testR2_08_PoliteSentencesAreReadOnTheDevice() async {
+        sleep23to7()
+        let cases: [(String, String)] = [
+            ("Ich habe am Dienstag um 10:30 Uhr einen Termin beim Hausarzt, Dr. Meier.", "Hausarzt"),
+            ("Guten Tag. Ich habe am Freitag um 14 Uhr einen Termin bei der Physiotherapie.", "Physiotherapie"),
+            ("Ich habe morgen um 9 Uhr einen Termin beim Zahnarzt.", "Zahnarzt"),
+            ("Hallo, ich hab am Montag um 8 Uhr einen Termin beim Augenarzt.", "Augenarzt"),
+        ]
+        for (text, title) in cases {
+            let before = toModel
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertEqual(toModel, before, "went to the model: \(text)")
+            XCTAssertEqual(chat.phase, .awaitingConsent, "\(text): \(chat.lastAssistantMessage ?? "")")
+            XCTAssertTrue(chat.currentProposal?.contains(title) == true, "\(text): \(chat.currentProposal ?? "")")
+            XCTAssertFalse(chat.currentProposal?.lowercased().contains("ich habe") == true, "\(text): \(chat.currentProposal ?? "")")
+            chat.reject()
+        }
+    }
+
+    func testR2_08_OtherSentencesKeepTheirWords() {
+        for text in ["ich habe morgen keine zeit", "kannst du mir helfen?", "bitte", "Ich habe einen Termin beim Zahnarzt vergessen",
+                     "zahnarzt morgen 9 uhr"] {
+            XCTAssertNil(Politeness.unwrapped(text), text)
+        }
+    }
+
+    func testR2_12_TheKindNamedFirstCountsForTheList() async {
+        sleep23to7()
+        let cases: [(String, [String])] = [
+            ("klausur statistik 4.1. 10 uhr, bio 7.1. 14 uhr", ["Klausur Statistik", "Klausur Bio"]),
+            ("prüfung mathe 12.1. 9 uhr, physik 14.1. 11 uhr", ["Prüfung Mathe", "Prüfung Physik"]),
+            ("vorlesung anatomie 8.1. 10 uhr und physiologie 9.1. 12 uhr", ["Vorlesung Anatomie", "Vorlesung Physiologie"]),
+            // Not shared: an ordinary appointment, a part with two words, no kind first.
+            ("klausur statistik 4.1. 10 uhr, zahnarzt 7.1. 14 uhr", ["Klausur Statistik", "Zahnarzt"]),
+            ("klausur statistik 4.1. 10 uhr, kino mit tom 7.1. 20 uhr", ["Klausur Statistik", "Kino mit Tom"]),
+            ("zahnarzt 4.1. 10 uhr, bio 7.1. 14 uhr", ["Zahnarzt", "Bio"]),
+        ]
+        for (text, titles) in cases {
+            guard let reading = SimpleEntry.read(text, now: now) else { XCTFail("not read: \(text)"); continue }
+            let read = reading.items.compactMap { item -> String? in if case .event(let t, _, _) = item { t } else { nil } }
+            XCTAssertEqual(read.map { $0.lowercased() }, titles.map { $0.lowercased() }, text)
+        }
+    }
+
+    func testR2_18_SubjectStaysInTheLearningTitle() async {
+        sleep23to7()
+        learningRoutine()
+        for (text, title) in [("lernen statistik morgen 9-13", "Statistik"), ("morgen 10-12 lernen für bio", "Bio"),
+                              ("übermorgen lernen mathe 14-16 uhr", "Mathe")] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertTrue(chat.currentProposal?.lowercased().contains(title.lowercased()) == true, "\(text): \(chat.currentProposal ?? chat.lastAssistantMessage ?? "")")
+            chat.reject()
+        }
+        // Without a subject the title stays the routine's.
+        for text in ["lernen morgen 9-13", "morgen lernen 10-12 uhr", "übermorgen 14-16 lernen"] {
+            let chat = chat()
+            await chat.process(userInput: text)
+            XCTAssertFalse(chat.currentProposal?.contains("als „") == true, "\(text): \(chat.currentProposal ?? chat.lastAssistantMessage ?? "")")
+            chat.reject()
+        }
+    }
+
+    func testR2_08_SmallerModelFirstForFifteenMinutesThenTheMainOneAgain() {
+        GeminiPause.clear()
+        let models = ["test-main", "test-small"]
+        XCTAssertEqual(GeminiModel.order(models, now: now), ["test-main", "test-small"], "never more than two requests")
+        GeminiPause.pause("test-main", now: now)
+        XCTAssertEqual(GeminiModel.order(models, now: now.addingTimeInterval(60)), ["test-small", "test-main"])
+        XCTAssertEqual(GeminiModel.order(models, now: now.addingTimeInterval(14 * 60)), ["test-small", "test-main"])
+        XCTAssertEqual(GeminiModel.order(models, now: now.addingTimeInterval(16 * 60)), ["test-main", "test-small"], "after 15 minutes the main model again")
+        XCTAssertEqual(GeminiModel.order(["only"], now: now).count, 2, "one model: one try more, still two")
+        GeminiPause.clear()
+    }
+
     // MARK: - Helpers
 
     /// A new empty database inside one test.

@@ -42,7 +42,11 @@ enum RoutineTalk {
               let routine = mentioned(in: text, modelContext: modelContext) else { return nil }
         let rest = EntryTalk.withoutTitle(text, routine.title)
         guard let (hour, minute, minutes) = clock(in: rest) else { return nil }
-        return once(routine, title: activity(in: rest) ?? routine.title, day: day, hour: hour, minute: minute, minutes: minutes ?? routine.durationMinutes, now: now)
+        // „lernen statistik morgen 9-13": the subject stays in the title (R2-18).
+        let subject = EntryTalk.meaningfulWords(in: rest.lowercased()).filter { !["sport", "training", "lernen", "uhr"].contains($0) }.prefix(2)
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        let detailed = subject.isEmpty ? nil : ([routine.title] + subject).joined(separator: " ")
+        return once(routine, title: activity(in: rest) ?? detailed ?? routine.title, day: day, hour: hour, minute: minute, minutes: minutes ?? routine.durationMinutes, now: now)
     }
 
     static func once(_ routine: Routine, title: String, day: Date, hour: Int, minute: Int, minutes: Int, now: Date = Date()) -> (text: String, json: String)? {

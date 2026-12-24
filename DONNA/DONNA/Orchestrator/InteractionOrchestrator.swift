@@ -235,6 +235,8 @@ final class InteractionOrchestrator {
             phase = .clarifying
             return
         }
+        // „schlafen 8-15 morgen": the usual sleep window, never an appointment (R2-07, R2-20).
+        if let sleep = SleepTalk.proposal(in: userInput, modelContext: modelContext) { return offer(sleep.text, sleep.json) }
         if let pending = pendingSwap {
             pendingSwap = nil
             if let reading = SwapTalk.resolve(userInput, pending: pending, modelContext: modelContext, now: now()) { return show(reading) }
@@ -316,6 +318,13 @@ final class InteractionOrchestrator {
         if AppRouter.shared.subject == nil, let reading = SimpleEntry.read(userInput, now: now()) {
             return offer(items: reading.items.map(SimpleEntry.json), unread: reading.unread)
         }
+        // „Können Sie mich bitte …": without the polite wrapping, if the rest reads completely (R2-08).
+        if AppRouter.shared.subject == nil, let plain = Politeness.unwrapped(userInput) {
+            if let reading = SimpleEntry.read(plain, now: now()), reading.unread.isEmpty {
+                return offer(items: reading.items.map(SimpleEntry.json), unread: [])
+            }
+            if case .task(let text, let json)? = TaskTalk.read(plain, now: now()) { return offer(text, json) }
+        }
 
         // What DONNA remembers is answered from the device, like the overviews.
         if MemoryNote.isQuestion(userInput) {
@@ -365,6 +374,7 @@ final class InteractionOrchestrator {
         }
 
         let rawResponse: String
+        let budgetStart = GeminiBudget.sent
         do {
             rawResponse = try await assistantClient.send(
                 contextJSON: contextJSON,
@@ -409,7 +419,7 @@ final class InteractionOrchestrator {
         // B2 tone check: on-device classifier (Mac with Apple Intelligence only); a flagged
         // reply is rewritten by Gemini. Any failure keeps the original text.
         var reviewed = parsed
-        if !Swift.Task.isCancelled, await ToneFilter.hasPressure(parsed.content),
+        if !Swift.Task.isCancelled, GeminiBudget.sent - budgetStart < GeminiBudget.perSentence, await ToneFilter.hasPressure(parsed.content),
            let gentle = try? await assistantClient.rewriteGently(parsed.content) {
             #if DEBUG
             print("[DEBUG] ToneFilter: rewrote \"\(parsed.content)\" -> \"\(gentle)\"")
@@ -705,7 +715,8 @@ final class InteractionOrchestrator {
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry, now: now()) != nil { return true }
         if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) || UndoTalk.isTakeBack(text) { return true }
         if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext, now: now()) != nil || TaskTalk.read(text, now: now()) != nil { return true }
-        if SimpleEntry.read(text, now: now()) != nil { return true }
+        if SimpleEntry.read(text, now: now()) != nil || SleepTalk.proposal(in: text, modelContext: modelContext) != nil { return true }
+        if let plain = Politeness.unwrapped(text), SimpleEntry.read(plain, now: now()) != nil { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext, now: now()) else { return false }
         return EntryTalk.change(in: text, for: entry, now: now()) != nil
     }

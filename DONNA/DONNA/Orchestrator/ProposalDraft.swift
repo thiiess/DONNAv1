@@ -299,7 +299,7 @@ struct ProposalDraft {
                 ? "Routine „\(name)“ künftig\(rhythmText), \(durationMinutes) Minuten. Nach der Uhrzeit\(part) frage ich dich am Tag davor."
                 : "Routine „\(name)“ künftig\(rhythmText) um \(Self.clock(start)) Uhr, \(durationMinutes) Minuten."
         case .sleep:
-            return "Schlaffenster von \(Self.clock(start)) bis \(Self.clock(end)) Uhr."
+            return "Schlafzeit für jeden Tag: \(Self.clock(start)) bis \(Self.clock(end)) Uhr."
         }
     }
 

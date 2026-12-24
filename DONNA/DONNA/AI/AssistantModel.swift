@@ -82,29 +82,37 @@ struct GeminiModel: AssistantModel {
         return try Self.extractText(from: data)
     }
 
-    /// On overload (429/5xx) or a network error such as a timeout it moves on to the next
-    /// model, and tries the last one twice more after a pause (2 s, 5 s): Google's 503 spikes usually last
-    /// seconds and can hit both models. Other errors are thrown at once, and a cancelled
-    /// request is never retried.
+    /// At most two requests (R2-08): on overload (429/5xx) or a network error such as a timeout
+    /// it moves on to the other model at once. After the main model failed that way, the smaller
+    /// one goes first for 15 minutes (`GeminiPause`). Other errors are thrown at once, and a
+    /// cancelled request is never retried.
     private func performWithFallback(bodyData: Data, apiKey: String) async throws -> Data {
         var lastError: Error = AssistantError.invalidURL
-        let available = models.filter { !GeminiQuota.isUsedUp($0) }
-        let candidates = available.isEmpty ? models.suffix(1) : available[...]
-        let attempts = Array(candidates + candidates.suffix(1) + candidates.suffix(1))
+        let attempts = Self.order(models)
         for (index, model) in attempts.enumerated() {
             do {
-                return try await Self.perform(model: model, bodyData: bodyData, apiKey: apiKey, timeout: index == 0 ? 15 : 20)
+                GeminiBudget.note()
+                return try await Self.perform(model: model, bodyData: bodyData, apiKey: apiKey, timeout: 15)
             } catch let error as AssistantError {
                 lastError = error
                 if GeminiQuota.isDailyLimit(error) { GeminiQuota.markUsedUp(model) }
+                if Self.isRetryable(error), model == models.first { GeminiPause.pause(model) }
                 guard index < attempts.count - 1, Self.isRetryable(error), !Swift.Task.isCancelled else { throw error }
                 #if DEBUG
                 print("[DEBUG] GeminiModel: \(model) failed (\(error)), trying \(attempts[index + 1])")
                 #endif
-                if attempts[index + 1] == model { try await Swift.Task.sleep(for: .seconds(index == attempts.count - 2 ? 5 : 2)) }
+                if attempts[index + 1] == model { try await Swift.Task.sleep(for: .seconds(1)) }
             }
         }
         throw lastError
+    }
+
+    /// Which models are asked, in order, at most two. The main model waits while it is paused.
+    static func order(_ models: [String], now: Date = Date()) -> [String] {
+        let available = models.filter { !GeminiQuota.isUsedUp($0, now: now) }
+        var order = available.isEmpty ? Array(models.suffix(1)) : available
+        if order.count > 1, GeminiPause.isPaused(order[0], now: now) { order = Array(order.dropFirst()) + [order[0]] }
+        return order.count == 1 ? [order[0], order[0]] : Array(order.prefix(2))
     }
 
     static func isRetryable(_ error: AssistantError) -> Bool {
@@ -165,6 +173,27 @@ struct GeminiModel: AssistantModel {
               !text.isEmpty else { throw AssistantError.malformedResponse }
         return text
     }
+}
+
+/// After a timeout or overload the main model sits out for 15 minutes; the smaller one goes first.
+/// In memory only: a new start of the app tries the main model again.
+enum GeminiPause {
+    static let length: TimeInterval = 15 * 60
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var until: [String: Date] = [:]
+
+    static func pause(_ model: String, now: Date = Date()) { lock.withLock { until[model] = now.addingTimeInterval(length) } }
+    static func isPaused(_ model: String, now: Date = Date()) -> Bool { lock.withLock { (until[model] ?? .distantPast) > now } }
+    static func clear() { lock.withLock { until = [:] } }
+}
+
+/// Requests that actually left for Gemini, so one sentence never spends more than two.
+enum GeminiBudget {
+    static let perSentence = 2
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var count = 0
+    static func note() { lock.withLock { count += 1 } }
+    static var sent: Int { lock.withLock { count } }
 }
 
 /// The free tier allows the better model only about 20 requests a day. Once Google says so,

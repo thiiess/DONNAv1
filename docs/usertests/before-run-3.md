@@ -10,7 +10,7 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - [x] Phase 2: Nie der falsche Eintrag (R2-01, R2-02, R2-05)
 - [x] Phase 3: Eine offene Karte korrigieren (R2-04, R2-06, R2-11)
 - [x] Phase 4: Ehrliche und sichere Antworten vom Gerät (R2-03, R2-09, R2-19, R2-21, R2-14)
-- [ ] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
+- [x] Phase 5: Schlaf, höfliche Sätze, Tempo (R2-07, R2-20, R2-08, R2-12, R2-18)
 - [ ] Phase 6: Kleinigkeiten (R2-13, R2-15, R2-22)
 - [ ] Abschluss: Sätze aus Lauf 1 und 2 noch einmal, Bericht fertig
 
@@ -66,3 +66,23 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-2.md`. Lauf 3 ist **nicht** ge
 - R2-21: „lösch alles was du über mich weißt“, „vergiss alles über mich“, „lösche alle daten die du von mir gespeichert hast“. Nicht gefangen: „lösch alles am freitag“, „vergiss den zahnarzt nicht“, „lösch den termin über mittag“.
 - R2-19: „Wie mache ich die Schrift größer?“, „kann man die schrift größer machen“, „ich brauche größere schrift“. Nicht gefangen: „text für die rede schreiben morgen“, „großer einkauf samstag“, „schriftliche prüfung am 4.1. 10 uhr“.
 - R2-14: Offline-Text ohne Systemtext, mit „nicht gespeichert“, keine Wiederholung ohne Internet.
+
+## Phase 5: Schlaf, höfliche Sätze, Tempo
+
+**R2-07 und R2-20 „schlafen 8-15 morgen“ wurde der Termin „Schlafen“.** Ursache: Das Gerät las jeden Satz mit Uhrzeit als Termin, auch Schlaf. Lösung: Ein Satz über Schlafen mit einer Zeitspanne (`SleepTalk`) wird eine Karte für die Schlafzeit: „Deine Schlafzeit auf 08:00–15:00 Uhr ändern? Das gilt dann für jeden Tag. Eine Schlafzeit nur für einen Tag gibt es nicht. Bisher: 23:00–07:00 Uhr.“ Kein neues Datenmodell, es ist die bestehende Schlafzeit. Die Nachricht bleibt auf dem Gerät.
+
+**R2-08 Höfliche Sätze gingen ans Modell.** Ursache: „Ich habe am Dienstag um 10:30 Uhr einen Termin beim Hausarzt, Dr. Meier.“ passt nicht zu den Regeln des Geräts. Lösung: `Politeness` nimmt nur ganz bestimmte Hüllen ab („Guten Tag.“, „Ich habe … einen Termin beim …“, „Können Sie mich bitte … erinnern?“, „bitte“/„danke“ am Ende). Nur wenn der Rest dann ganz gelesen wird, gibt es eine Karte, sonst geht der Satz den alten Weg. Erinnerungen in der Höflichkeitsform („Können Sie mich bitte morgen um 9 an … erinnern?“) liest das Gerät auch danach noch nicht, die gehen weiter ans Modell (offen).
+
+**R2-08 Tempo.** Ursache: Bis zu vier Versuche mit Pausen von 2 und 5 Sekunden, und das große Modell kam immer zuerst, auch wenn es gerade überlastet war. Lösung: Höchstens zwei Anfragen pro Satz. Hat das große Modell eine Zeitüberschreitung oder ist überlastet, kommt sofort das kleine, und für die nächsten 15 Minuten fragt DONNA zuerst das kleine (`GeminiPause`). Danach wieder das große. Die zweite Anfrage für „Vorschlag ohne Daten“ und die Umformulierung durch den Tonfilter fallen weg, wenn schon zwei Anfragen verbraucht sind. Statt einer Karte ohne Daten fragt DONNA dann nach.
+
+**R2-12 „klausur statistik 4.1. 10 uhr, bio 7.1. 14 uhr“ ergab „Bio“.** Lösung: Die Art des ersten Teils (Klausur, Prüfung, Vorlesung, Schicht …) gilt für jeden Teil, der nur aus einem Wort besteht: „Klausur Bio“. Gewöhnliche Termine („zahnarzt“, „kino mit tom“) bleiben, wie sie sind.
+
+**R2-18 „lernen statistik morgen 9-13“ ergab „Lernen“.** Lösung: Das Fach bleibt im Titel: „„Lernen Statistik“ als „Lernen“ nur am …“. Es zählt weiter zur Routine.
+
+**Wie getestet:** `testR2_07` und `testR2_12` in `PersonaRun2Tests` grün ohne `XCTExpectFailure`. Neu in `BeforeRun3Tests`:
+- R2-07/R2-20: „schlafen 8-15 morgen“, „ich schlaf tagsüber von 7 bis 14 uhr“, „morgen penne ich von 9 bis 16 uhr“, „schlafzeit 0-8“: Karte mit „jeden Tag“, nie das Modell, nach Bestätigen eine neue Schlafzeit und kein Termin. Nicht gefangen: „mittagsschlaf morgen 13-14 uhr“, „schlafanzug kaufen morgen“, „ich konnte nicht schlafen“, „wann schlafe ich morgen?“, „ich hab heute von 1 bis 6 schlecht geschlafen“.
+- R2-08: Karls Hausarzt-Satz, „Guten Tag. Ich habe am Freitag um 14 Uhr einen Termin bei der Physiotherapie.“, „Ich habe morgen um 9 Uhr einen Termin beim Zahnarzt.“, „Hallo, ich hab am Montag um 8 Uhr einen Termin beim Augenarzt.“: Karte auf dem Gerät. Bleiben unverändert: „ich habe morgen keine zeit“, „kannst du mir helfen?“, „bitte“, „Ich habe einen Termin beim Zahnarzt vergessen“. Modellwahl: normal groß dann klein, nach einem Ausfall 15 Minuten klein dann groß, danach wieder groß; nie mehr als zwei.
+- R2-12: Statistik/Bio, Mathe/Physik, Anatomie/Physiologie. Nicht geteilt: Zahnarzt neben Klausur, „kino mit tom“, kein Art-Wort vorne.
+- R2-18: „lernen statistik morgen 9-13“, „morgen 10-12 lernen für bio“, „übermorgen lernen mathe 14-16 uhr“ behalten das Fach. Ohne Fach bleibt „Lernen“.
+- Ganze Testreihe: 429 bestanden, 0 fehlgeschlagen, 8 übersprungen. Mac und iOS-Simulator bauen.
+

@@ -38,13 +38,36 @@ enum SimpleEntry {
         guard !t.isEmpty, !text.trimmingCharacters(in: .whitespaces).hasSuffix("?"), !DayWords.isRecurring(text),
               !words(of: t).contains(where: blocked.contains) else { return nil }
         let parts = self.parts(of: t, now: now)
-        let items = parts.compactMap { if case .item(let i) = $0 { i } else { nil } }
+        let items = sharingKind(parts.compactMap { if case .item(let i) = $0 { i } else { nil } })
         let unread = parts.compactMap { if case .unread(let s) = $0 { s } else { nil } }
         // A lone thing to do goes the existing way; next to an appointment it joins the card.
         guard items.contains(where: { !$0.isTodo }) else { return nil }
         if items.count == 1, unread.isEmpty { return Reading(items: items, unread: []) }
         if items.count >= 2 { return Reading(items: items, unread: unread) }
         return nil
+    }
+
+    /// „klausur statistik 4.1., bio 7.1. und orga 11.1.": the kind named first counts for every
+    /// part that is a single word (run 2, R2-12). „Klausur Bio", never just „Bio".
+    private static let kinds: Set<String> = ["klausur", "prüfung", "vorlesung", "seminar", "tutorium", "übung", "referat", "präsentation",
+                                             "schicht", "nachtschicht", "frühschicht", "spätschicht", "probe", "training"]
+    /// „zahnarzt 7.1." next to an exam stays its own appointment.
+    private static let ownAppointments: Set<String> = ["friseur", "kino", "essen", "meeting", "termin", "party", "geburtstag", "besuch", "treffen",
+                                                       "physio", "physiotherapie", "therapie", "therapeut", "yoga", "gym", "sport", "fußball", "date",
+                                                       "konzert", "theater", "einkaufen", "arbeit", "frühstück", "mittagessen", "abendessen", "kita", "schule"]
+    private static func isOwnAppointment(_ word: String) -> Bool {
+        ownAppointments.contains(word) || ["arzt", "ärztin", "doktor", "praxis", "amt", "bank", "werkstatt"].contains { word.hasSuffix($0) }
+    }
+
+    static func sharingKind(_ items: [Item]) -> [Item] {
+        guard items.count >= 2, case .event(let first, _, _) = items[0] else { return items }
+        let words = first.split(separator: " ")
+        guard words.count >= 2, let kind = words.first, kinds.contains(kind.lowercased()) else { return items }
+        return items.enumerated().map { index, item in
+            guard index > 0, case .event(let title, let start, let end) = item, !title.contains(" "), !kinds.contains(title.lowercased()),
+                  !isOwnAppointment(title.lowercased()) else { return item }
+            return .event("\(kind) \(title)", start, end)
+        }
     }
 
     /// The message split at every clear entry; what lies between is one unread part each.

@@ -251,10 +251,14 @@ final class InternalAssistantClient {
         // The [PROPOSAL] format is enforced by the instruction above, never by a trailing
         // model turn: Gemini rejects that with HTTP 400.
         turns.append(.init(isUser: true, text: currentUserText))
+        let budgetStart = GeminiBudget.sent
         var rawText = try await model.answer(
             ModelRequest(system: Self.systemPrompt, turns: turns, schema: Self.responseSchema))
         // Now and then the model describes a proposal and leaves its data out. The card would
         // look fine and fail on „Bestätigen", so it is asked once more; after that the user is.
+        if Self.isProposalWithoutData(rawText), GeminiBudget.sent - budgetStart >= GeminiBudget.perSentence {
+            return "[CLARIFICATION] Das habe ich nicht ganz verstanden. Sag mir bitte noch einmal, was ich eintragen soll und wann."
+        }
         if Self.isProposalWithoutData(rawText) {
             turns.append(.init(isUser: false, text: rawText))
             turns.append(.init(isUser: true, text: "Das Feld proposal war leer. Gib dieselbe Antwort noch einmal, mit vollständig ausgefülltem proposal."))
