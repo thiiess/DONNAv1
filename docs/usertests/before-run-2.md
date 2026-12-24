@@ -16,8 +16,11 @@ Stand: 24.12.2026. Grundlage: `docs/usertests/run-1.md`. Lauf 2 ist **nicht** ge
 - [x] Letzte Fixes, Teil 3: Fehler bei „aber/dafür“ (SwapTalk)
 - [x] Letzte Fixes, Teil 4: größte Schrift
 - [x] Letzte Fixes, Teil 5: R1-11, R1-15, R1-18, Überschneidungen bei neuer Uhrzeit
+- [x] Drei Fixes vor Lauf 2, Teil 1: Sterne nach einem Fund
+- [x] Drei Fixes vor Lauf 2, Teil 2: Nichts aus einer Nachricht geht verloren
+- [x] Drei Fixes vor Lauf 2, Teil 3: Wackliger Test
 
-Am Ende: 343 Tests grün, Mac- und iPhone-Simulator-Build gelingen. Keine echte Gemini-Anfrage bei den letzten Fixes.
+Am Ende: 367 Tests grün (dreimal hintereinander die ganze Suite), Mac- und iPhone-Simulator-Build gelingen. Keine echte Gemini-Anfrage.
 
 ## Alle Befunde aus Lauf 1
 
@@ -124,9 +127,48 @@ Siehe R1-12. Kalender und Aufgaben angesehen: lesbar. Bleibt: Im Kalendertag üb
 
 R1-11, R1-15, R1-18 und die neue Uhrzeit einer Routine: siehe oben. R1-16, R1-20 und R1-23 bleiben wie verlangt.
 
-### Ein wackliger Test
+## Drei Fixes vor Lauf 2
 
-`RoutineSetupTests.testSeveralFromOnboardingAndLeaving` schlug einmal in der ganzen Suite fehl und lief allein und beim zweiten Mal durch. Vermutlich teilen sich parallel laufende Tests einen Eintrag in den `UserDefaults`. Nicht behoben.
+Jeder Fehler wurde zuerst mit einem Test nachgestellt, der fehlschlug. Erst danach wurde der Code geändert.
+
+### 1. Sterne nach einem Fund
+
+**Was falsch war:** Nach dem Einsammeln eines Funds blieben die Sterne je Routine bis Montag stehen. Und: Hatte die Woche ihr Licht schon ganz gegeben, brachten weitere Routinen bis Montag kein Licht mehr. Beides stimmte mit dem Lesen des Codes überein.
+
+**Was jetzt gilt:**
+- Ein Fund mitten in der Woche beginnt einen neuen Abschnitt. Die Sterne je Routine fangen bei null an. Es zählt, was nach dem Fund abgehakt wurde (nach der Uhrzeit des Abhakens). Die Ziele bleiben gleich.
+- Eine Woche gibt die Summe ihrer Abschnitte, jeder Abschnitt höchstens ein volles Licht. Routinen nach einem Fund machen sofort Licht für den nächsten. Überschuss wird weiter mitgenommen.
+- Am Montag fängt alles neu an, wie bisher. Wochen ohne Fund und alte Funde ohne Datum zählen wie bisher. „Was sein muss“ folgt derselben Regel.
+- Das Licht geht nie zurück. Wird eine alte Erledigung nach dem Fund zurückgenommen und wieder abgehakt, gibt das kein Licht doppelt.
+- Gespeicherte Wochen (`skylight_`) bleiben gültig, keine Daten gehen verloren.
+- Der Himmel-Bildschirm liest die Daten jetzt laufend. Er zeigt den neuen Stand, sobald die Animation geschlossen ist.
+- Unverändert: die Sterne im Himmelsbild und im Widget, PlanFit, Check-in und Wochenrückblick (zählen weiter die ganze Woche). Kein neues „x von y“.
+
+**Wie geprüft:** 14 neue Tests (`SkySectionTests`): Fund am Freitag und danach zwei Routinen, Fund mit Überschuss, Fund zum Teil aus der letzten Woche, zwei Funde in einer Woche, Erledigungen vor und nach dem Fund am selben Tag, Zurücknehmen und wieder Abhaken, Montag nach einem Fund, gelöschte Routine, Erholungstag, „Muss sein“, alte Funde, gespeicherte Wochen, PlanFit. Bilder im Simulator: `before-run-2/sky-vor-fund.png` (volles Licht, Karte „Etwas Neues für deinen Himmel“) und `before-run-2/sky-nach-fund.png` (Sterne wieder bei null, ein Stern für Sport nach dem Fund, das Licht behält den Überschuss). Dafür gibt es den Demo-Schalter `-donna_skyweek before|after` (nur in DEBUG).
+
+**Bleibt (Randfall):** Wird nach einem Fund eine Erledigung von *vor* dem Fund zurückgenommen, geht das Licht nicht zurück. Die nächste neue Erledigung füllt dann aber zuerst diese Lücke, statt das Licht wachsen zu lassen. Selten, aber möglich.
+
+### 2. Nichts aus einer Nachricht geht verloren
+
+**Was falsch war:** Bei „zahnarzt mi 8:30 und milch kaufen“ lieferte Gemini nur den Zahnarzt, und „milch kaufen“ verschwand. Das Gerät nannte übrig gebliebene Teile nur, wenn sie einen Tag oder eine Zahl enthielten. Dazu kamen zwei weitere Fehler: „milch kaufen und zahnarzt mi 8:30“ wurde zu „Milch kaufen Zahnarzt“ zusammengezogen, und Teile mit Komma („paket abholen, mama anrufen, …“) flossen zu einem langen Titel zusammen.
+
+**Was jetzt gilt:**
+- Klare Dinge zum Erledigen ohne Datum werden eine Aufgabe ohne Datum auf derselben Karte, auf dem Gerät gelesen: „milch kaufen“, „steuer machen“, „mama anrufen“. Erkannt am letzten Wort (kaufen, abholen, anrufen, machen, …).
+- Stehen sie neben einem klaren Termin, macht das Gerät die ganze Karte selbst, ohne Gemini. „milch kaufen“ allein geht weiter den bisherigen Weg.
+- Ein Ort direkt nach dem Termin gehört zum Termin: „zahnarzt mi 8:30 in der osterstraße“ trägt „Osterstraße“ als Ort ein, wenn der Termin noch keinen hat. Er wird keine Aufgabe.
+- Alles andere mit echtem Inhalt steht auf der Karte als „nicht verstanden“. Füllwörter („bitte“, „danke“, „ok“) und Teile, die der Vorschlag schon abdeckt, nicht.
+
+**Wie geprüft:** 9 neue Tests (`LeftoverTests`), darunter „milch kaufen und zahnarzt mi 8:30“, „paket abholen, mama anrufen, zahnarzt mi 8:30“, „ich hab morgen um 10 zahnarzt“ (kein falscher Rest), „zahnarzt mi 8:30 in der osterstraße“ und der ganze Weg bis zur gespeicherten Aufgabe ohne Datum. Die 30 Alltagssätze (`EverydaySentencesTests`) sind unverändert grün.
+
+### 3. Wackliger Test
+
+**Was falsch war:** Bestätigt. Die Testklassen laufen parallel in eigenen Prozessen. Alle teilen sich `UserDefaults.standard`, also den Speicher der App selbst (auf dem Mac auch Thies' echte Einstellungen). `RoutineSetupTests`, `PersonaTests` und `BeforeRun2Tests` schrieben gleichzeitig dieselben Wünsche aus der Einrichtung (`donna_routine_wishes`). Der laufende Stand der Einrichtung (`donna_routine_setup`) hatte dasselbe Problem.
+
+**Was jetzt gilt:** Beides liegt jetzt an einer Stelle (`RoutineSetup.defaults`). In der App ist das wie bisher `UserDefaults.standard`. Während Tests hat jeder Prozess einen eigenen, leeren Speicher. Dessen Dateien werden beim nächsten Testlauf aufgeräumt.
+
+**Wie geprüft:** Ein neuer Test stellt den Fehler nach: Er schlug mit dem alten Speicher fehl und läuft mit dem neuen durch. Danach lief die ganze Suite dreimal hintereinander grün, ohne einen Fehlschlag.
+
+**Fehler von mir:** Der erste Commit dazu (`ca98e06`) baute für das iPhone nicht (eine Mac-Funktion ohne `#if os(macOS)`). Er stand einige Minuten auf GitHub. Der nächste Commit (`e1f7bef`) behebt das, beide Builds und alle Tests sind grün.
 
 ## Nicht von mir, nicht eingecheckt
 
