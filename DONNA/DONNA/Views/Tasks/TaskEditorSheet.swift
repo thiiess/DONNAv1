@@ -15,6 +15,7 @@ struct TaskEditorSheet: View {
     @State private var blockedBy: UUID?
     /// Set for „irgendwann bis due“.
     @State private var windowStart: Date?
+    @State private var showsMore: Bool
     @Query private var allTasks: [DONNATask]
     @Query private var events: [CalendarEvent]
 
@@ -28,6 +29,8 @@ struct TaskEditorSheet: View {
         _blockedBy = State(initialValue: task?.blockedByTaskId)
         _windowStart = State(initialValue: task?.dueDate == nil ? nil : task?.windowStart)
         _priority = State(initialValue: task?.priority ?? .none)
+        // Editing: what differs from the default is visible right away.
+        _showsMore = State(initialValue: task.map { $0.priority != .none || $0.blockedByTaskId != nil || !($0.notes ?? "").isEmpty } ?? false)
         if let date = task?.dueDate {
             // A date-only task gets a sensible time, in case one is added now.
             _due = State(initialValue: task?.dueTimeIncluded == true
@@ -54,10 +57,20 @@ struct TaskEditorSheet: View {
         ) {
             EditorTitleField(prompt: "Was ist zu tun?", text: $title)
             dateSection
-            prioritySection
-            waitingSection
-            EditorNotesField(text: $notes)
+            EditorMoreOptions(summary: moreSummary, isOpen: $showsMore) {
+                prioritySection
+                waitingSection
+                EditorNotesField(text: $notes)
+            }
         }
+    }
+
+    /// What „Mehr Optionen" holds, in plain words.
+    private var moreSummary: String {
+        var parts = [priority == .none ? "Ohne Priorität" : "Priorität \(priority.label.lowercased())"]
+        if let blocker { parts.append("wartet auf „\(blocker.title)“") }
+        if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append("mit Notiz") }
+        return parts.joined(separator: ", ")
     }
 
     private var dateSection: some View {

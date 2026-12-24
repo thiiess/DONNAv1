@@ -37,7 +37,9 @@ struct QuickReplyBar: View {
                 .padding(.horizontal, DS.Spacing.horizontal)
             }
             // Fixed height, not fixedSize: see BriefingCardView for what that breaks.
-            .frame(height: 36)
+            // 44: the chips' own minimum height (R1-13); larger text is capped so they stay whole.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(height: 44)
             .padding(.top, 10)
         }
     }

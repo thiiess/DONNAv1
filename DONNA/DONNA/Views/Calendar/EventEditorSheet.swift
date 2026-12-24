@@ -35,6 +35,7 @@ struct EventEditorSheet: View {
     @State private var isLocked: Bool
     @State private var rhythm: Repeat
     @State private var prepMinutes: Int
+    @State private var showsMore: Bool
 
     /// `initialDate` anchors a new event to the day on screen, at the next full hour.
     init(event: CalendarEvent? = nil, initialDate: Date = .now) {
@@ -49,6 +50,11 @@ struct EventEditorSheet: View {
         _isLocked = State(initialValue: event?.isLocked ?? false)
         _rhythm = State(initialValue: event?.isAnnual == true ? .yearly : .never)
         _prepMinutes = State(initialValue: event?.prepTimeMinutes ?? 0)
+        // Editing: what differs from the default is visible right away.
+        _showsMore = State(initialValue: event.map { e in
+            !(e.location ?? "").isEmpty || !(e.notes ?? "").isEmpty || (e.prepTimeMinutes ?? 0) > 0
+                || e.isAnnual || e.seriesID != nil || e.isLocked
+        } ?? false)
         let wholeDay = event.map { $0.isAnnual || $0.spansWholeDay } ?? false
         _isAllDay = State(initialValue: wholeDay)
         // A whole-day entry gets a sensible time, in case it is given one now.
@@ -180,6 +186,7 @@ struct EventEditorSheet: View {
                 }
             }
 
+            EditorMoreOptions(summary: moreSummary, isOpen: $showsMore) {
             PlaceField(place: $place)
 
             EditorSection("Wiederholen") {
@@ -203,7 +210,23 @@ struct EventEditorSheet: View {
             }
 
             EditorNotesField(text: $notes)
+            }
         }
+    }
+
+    /// What „Mehr Optionen" holds, in plain words: „Ohne Ort, einmalig, ohne Vorbereitung".
+    private var moreSummary: String {
+        let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = [typed.isEmpty ? "Ohne Ort" : typed]
+        switch rhythm {
+        case .never: parts.append(event?.seriesID != nil ? "Teil einer Serie" : "einmalig")
+        case .series(let recurrence): parts.append(recurrence.label.lowercased())
+        case .yearly: parts.append("jedes Jahr")
+        }
+        if !wholeDay && !isSeries { parts.append(prepMinutes == 0 ? "ohne Vorbereitung" : "\(prepMinutes) Minuten Vorbereitung") }
+        if isLocked && !isYearly { parts.append("fest") }
+        if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append("mit Notiz") }
+        return parts.joined(separator: ", ")
     }
 
     /// Whole-day events cannot be a series.

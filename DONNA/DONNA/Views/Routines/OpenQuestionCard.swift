@@ -9,6 +9,7 @@ struct OpenQuestionCard: View {
     @State private var router = AppRouter.shared
     @State private var picked: RoutineOccurrence?
     @AppStorage(EveningRecap.closedKey) private var recapClosedOn = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.everyMinute) { context in
@@ -32,8 +33,16 @@ struct OpenQuestionCard: View {
         .sheet(item: $picked) { OccurrenceTimeSheet(occurrence: $0) }
     }
 
+    /// Whether the card has something to ask right now (TopCard shows nothing else then).
+    static func hasContent(occurrences: [RoutineOccurrence], closedOn: String, focus: UUID?, now date: Date) -> Bool {
+        let now = clock(date)
+        if focus == nil, EveningRecap.current(in: occurrences, closedOn: closedOn, settings: NotificationSettings(defaults: .standard), now: now) != nil { return true }
+        if !MustCard.items(in: occurrences, now: now).isEmpty { return true }
+        return OpenQuestion.next(in: occurrences, focus: focus, now: now) != nil
+    }
+
     /// `-donna_recap YES` in demo mode: it is a quarter to nine in the evening.
-    private static func clock(_ now: Date) -> Date {
+    static func clock(_ now: Date) -> Date {
         #if DEBUG
         if TestEnvironment.isDemo, UserDefaults.standard.bool(forKey: "donna_recap") {
             return Calendar.current.date(bySettingHour: 20, minute: 45, second: 0, of: now) ?? now
@@ -43,7 +52,15 @@ struct OpenQuestionCard: View {
     }
 
     private func frame(_ content: some View) -> some View {
-        content
+        // Largest text (R1-12): the card scrolls inside a bounded height, so the question is
+        // never cut off and the chat's text field stays on screen.
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView { content.fixedSize(horizontal: false, vertical: true) }
+        }
+            .frame(maxHeight: typeSize.isAccessibilitySize ? 360 : nil)
+            // Still very large, but the whole question fits without scrolling.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(16)
             .frame(maxWidth: 560, alignment: .leading)
             .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))
@@ -153,6 +170,28 @@ struct OccurrenceTimeSheet: View {
             }
             PlaceField(place: $place)
             Text("Gilt nur für dieses Mal. Die Routine bleibt, wie sie ist.").font(.caption).foregroundStyle(DS.Colors.textTertiary)
+        }
+    }
+}
+
+/// At most one card above a list (run 1, R1-19): first what waits for an answer (the routine
+/// question, then a hint for this tab), the find of the week only when nothing else is there.
+struct TopCard: View {
+    let tab: AppTab
+    @Query private var occurrences: [RoutineOccurrence]
+    @Query(filter: #Predicate<ChatMessage> { $0.tabRaw != nil && $0.actionsJSON != nil }) private var hints: [ChatMessage]
+    @AppStorage(EveningRecap.closedKey) private var recapClosedOn = ""
+    @State private var router = AppRouter.shared
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            if OpenQuestionCard.hasContent(occurrences: occurrences, closedOn: recapClosedOn, focus: router.focusedOccurrence, now: context.date) {
+                OpenQuestionCard()
+            } else if hints.contains(where: { $0.tabRaw == tab.rawValue && HintPayload(message: $0) != nil }) {
+                HintCard(tab: tab)
+            } else {
+                WeekFindCard()
+            }
         }
     }
 }

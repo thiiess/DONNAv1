@@ -23,10 +23,8 @@ struct RoutineListView: View {
                     List {
                         // One row: empty ones would leave gaps.
                         VStack(spacing: 0) {
-                            WeekFindCard()
                             LearnBar()
-                            HintCard(tab: .routines)
-                            OpenQuestionCard()
+                            TopCard(tab: .routines)
                         }
                             .padding(.horizontal, -DS.Spacing.horizontal)
                             .donnaListRow()

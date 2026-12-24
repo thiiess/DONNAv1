@@ -28,6 +28,9 @@ struct RoutineEditorSheet: View {
     @State private var kindChosen: Bool
     @State private var interval: Int
     @State private var extras: [Date]
+    /// The user picked the area; the title no longer does.
+    @State private var categoryChosen: Bool
+    @State private var showsMore: Bool
 
     init(routine: Routine? = nil) {
         self.routine = routine
@@ -44,6 +47,12 @@ struct RoutineEditorSheet: View {
         _kindChosen = State(initialValue: routine != nil)
         _interval = State(initialValue: routine.map { $0.intervalDays > 1 ? $0.intervalDays : 7 } ?? 7)
         _extras = State(initialValue: (routine?.extraTimes ?? []).compactMap { cal.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: .now) })
+        _categoryChosen = State(initialValue: routine != nil)
+        // Editing: what differs from the default is visible right away.
+        _showsMore = State(initialValue: routine.map { r in
+            r.kind != .suggested(for: r.title) || r.durationMinutes != (r.kind == .build ? 30 : 5)
+                || r.category != DayAdvisor.category(of: r.title) || !r.extraTimes.isEmpty
+        } ?? false)
         if let routine, routine.kind == .due, let open = routine.occurrences.filter({ $0.status == .scheduled }).map(\.scheduledDate).min() { _start = State(initialValue: open) }
         switch routine?.frequency {
         case .weekdays: _rhythm = State(initialValue: .weekdays)
@@ -70,48 +79,36 @@ struct RoutineEditorSheet: View {
             onSave: save
         ) {
             EditorTitleField(prompt: "Wie heißt die Routine?", text: $title)
-
                 .onChange(of: title) { _, new in
-                    if !kindChosen { withAnimation(DS.animation) { kind = .suggested(for: new) } }
+                    // Kind and area follow the name until the user picks them („Kreatin" = Muss sein).
+                    withAnimation(DS.animation) {
+                        if !kindChosen { kind = .suggested(for: new) }
+                        if !categoryChosen { category = DayAdvisor.category(of: new) }
+                    }
                 }
 
-            EditorSection("Art") {
-                ChipRow(options: RoutineKind.allCases, label: \.title, selection: Binding(get: { kind }, set: { kind = $0; kindChosen = true }))
-                Text(kind.explanation).font(.caption).foregroundStyle(DS.Colors.textTertiary)
-            }
-            .onChange(of: kind) { _, new in kindChanged(to: new) }
-
-            EditorSection("Wann") {
+            EditorSection("Wie oft") {
                 if kind == .due {
                     StepperRow(label: "Alle \(interval) Tage", value: $interval, range: 2...365, step: 1)
                     ChipRow(options: [3, 7, 14, 30], label: { $0 == 7 ? "1 Woche" : $0 == 14 ? "2 Wochen" : $0 == 30 ? "1 Monat" : "\($0) Tage" }, selection: $interval)
                     DatePicker("Nächstes Mal", selection: $start, displayedComponents: .date)
                 } else {
-                ChipRow(options: Rhythm.allCases, label: \.rawValue, selection: $rhythm)
-                if rhythm == .custom {
-                    HStack(spacing: 6) {
-                        ForEach(Routine.weekdayOrder, id: \.self) { day in
-                            dayButton(day)
+                    ChipRow(options: Rhythm.allCases, label: \.rawValue, selection: $rhythm)
+                    if rhythm == .custom {
+                        HStack(spacing: 6) {
+                            ForEach(Routine.weekdayOrder, id: \.self) { day in
+                                dayButton(day)
+                            }
                         }
                     }
+                    if rhythm == .everyOther { DatePicker("Ab", selection: $start, displayedComponents: .date) }
                 }
-                if rhythm == .everyOther { DatePicker("Ab", selection: $start, displayedComponents: .date) }
-                }
+            }
+
+            EditorSection("Wann") {
                 ChipRow(options: kind == .build ? Timing.allCases : [.fixed, .none], label: \.rawValue, selection: $timing.animation())
                 if hasTime {
                     DatePicker("Um", selection: $time, displayedComponents: .hourAndMinute)
-                    if kind != .due {
-                        ForEach(extras.indices, id: \.self) { index in
-                            HStack {
-                                DatePicker("Und um", selection: Binding(get: { extras.indices.contains(index) ? extras[index] : .now }, set: { if extras.indices.contains(index) { extras[index] = $0 } }), displayedComponents: .hourAndMinute)
-                                Button { extras.remove(at: index) } label: { Image(systemName: "minus.circle") }
-                                    .buttonStyle(.plain).foregroundStyle(DS.Colors.textSecondary).accessibilityLabel("Uhrzeit entfernen")
-                            }
-                        }
-                        if extras.count < 5 {
-                            Button("Weitere Uhrzeit am selben Tag") { extras.append((extras.last ?? time).addingTimeInterval(4 * 3600)) }.buttonStyle(.donna(.secondary))
-                        }
-                    }
                 } else if timing == .flexible {
                     ChipRow(options: [nil, .morning, .midday, .evening] as [DayPart?], label: { $0?.label.capitalized ?? "Egal wann" }, selection: $dayPart)
                 }
@@ -124,16 +121,49 @@ struct RoutineEditorSheet: View {
                     .foregroundStyle(DS.Colors.textTertiary)
             }
 
-            if kind == .build {
-                EditorSection("Dauer") {
-                    StepperRow(label: "\(minutes) Minuten", value: $minutes, range: 5...480, step: 5)
+            EditorMoreOptions(summary: moreSummary, isOpen: $showsMore) {
+                EditorSection("Art") {
+                    ChipRow(options: RoutineKind.allCases, label: \.title, selection: Binding(get: { kind }, set: { kind = $0; kindChosen = true }))
+                    Text(kind.explanation).font(.caption).foregroundStyle(DS.Colors.textTertiary)
+                }
+
+                if kind == .build {
+                    EditorSection("Dauer") {
+                        StepperRow(label: "\(minutes) Minuten", value: $minutes, range: 5...480, step: 5)
+                    }
+                }
+
+                if hasTime && kind != .due {
+                    EditorSection("Mehrmals am Tag") {
+                        ForEach(extras.indices, id: \.self) { index in
+                            HStack {
+                                DatePicker("Und um", selection: Binding(get: { extras.indices.contains(index) ? extras[index] : .now }, set: { if extras.indices.contains(index) { extras[index] = $0 } }), displayedComponents: .hourAndMinute)
+                                Button { extras.remove(at: index) } label: { Image(systemName: "minus.circle") }
+                                    .buttonStyle(.plain).foregroundStyle(DS.Colors.textSecondary).accessibilityLabel("Uhrzeit entfernen")
+                            }
+                        }
+                        if extras.count < 5 {
+                            Button("Weitere Uhrzeit am selben Tag") { extras.append((extras.last ?? time).addingTimeInterval(4 * 3600)) }.buttonStyle(.donna(.secondary))
+                        }
+                    }
+                }
+
+                EditorSection("Bereich") {
+                    ChipRow(options: [RoutineCategory.sport, .learning, .nutrition, .skincare, .sleep, .custom], label: \.label,
+                            selection: Binding(get: { category }, set: { category = $0; categoryChosen = true }))
                 }
             }
-
-            EditorSection("Bereich") {
-                ChipRow(options: [RoutineCategory.sport, .learning, .nutrition, .skincare, .sleep, .custom], label: \.label, selection: $category)
-            }
+            .onChange(of: kind) { _, new in kindChanged(to: new) }
         }
+    }
+
+    /// What „Mehr Optionen" holds, in plain words.
+    private var moreSummary: String {
+        var parts = [kind == .build ? "Darf mal ausfallen" : kind == .must ? "Muss sein" : "Wenn fällig"]
+        if kind == .build { parts.append("\(minutes) Minuten") }
+        if hasTime, kind != .due, !extras.isEmpty { parts.append("\(extras.count + 1)-mal am Tag") }
+        parts.append("Bereich \(category.label)")
+        return parts.joined(separator: ", ")
     }
 
     private func dayButton(_ day: Int) -> some View {
@@ -143,6 +173,10 @@ struct RoutineEditorSheet: View {
         } label: {
             Text(Routine.weekdayShort[day] ?? "")
                 .font(.subheadline.weight(.medium))
+                // Seven circles in one row: two letters must stay whole at the largest text.
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(isOn ? DS.Colors.onAccent : DS.Colors.warmAccent)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(isOn ? DS.Colors.warmAccent : DS.Colors.warmAccent.opacity(0.15), in: Circle())

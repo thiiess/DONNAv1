@@ -30,8 +30,8 @@ struct ChatView: View {
         VStack(spacing: 0) {
             BriefingCardView()
             // Not while typing (on a phone the keyboard needs the room), and one question at a time.
+            // The find of the week lives in „Routinen" and the sky; the chat keeps only the question (R1-19).
             if !hidesQuestion, orchestrator?.phase != .awaitingConsent {
-                WeekFindCard()
                 OpenQuestionCard()
             }
 

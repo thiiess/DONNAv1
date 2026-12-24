@@ -132,6 +132,9 @@ struct EditorSheet<Content: View>: View {
                 .disabled(!canSave)
                 .keyboardShortcut(.defaultAction)
             }
+            // Largest text: the two buttons stay whole words instead of breaking mid-word.
+            .lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .padding(.horizontal, DS.Spacing.horizontal)
             .padding(.vertical, 12)
         }
@@ -173,6 +176,47 @@ struct AskDonnaButton: View {
     }
 }
 
+/// „Mehr Optionen" in every editor: one line under what is needed to save. Closed, it says in
+/// plain words what is set („Darf mal ausfallen, 30 Minuten, Bereich Sport"); open, it shows
+/// everything else. Editors open it by themselves when something in it differs from the default.
+struct EditorMoreOptions<Content: View>: View {
+    let summary: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.section) {
+            Button { withAnimation(DS.animation) { isOpen.toggle() } } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Mehr Optionen")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(DS.Colors.warmAccent)
+                        if !isOpen {
+                            Text(summary)
+                                .font(.callout)
+                                .foregroundStyle(DS.Colors.textSecondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .foregroundStyle(DS.Colors.textTertiary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mehr Optionen")
+            .accessibilityValue(isOpen ? "geöffnet" : summary)
+            if isOpen { content }
+        }
+    }
+}
+
 /// Title line with a divider, used by every editor.
 struct EditorTitleField: View {
     let prompt: String
@@ -203,6 +247,8 @@ struct ChoiceChip: View {
                 .foregroundStyle(isOn ? DS.Colors.onAccent : DS.Colors.warmAccent)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                // R1-13: a full finger's height, also with small text.
+                .frame(minHeight: 44)
                 .background(isOn ? DS.Colors.warmAccent : DS.Colors.warmAccent.opacity(0.15),
                             in: RoundedRectangle(cornerRadius: DS.Radius.chip))
                 .contentShape(Rectangle())

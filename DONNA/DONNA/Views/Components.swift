@@ -158,13 +158,25 @@ struct DonnaToggleStyle: ToggleStyle {
 
 struct DonnaDatePickerStyle: DatePickerStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Spacer(minLength: 12)
-            DatePicker(selection: configuration.$selection, displayedComponents: configuration.displayedComponents) { configuration.label }
-                .labelsHidden()
-                .datePickerStyle(.compact)
+        // Largest text: when label and picker do not fit side by side, the label goes above.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                configuration.label.lineLimit(1).fixedSize()
+                Spacer(minLength: 12)
+                picker(configuration)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                configuration.label
+                picker(configuration)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func picker(_ configuration: Configuration) -> some View {
+        DatePicker(selection: configuration.$selection, displayedComponents: configuration.displayedComponents) { configuration.label }
+            .labelsHidden()
+            .datePickerStyle(.compact)
     }
 }
 
