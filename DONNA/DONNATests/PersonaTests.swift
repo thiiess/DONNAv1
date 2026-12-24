@@ -469,7 +469,7 @@ final class PersonaTests: XCTestCase {
     }
 
     func testR1_02_QuestionMarkDoesNotEndRoutineSetup() {
-        XCTExpectFailure("R1-02: an unsure answer with „?“ ends the routine conversation")
+        // Fixed before run 2 (RoutineSetup.isUnrelated reads the answer first).
         XCTAssertFalse(RoutineSetup.isUnrelated("so 2 stunden am tag?"))
     }
 
@@ -515,7 +515,7 @@ final class PersonaTests: XCTestCase {
     }
 
     func testR1_07_TomorrowIsAnsweredOnTheDevice() {
-        XCTExpectFailure("R1-07: „was hab ich morgen“ goes to Gemini, which only sees the next 12 hours without titles")
+        // Fixed before run 2 (OverviewAnswers.Kind.tomorrow).
         XCTAssertNotNil(OverviewAnswers.detect("was hab ich morgen"))
     }
 

@@ -408,4 +408,81 @@ final class BeforeRun2Tests: XCTestCase {
         XCTAssertNil(chat.proposalWarning, chat.currentProposal ?? "")
         XCTAssertNil(chat.freeStart)
     }
+
+    // MARK: - Phase 4: small decisions
+
+    func testR1_17_BriefingIsOnForNewUsersOnly() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "BeforeRun2Tests.briefing"))
+        defer { defaults.removePersistentDomain(forName: "BeforeRun2Tests.briefing") }
+        let key = NotificationSettings.briefingEnabledKey
+        func fresh(_ setup: (UserDefaults) -> Void) -> Bool {
+            defaults.removePersistentDomain(forName: "BeforeRun2Tests.briefing")
+            setup(defaults)
+            BriefingDefault.settle(defaults: defaults)
+            return defaults.bool(forKey: key)
+        }
+        XCTAssertTrue(fresh { _ in }, "new install")
+        XCTAssertFalse(fresh { $0.set(true, forKey: BriefingDefault.onboardingKey) }, "set up before: stays as it was (off)")
+        XCTAssertFalse(fresh { $0.set(false, forKey: key) }, "switched off: stays off")
+        XCTAssertTrue(fresh { $0.set(true, forKey: BriefingDefault.onboardingKey); $0.set(true, forKey: key) }, "switched on: stays on")
+        // With it on, the planner adds the morning, at the fallback time if none was picked.
+        _ = fresh { _ in }
+        XCTAssertEqual(NotificationSettings(defaults: defaults).morning, DateComponents(hour: 7, minute: 30))
+    }
+
+    func testR1_02_UnsureAnswerStaysInTheRoutineSetup() async {
+        // The report's sentence and five more.
+        for text in ["so 2 stunden am tag?", "vielleicht 30 minuten?", "abends?", "so 3 mal die woche?", "um 18 uhr?", "eher jeden zweiten tag?"] {
+            XCTAssertFalse(RoutineSetup.isUnrelated(text), text)
+        }
+        for text in ["was steht heute an?", "wie spät ist es?", "kannst du mir was erklären?", "neuer termin morgen"] {
+            XCTAssertTrue(RoutineSetup.isUnrelated(text), text)
+        }
+        let saved = UserDefaults.standard.object(forKey: RoutineSetup.wishesKey)
+        defer { UserDefaults.standard.set(saved, forKey: RoutineSetup.wishesKey) }
+        UserDefaults.standard.set(["learning"], forKey: RoutineSetup.wishesKey)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: RoutineSetup.startLabel)
+        await chat.process(userInput: "ich will mehr lernen")
+        let before = ModelNetworkGate.blocked
+        await chat.process(userInput: "so 2 stunden am tag?")
+        XCTAssertEqual(ModelNetworkGate.blocked, before, "stays on the device")
+        XCTAssertNotNil(chat.routineSetup, "the conversation goes on")
+        XCTAssertTrue([.clarifying, .awaitingConsent].contains(chat.phase), chat.currentClarification ?? chat.lastAssistantMessage ?? "")
+    }
+
+    func testR1_07_TomorrowIsAnsweredOnTheDevice() async throws {
+        // The report's sentence and five more.
+        for text in ["was hab ich morgen", "was steht morgen an", "wie sieht morgen aus?", "hab ich morgen was?", "was ist morgen los", "was muss ich morgen machen"] {
+            XCTAssertEqual(OverviewAnswers.detect(text), .tomorrow, text)
+        }
+        for text in ["morgen 10 uhr vorlesung mathe", "guten morgen", "verschieb das auf morgen", "übermorgen zahnarzt", "was hab ich heute"] {
+            XCTAssertNotEqual(OverviewAnswers.detect(text), .tomorrow, text)
+        }
+        event("Vorlesung", day(1, 10), hours: 2)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        let before = ModelNetworkGate.blocked
+        await chat.process(userInput: "was hab ich morgen")
+        XCTAssertEqual(ModelNetworkGate.blocked, before)
+        XCTAssertEqual(chat.lastAssistantMessage, "Morgen: Vorlesung um 10:00.")
+        XCTAssertTrue(chat.lastReplyIsLocalOnly, "names an entry")
+    }
+
+    func testR1_09_WithoutAKeyOneFriendlySentence() {
+        let text = AssistantError.missingAPIKey.errorDescription ?? ""
+        XCTAssertTrue(text.contains("Einstellungen") && text.contains("„Gemini“"), text)
+        XCTAssertTrue(text.contains("was steht heute an"), "says what still works")
+        XCTAssertFalse(text.contains("!"))
+        XCTAssertFalse(text.dropLast().contains(". "), "one sentence: \(text)")
+        XCTAssertTrue(text.hasSuffix("."))
+    }
+
+    func testR1_08_DebugLogHasNoContent() {
+        let line = GeminiModel.logLine(model: "gemini-3.6-flash", seconds: 15.04, result: "URLError -1001")
+        XCTAssertEqual(line, "[DEBUG] Gemini request: model=gemini-3.6-flash duration=15.0s result=URLError -1001")
+    }
+
+    func testR1_14_EveningRecapCountsNothing() {
+        XCTAssertEqual(EveningRecap(done: [], open: [], later: []).text, "Magst du kurz auf heute schauen?")
+    }
 }

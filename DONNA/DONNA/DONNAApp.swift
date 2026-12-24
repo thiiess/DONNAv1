@@ -43,6 +43,8 @@ struct DONNAApp: App {
         // Dates and 24-hour times in German, also where the system region is another one:
         // the pickers on the Mac ignore the environment's locale.
         UserDefaults.standard.set("de_DE", forKey: "AppleLocale")
+        // R1-17: the morning card is on for new users; whoever set DONNA up before keeps their state.
+        if !TestEnvironment.isIsolated { BriefingDefault.settle() }
         NotificationActionHandler.shared.install(container: sharedModelContainer)
     }
 

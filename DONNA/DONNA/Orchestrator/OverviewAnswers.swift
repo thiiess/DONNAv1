@@ -8,7 +8,7 @@ import SwiftData
 /// are read-only, built on-device, and never leave the app.
 enum OverviewAnswers {
 
-    enum Kind { case today, week }
+    enum Kind { case today, tomorrow, week }
 
     /// Detects an overview question. Deliberately narrow: anything that could be a
     /// request to *change* something still goes to Gemini.
@@ -26,6 +26,8 @@ enum OverviewAnswers {
         let todayPhrases = ["was steht heute", "was hab ich heute", "was habe ich heute", "mein tag",
                             "heute an?", "tagesübersicht", "was ist heute los"]
         if todayPhrases.contains(where: { t.contains($0) }) { return .today }
+        // „was hab ich morgen" (R1-07): Gemini only sees twelve hours without titles.
+        if t.firstMatch(of: /\bmorgen\b/) != nil, !t.contains("guten morgen"), isQuestion(t) { return .tomorrow }
         return nil
     }
 
@@ -45,6 +47,14 @@ enum OverviewAnswers {
             // Same wording as the morning briefing, minus the greeting.
             let text = ProactiveMonitor().buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
             return text.replacingOccurrences(of: "Guten Morgen. ", with: "")
+        case .tomorrow:
+            let cal = Calendar.current
+            guard let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) else { return "" }
+            return DayOverview.sentence(
+                of: tomorrow, label: "Morgen",
+                events: ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events,
+                occurrences: (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [],
+                tasks: (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
         case .week:
             return weekText(modelContext: modelContext, now: now)
         }

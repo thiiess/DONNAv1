@@ -128,16 +128,31 @@ struct GeminiModel: AssistantModel {
 
         let data: Data
         let response: URLResponse
+        let started = Date()
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            log(model: model, since: started, result: (error as? URLError).map { "URLError \($0.code.rawValue)" } ?? "network error")
             throw AssistantError.networkError(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw AssistantError.networkError("Keine HTTP-Antwort erhalten.") }
+        log(model: model, since: started, result: "HTTP \(http.statusCode)")
         guard http.statusCode == 200 else {
             throw AssistantError.apiError(http.statusCode, String(data: data, encoding: .utf8) ?? "–")
         }
         return data
+    }
+
+    /// R1-08: one line per request in DEBUG builds, to measure before changing timeouts.
+    /// Model, duration and result only: never the message, the answer or the key.
+    static func logLine(model: String, seconds: TimeInterval, result: String) -> String {
+        "[DEBUG] Gemini request: model=\(model) duration=\(String(format: "%.1f", seconds))s result=\(result)"
+    }
+
+    private static func log(model: String, since started: Date, result: String) {
+        #if DEBUG
+        print(logLine(model: model, seconds: Date().timeIntervalSince(started), result: result))
+        #endif
     }
 
     private static func extractText(from data: Data) throws -> String {

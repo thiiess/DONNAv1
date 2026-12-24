@@ -11,7 +11,8 @@ enum AssistantError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingAPIKey:        return "API-Schlüssel fehlt: Trag ihn in den Einstellungen unter „Gemini“ ein, dann kann ich frei formulierte Sätze verstehen."
+        // R1-09: say what works without a key, and where to add one. One sentence, no blame.
+        case .missingAPIKey:        return "Ohne Gemini-Schlüssel verstehe ich vor allem kurze, feste Sätze wie „was steht heute an“, „verschieb den Zahnarzt auf Freitag“ oder „irgendwann nächste Woche Steuer“, und alles mit Knöpfen geht sowieso; für frei formulierte Sätze trag in den Einstellungen unter „Gemini“ deinen Schlüssel ein."
         case .invalidURL:           return "Ungültige API-URL."
         case .networkError(let m):  return "Netzwerkfehler: \(m)"
         case .apiError(let c, _):

@@ -155,7 +155,15 @@ enum RoutineSetup {
     /// Something else entirely: the setup steps aside.
     static func isUnrelated(_ text: String) -> Bool {
         if isStart(text) { return true }
-        return WeeklyCheckIn.isUnrelated(text) && !text.lowercased().hasPrefix("jeden ")
+        guard WeeklyCheckIn.isUnrelated(text), !text.lowercased().hasPrefix("jeden ") else { return false }
+        // An unsure answer („so 2 stunden am tag?") still answers the question (R1-02):
+        // a „?" only leaves when the rules read nothing about rhythm, time or length in it.
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasSuffix("?"), !OverviewAnswers.isQuestion(t), !MemoryNote.isQuestion(text),
+              OverviewAnswers.detect(text) == nil, AppHelpAnswers.detect(text) == nil else { return true }
+        var probe = RoutineWish()
+        read(text, into: &probe)
+        return probe == RoutineWish()
     }
 
     /// nil = not understood by the rules.

@@ -30,7 +30,8 @@ struct EveningRecap {
     }
 
     var text: String {
-        done.isEmpty ? "Heute ist noch nichts abgehakt." : "Heute erledigt: \(done.map(\.title).formatted(.list(type: .and).locale(Locale(identifier: "de_DE"))))."
+        // R1-14: no counting what is missing; an invitation instead of a verdict.
+        done.isEmpty ? "Magst du kurz auf heute schauen?" : "Heute erledigt: \(done.map(\.title).formatted(.list(type: .and).locale(Locale(identifier: "de_DE"))))."
     }
 }
 
@@ -124,7 +125,7 @@ struct EveningRecapCard: View {
             }
             Text(recap.text).font(DS.Typography.subheading).foregroundStyle(DS.Colors.textPrimary)
             if let next = recap.open.first {
-                Text("Noch offen: „\(next.title)“" + (recap.open.count == 1 ? "" : " (1 von \(recap.open.count))"))
+                Text("Noch offen: „\(next.title)“")
                     .font(.callout).foregroundStyle(DS.Colors.textSecondary)
                 ReviewButtons(occurrence: next, run: run)
             } else {

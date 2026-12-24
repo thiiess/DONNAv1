@@ -59,6 +59,21 @@ struct NotificationSettings {
     }
 }
 
+// MARK: - Briefing default (R1-17)
+
+/// The morning briefing used to be off until switched on, so most people never saw it.
+/// New users now start with it on. Someone who finished the setup before keeps what they had,
+/// and a choice once made is never touched. Nothing here asks for notification permission:
+/// the card lives in the chat, the notification only comes if permission was given anyway.
+enum BriefingDefault {
+    static let onboardingKey = "donna_onboarding_completed"
+
+    static func settle(defaults: UserDefaults = .standard) {
+        guard defaults.object(forKey: NotificationSettings.briefingEnabledKey) == nil else { return }
+        defaults.set(!defaults.bool(forKey: onboardingKey), forKey: NotificationSettings.briefingEnabledKey)
+    }
+}
+
 // MARK: - Briefing time
 
 /// The briefing comes when the user gets up, unless they chose another time.
