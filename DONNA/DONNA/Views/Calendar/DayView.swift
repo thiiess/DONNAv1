@@ -158,6 +158,8 @@ struct DayView: View {
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
                     timeLabels
+                        // Largest text: „15:00" stays whole in its narrow column.
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .frame(width: timeLabelWidth)
 
                     ZStack(alignment: .topLeading) {
@@ -255,6 +257,7 @@ struct DayView: View {
         HStack(alignment: .top, spacing: 0) {
             Text("ganzt.")
                 .font(.caption2)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
                 .foregroundStyle(DS.Colors.textTertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)

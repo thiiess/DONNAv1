@@ -137,7 +137,11 @@ struct CalendarView: View {
                         .font(DS.Typography.subheading)
                         .foregroundStyle(DS.Colors.textPrimary)
                         .monospacedDigit()
+                        // Largest text: one line, never „Dezem-ber".
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             case .week:
                 Text(weekRangeLabel)
                     .font(DS.Typography.subheading)

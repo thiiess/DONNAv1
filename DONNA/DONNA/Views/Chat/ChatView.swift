@@ -32,7 +32,8 @@ struct ChatView: View {
             // Not while typing (on a phone the keyboard needs the room), and one question at a time.
             // The find of the week lives in „Routinen" and the sky; the chat keeps only the question (R1-19).
             if !hidesQuestion, orchestrator?.phase != .awaitingConsent {
-                OpenQuestionCard()
+                // The question gets its room first; the messages below scroll (largest text).
+                OpenQuestionCard().layoutPriority(1)
             }
 
             if let orchestrator {
@@ -130,6 +131,8 @@ struct ChatView: View {
                 Button { toggleSpeech() } label: {
                     Image(systemName: speech.isListening ? "waveform" : "mic")
                         .font(.body.weight(.medium))
+                        // Both icons keep to their 32 pt, so they never overlap at the largest text.
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .symbolEffect(.variableColor.iterative, isActive: speech.isListening)
                         .foregroundStyle(speech.isListening ? DS.Colors.warmAccent : DS.Colors.textSecondary)
                         .frame(width: 32, height: 32)
@@ -144,6 +147,7 @@ struct ChatView: View {
                 Button { handleSend() } label: {
                     Image(systemName: "arrow.up")
                         .font(.body.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .foregroundStyle(canSend ? DS.Colors.onAccent : DS.Colors.textTertiary)
                         .frame(width: 32, height: 32)
                         .background(canSend ? DS.Colors.warmAccent : DS.Colors.backgroundSecondary, in: Circle())
@@ -379,6 +383,7 @@ private struct ChatMessageList: View {
                                 .foregroundStyle(DS.Colors.textSecondary)
                         }
                         .multilineTextAlignment(.center)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(maxWidth: 340)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 64)

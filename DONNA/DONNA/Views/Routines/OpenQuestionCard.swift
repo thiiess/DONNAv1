@@ -58,9 +58,11 @@ struct OpenQuestionCard: View {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content.fixedSize(horizontal: false, vertical: true) }
         }
-            .frame(maxHeight: typeSize.isAccessibilitySize ? 360 : nil)
-            // Still very large, but the whole question fits without scrolling.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .frame(maxHeight: typeSize.isAccessibilitySize ? 420 : nil)
+            // As tall as its content (up to the cap), never stretched with empty space.
+            .fixedSize(horizontal: false, vertical: true)
+            // Still large, and the question with all its buttons fits without scrolling.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(16)
             .frame(maxWidth: 560, alignment: .leading)
             .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: DS.Radius.card))

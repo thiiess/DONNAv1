@@ -269,6 +269,8 @@ struct CheckCircle: View {
         Button(action: action) {
             Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
+                // Largest text: the circle stays inside its 44 pt and never runs into the title.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(isDone ? DS.Colors.success : color)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

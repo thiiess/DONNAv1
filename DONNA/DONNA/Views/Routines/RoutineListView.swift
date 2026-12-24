@@ -142,6 +142,7 @@ struct OccurrenceRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(DS.Colors.textTertiary)
                     .frame(width: 32, height: 44)
                     .contentShape(Rectangle())
