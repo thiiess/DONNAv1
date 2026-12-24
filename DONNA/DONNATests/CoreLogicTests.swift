@@ -57,7 +57,7 @@ final class CoreLogicTests: XCTestCase {
         _ = handler.execute(.createEvent(title: "A", start: date(daysFromNow: 1, hour: 10), end: date(daysFromNow: 1, hour: 11), locked: false, notes: nil))
         _ = handler.execute(.postAssistantMessage(content: "Erledigt.", outputType: .interpretation))
         XCTAssertTrue(DONNAUndoManager.shared.canUndo)
-        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "Termin erstellt")
+        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "Termin „A“ erstellt")
     }
 
     // MARK: Series

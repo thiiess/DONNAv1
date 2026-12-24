@@ -174,6 +174,19 @@ final class InteractionOrchestrator {
             }
             routineSetup = nil
         }
+        // „doch nicht", „mach das rückgängig": name the last change and ask once (R1-06).
+        if UndoTalk.isTakeBack(userInput) {
+            pendingSwap = nil
+            pendingTaskWeek = nil
+            let undo = DONNAUndoManager.shared
+            let reply = UndoTalk.offer(label: undo.canUndo ? undo.actionLabel ?? "die letzte Änderung" : nil, revision: undo.revision)
+            if let json = reply.json { return offer(reply.text, json) }
+            lastAssistantMessage = reply.text
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
+        }
+
         // Answers to DONNA's own short questions from the last turn.
         if let pending = pendingSwap {
             pendingSwap = nil
@@ -378,6 +391,20 @@ final class InteractionOrchestrator {
             return
         }
 
+        // Taking back: only the change the card named, and only if nothing came after it.
+        if let revision = UndoTalk.revision(in: jsonStr) {
+            let undo = DONNAUndoManager.shared
+            let label = undo.actionLabel ?? "die letzte Änderung"
+            if revision == undo.revision, undo.canUndo, case .success = CommandHandler(modelContext: modelContext).execute(.undo) {
+                persistSystemMessage("Zurückgenommen: \(label). Es ist wieder wie vorher.", isPrivate: true)
+            } else {
+                persistSystemMessage("Inzwischen hat sich etwas anderes geändert. Das nehme ich lieber nicht zurück.", isPrivate: true)
+            }
+            lastCreated = nil
+            phase = .idle
+            return
+        }
+
         guard let command = buildCommand(from: jsonStr) else {
             persistSystemMessage("Aktion konnte nicht verarbeitet werden – unbekanntes Format.")
             phase = .idle
@@ -566,7 +593,7 @@ final class InteractionOrchestrator {
         if RoutineTalk.change(in: text, modelContext: modelContext) != nil || RoutineTalk.once(in: text, modelContext: modelContext) != nil { return true }
         if placeProposal(text) != nil { return true }
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry) != nil { return true }
-        if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) { return true }
+        if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) || UndoTalk.isTakeBack(text) { return true }
         if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext) != nil || TaskTalk.read(text) != nil { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext) else { return false }
         return EntryTalk.change(in: text, for: entry) != nil
@@ -807,7 +834,99 @@ final class InteractionOrchestrator {
     }
 
     /// Said before the user confirms, not afterwards.
-    var proposalWarning: String? { makeProposalDraft().flatMap { overlap(of: $0).overlapWarning } }
+    var proposalWarning: String? {
+        if let span = moveSpan() { return Self.moveWarning(busy(during: span)) }
+        return makeProposalDraft().flatMap { overlap(of: $0).overlapWarning }
+    }
+
+    // MARK: - Overlaps when moving (R1-05)
+
+    /// Something with a time that a moved entry would sit on.
+    private struct Busy { let title: String; let start: Date; let end: Date; let sameRoutine: Bool }
+    private struct MoveSpan { var start: Date; var end: Date; let event: UUID?; let occurrence: RoutineOccurrence? }
+
+    /// The new time of an existing entry the card moves (an appointment or one routine entry).
+    private func moveSpan(_ json: String? = nil) -> MoveSpan? {
+        let json = json ?? pendingProposalJSON
+        guard phase == .awaitingConsent, let json, let data = Self.object(json) else { return nil }
+        let cal = Calendar.current
+        switch data["type"] as? String {
+        case "moveOccurrence":
+            guard let id = (data["occurrenceID"] as? String).flatMap(UUID.init(uuidString:)),
+                  let occ = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).first(where: { $0.id == id }),
+                  let base = (data["date"] as? String).flatMap({ DateFormatter.isoDate.date(from: $0) }),
+                  let start = cal.date(bySettingHour: data["startHour"] as? Int ?? 9, minute: data["startMinute"] as? Int ?? 0, second: 0, of: base) else { return nil }
+            return MoveSpan(start: start, end: start.addingTimeInterval(TimeInterval(max(occ.minutes, 5) * 60)), event: nil, occurrence: occ)
+        case "updateEvent":
+            guard data["isAllDay"] as? Bool != true, data["isAnnual"] as? Bool != true,
+                  let id = (data["eventID"] as? String).flatMap(UUID.init(uuidString:)), let draft = ProposalDraft(json: json) else { return nil }
+            let times = draft.normalizedEventTimes
+            return MoveSpan(start: times.start, end: times.end, event: id, occurrence: nil)
+        default:
+            return nil
+        }
+    }
+
+    /// Timed appointments and timed routine entries in the span, without the moved entry itself.
+    private func busy(during span: MoveSpan) -> [Busy] {
+        let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
+            .filter { !$0.isAnnual && !$0.spansWholeDay && $0.id != span.event && $0.startTime < span.end && span.start < $0.endTime }
+            .map { Busy(title: $0.title, start: $0.startTime, end: $0.endTime, sameRoutine: false) }
+        let routine = span.occurrence?.routine?.id
+        let entries = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
+            .filter { $0.status == .scheduled && $0.id != span.occurrence?.id && NotificationPlanner.hasTime($0) }
+            .map { Busy(title: $0.title, start: $0.scheduledDate, end: $0.scheduledDate.addingTimeInterval(TimeInterval(max($0.minutes, 5) * 60)),
+                        sameRoutine: routine != nil && $0.routine?.id == routine) }
+            .filter { $0.start < span.end && span.start < $0.end }
+        return (events + entries).sorted { $0.start < $1.start }
+    }
+
+    private static func moveWarning(_ busy: [Busy]) -> String? {
+        guard let first = busy.first else { return nil }
+        let others = busy.count - 1
+        let suffix = others == 0 ? "" : others == 1 ? " Dazu kommt noch ein weiterer Eintrag." : " Dazu kommen noch \(others) weitere Einträge."
+        if first.sameRoutine { return "An dem Tag steht „\(first.title)“ schon um \(FlexibleTime.clock(first.start)) Uhr.\(suffix)" }
+        return "Überschneidet sich mit „\(first.title)“ (\(FlexibleTime.clock(first.start))–\(FlexibleTime.clock(first.end))).\(suffix)"
+    }
+
+    /// The next free start on the same day, for „Lieber um …" on the card. nil if nothing is in the way or no time is left.
+    var freeStart: Date? {
+        guard proposalWarning != nil else { return nil }
+        guard var span = moveSpan() else { return freeAlternative?.start }
+        let cal = Calendar.current
+        let day = span.start, length = span.end.timeIntervalSince(span.start)
+        for _ in 0..<8 {
+            guard let until = busy(during: span).map(\.end).max() else { break }
+            span.start = until
+            span.end = until.addingTimeInterval(length)
+        }
+        guard busy(during: span).isEmpty, cal.isDate(span.start, inSameDayAs: day), span.start > Date(),
+              let latest = cal.date(bySettingHour: 22, minute: 0, second: 0, of: day), span.end <= latest else { return nil }
+        return span.start
+    }
+
+    /// „Lieber um …": the card moves to the free time; the user still confirms.
+    func useFreeStart() {
+        guard let start = freeStart else { return }
+        guard let span = moveSpan(), var data = Self.object(pendingProposalJSON) else {
+            if let free = freeAlternative { applyProposalEdit(free) }
+            return
+        }
+        let cal = Calendar.current
+        if span.occurrence == nil, var draft = makeProposalDraft() {
+            draft.start = start
+            draft.end = start.addingTimeInterval(span.end.timeIntervalSince(span.start))
+            return applyProposalEdit(draft)
+        }
+        data["date"] = DateFormatter.isoDate.string(from: start)
+        data["startHour"] = cal.component(.hour, from: start)
+        data["startMinute"] = cal.component(.minute, from: start)
+        guard let out = (try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])).map({ String(decoding: $0, as: UTF8.self) }) else { return }
+        pendingProposalJSON = out
+        currentProposal = "„\(span.occurrence?.title ?? "Routine")“ nur diesmal auf \(DayWords.label(start)), \(FlexibleTime.clock(start)) Uhr legen?"
+        proposalNote = nil
+        persistSystemMessage("Angepasst: \(currentProposal ?? "")", isPrivate: true)
+    }
 
     /// The same proposal right after whatever is in the way, if that is still a reasonable time.
     var freeAlternative: ProposalDraft? {
@@ -833,6 +952,8 @@ final class InteractionOrchestrator {
         _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: isInDialog || isAboutExistingEntry))
         wasRevised = true
         proposalNote = nil
+        // „mach das rückgängig" with a card open: nothing has happened yet, so the card goes.
+        if UndoTalk.isTakeBack(text) { return reject() }
         let draft = makeProposalDraft()
         var changed = draft
         var understood = false

@@ -8,6 +8,9 @@ struct UndoToastView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var visible = false
     @State private var errorText: String?
+    /// iPhone: shaking brings the banner back while there is something to undo.
+    @State private var shakes = 0
+    @State private var shownShakes = 0
 
     private var undo: DONNAUndoManager { DONNAUndoManager.shared }
 
@@ -20,7 +23,7 @@ struct UndoToastView: View {
                     Text(text)
                         .font(.callout)
                         .foregroundStyle(DS.Colors.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     if undo.canUndo {
                         Button("Rückgängig", action: performUndo)
                             .buttonStyle(.plain)
@@ -37,10 +40,16 @@ struct UndoToastView: View {
             }
         }
         .animation(DS.animation, value: visible)
-        .task(id: undo.revision) {
-            // Each action is announced once, not again after every tab switch.
-            guard undo.revision > undo.announcedRevision else { return }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: .donnaDeviceShaken)) { _ in
+            if undo.canUndo { shakes += 1 }
+        }
+        #endif
+        .task(id: undo.revision * 10_000 + shakes) {
+            // Each action is announced once, not again after every tab switch; a shake shows it again.
+            guard undo.revision > undo.announcedRevision || shakes > shownShakes else { return }
             undo.announcedRevision = undo.revision
+            shownShakes = shakes
             errorText = nil
             visible = true
             // Long enough to react to an action, short for the "rückgängig gemacht" confirmation.
@@ -64,3 +73,20 @@ struct UndoToastView: View {
         }
     }
 }
+
+#if os(iOS)
+import UIKit
+
+extension Notification.Name {
+    static let donnaDeviceShaken = Notification.Name("donnaDeviceShaken")
+}
+
+/// iOS „Schütteln zum Widerrufen": the system gesture, without a menu or a setting of our own.
+/// The banner's button stays the consent; shaking only shows it again.
+extension UIWindow {
+    open override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        if motion == .motionShake { NotificationCenter.default.post(name: .donnaDeviceShaken, object: nil) }
+        super.motionEnded(motion, with: event)
+    }
+}
+#endif

@@ -62,7 +62,7 @@ final class WeeklyCheckInTests: XCTestCase {
         XCTAssertEqual(orchestrator.phase, .idle)
         XCTAssertEqual(Set(MemoryNote.all(in: context).map(\.text)),
                        ["Geholfen hat: Feste Zeiten", "Sport: Falsche Uhrzeit. Jetzt 19:00 Uhr, 60 Minuten, täglich."])
-        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "Routine geändert", "remembering must not replace the undo")
+        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "Routine „Sport“ geändert", "remembering must not replace the undo")
     }
 
     func testDecliningKeepsRoutineAndMovesOn() async {

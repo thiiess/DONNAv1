@@ -274,4 +274,138 @@ final class BeforeRun2Tests: XCTestCase {
         XCTAssertEqual(shift.startTime, day(2, 15))
         XCTAssertEqual(shift.endTime, day(2, 20))
     }
+
+    // MARK: - Phase 3: R1-06, taking back by talking
+
+    func testR1_06_TakeBackPhrasings() {
+        // The report's „doch nicht", the brief's two, and five more that are in neither.
+        for text in ["doch nicht", "mach das rückgängig", "nimm das zurück",
+                     "ach doch nicht", "Nee, doch lieber nicht.", "bitte rückgängig machen", "nimm das wieder zurück", "das zurücknehmen bitte"] {
+            XCTAssertTrue(UndoTalk.isTakeBack(text), text)
+        }
+        for text in ["wie mache ich das rückgängig?", "mach das nicht rückgängig", "ich kann doch nicht morgen um 10 zum zahnarzt kommen",
+                     "hab do doch keine schicht", "nimm den zahnarzt zurück auf freitag und trag mir dann noch den friseur ein bitte"] {
+            XCTAssertFalse(UndoTalk.isTakeBack(text), text)
+        }
+        XCTAssertTrue(AppHelpAnswers.answer(.undo).contains("doch nicht"))
+    }
+
+    private func dentist() throws -> CalendarEvent {
+        let e = try XCTUnwrap(event("Zahnarzt", day(1, 10), hours: 1))
+        DONNAUndoManager.shared.clear()
+        return e
+    }
+
+    func testR1_06_DochNichtNamesTheChangeAndAsksOnce() async throws {
+        let dentist = try dentist()
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "verschieb den zahnarzt auf übermorgen")
+        chat.confirm()
+        XCTAssertEqual(dentist.startTime, day(2, 10))
+        let before = ModelNetworkGate.blocked
+        await chat.process(userInput: "doch nicht")
+        XCTAssertEqual(ModelNetworkGate.blocked, before, "read on the device")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
+        XCTAssertEqual(chat.currentProposal, "Zurücknehmen: Termin „Zahnarzt“ geändert? Dann ist es wieder wie vorher.")
+        XCTAssertEqual(dentist.startTime, day(2, 10), "nothing happens before the yes")
+        XCTAssertNil(chat.makeProposalDraft(), "no „Ändern“ on this card")
+        await chat.answerProposal("ja")
+        XCTAssertEqual(dentist.startTime, day(1, 10))
+        XCTAssertEqual(chat.phase, .idle)
+        let last = all(ChatMessage.self).max { $0.timestamp < $1.timestamp }
+        XCTAssertEqual(last?.content, "Zurückgenommen: Termin „Zahnarzt“ geändert. Es ist wieder wie vorher.")
+        XCTAssertEqual(last?.isLocalOnly, true, "names an entry")
+    }
+
+    func testR1_06_DochNichtWithAnOpenCardRejectsIt() async throws {
+        let dentist = try dentist()
+        for text in ["doch nicht", "mach das rückgängig"] {
+            let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+            await chat.process(userInput: "verschieb den zahnarzt auf übermorgen")
+            XCTAssertEqual(chat.phase, .awaitingConsent)
+            await chat.answerProposal(text)
+            XCTAssertEqual(chat.phase, .idle, text)
+            XCTAssertEqual(dentist.startTime, day(1, 10), text)
+            XCTAssertFalse(DONNAUndoManager.shared.canUndo, "nothing was done, nothing to undo")
+        }
+    }
+
+    func testR1_06_NothingToTakeBack() async {
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "mach das rückgängig")
+        XCTAssertEqual(chat.phase, .idle)
+        XCTAssertEqual(chat.lastAssistantMessage, "Da gibt es gerade nichts zurückzunehmen. Alles bleibt, wie es ist.")
+    }
+
+    func testR1_06_OnlyTheNamedChangeIsTakenBack() async throws {
+        let dentist = try dentist()
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "verschieb den zahnarzt auf übermorgen")
+        chat.confirm()
+        await chat.process(userInput: "doch nicht")
+        // Meanwhile something else changes (another device, the editor).
+        let other = try XCTUnwrap(event("Friseur", day(3, 9), hours: 1))
+        chat.confirm()
+        XCTAssertEqual(dentist.startTime, day(2, 10), "the card named the dentist, the friseur came after it")
+        XCTAssertTrue(all(CalendarEvent.self).contains { $0.id == other.id })
+        XCTAssertTrue(all(ChatMessage.self).max { $0.timestamp < $1.timestamp }?.content.hasPrefix("Inzwischen") == true)
+        // Turning the card down changes nothing either.
+        await chat.process(userInput: "doch nicht")
+        chat.reject()
+        XCTAssertTrue(all(CalendarEvent.self).contains { $0.id == other.id })
+    }
+
+    // MARK: - Phase 3: R1-05, overlaps when moving
+
+    private func routine(_ title: String, hour: Int, minutes: Int, category: RoutineCategory) {
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+            title: title, frequency: .daily, preferredTimeOfDay: day(0, hour), durationMinutes: minutes, category: category, startDate: day(0))))
+        DONNAUndoManager.shared.clear()
+    }
+
+    func testR1_05_MovingLearningOntoTomorrowsLearningSaysSo() async throws {
+        // Today's entry must still be ahead (chat steps run on the real clock).
+        let h = cal.component(.hour, from: Date()) + 1
+        try XCTSkipIf(h > 19, "too late in the day for today's entry")
+        routine("Lernen", hour: h, minutes: 60, category: .learning)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "verschieb das lernen auf morgen")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
+        XCTAssertEqual(chat.proposalWarning, "An dem Tag steht „Lernen“ schon um \(String(format: "%02d", h)):00 Uhr.")
+        XCTAssertEqual(chat.freeStart, day(1, h + 1))
+        chat.useFreeStart()
+        XCTAssertNil(chat.proposalWarning)
+        XCTAssertEqual(chat.currentProposal, "„Lernen“ nur diesmal auf \(DayWords.label(day(1))), \(String(format: "%02d", h + 1)):00 Uhr legen?")
+        chat.confirm()
+        let tomorrow = all(RoutineOccurrence.self).filter { cal.isDate($0.scheduledDate, inSameDayAs: day(1)) }.map(\.scheduledDate).sorted()
+        XCTAssertEqual(tomorrow, [day(1, h), day(1, h + 1)])
+        XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "„Lernen“ verschoben", "R1-21: one day, not the routine")
+    }
+
+    func testR1_05_MovingAnAppointmentOntoARoutine() async throws {
+        routine("Gym", hour: 15, minutes: 60, category: .sport)
+        try dentist()
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "verschieb den zahnarzt auf morgen 15 uhr")
+        XCTAssertEqual(chat.proposalWarning, "Überschneidet sich mit „Gym“ (15:00–16:00).")
+        XCTAssertEqual(chat.freeStart, day(1, 16))
+        chat.useFreeStart()
+        XCTAssertNil(chat.proposalWarning)
+        XCTAssertTrue(chat.currentProposal?.contains("16:00 bis 17:00") == true, chat.currentProposal ?? "")
+        // Onto another appointment, as before.
+        let other = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        event("Friseur", day(2, 10), hours: 1)
+        await other.process(userInput: "verschieb den zahnarzt auf übermorgen")
+        XCTAssertEqual(other.proposalWarning, "Überschneidet sich mit „Friseur“ (10:00–11:00).")
+        XCTAssertEqual(other.freeStart, day(2, 11))
+    }
+
+    func testR1_05_FreeMoveHasNoWarning() async throws {
+        routine("Lernen", hour: 15, minutes: 120, category: .learning)
+        let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await chat.process(userInput: "lernen heute eine stunde später")
+        guard chat.phase == .awaitingConsent else { return }   // only when today's entry is still ahead
+        XCTAssertNil(chat.proposalWarning, chat.currentProposal ?? "")
+        XCTAssertNil(chat.freeStart)
+    }
 }

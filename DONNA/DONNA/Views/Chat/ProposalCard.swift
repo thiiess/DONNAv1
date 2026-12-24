@@ -46,8 +46,8 @@ struct ProposalCard: View {
         FlowLayout(spacing: 8) {
             Button("Bestätigen") { orchestrator.confirm() }
                 .buttonStyle(.donna)
-            if let free = orchestrator.freeAlternative, orchestrator.proposalWarning != nil {
-                Button("Lieber um \(Self.clock(free.start))") { orchestrator.applyProposalEdit(free) }
+            if let free = orchestrator.freeStart {
+                Button("Lieber um \(Self.clock(free))") { orchestrator.useFreeStart() }
                     .buttonStyle(.donna(.secondary))
             }
             if let other = orchestrator.alternative {

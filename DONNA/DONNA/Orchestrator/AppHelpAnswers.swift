@@ -31,7 +31,7 @@ enum AppHelpAnswers {
         case .capabilities:
             return "Ich kann Termine, Serientermine, Aufgaben und Routinen anlegen, verschieben, umbenennen, abhaken oder löschen, dein Schlaffenster setzen und einen Erholungstag einlegen. Mit „Check-in“ schauen wir gemeinsam auf deine Woche. Ich ändere nichts ohne deine Bestätigung, und Fragen wie „Was steht heute an?“ beantworte ich direkt aus deinem Kalender."
         case .undo:
-            return "Nach jeder Änderung erscheint kurz ein Hinweis mit „Rückgängig“. Auf dem Mac geht die letzte DONNA-Aktion auch über das Menü Bearbeiten oder mit ⇧⌘Z."
+            return "Schreib mir einfach „doch nicht“ oder „mach das rückgängig“, dann nenne ich dir die letzte Änderung und frage einmal nach. Nach jeder Änderung erscheint außerdem kurz ein Hinweis mit „Rückgängig“. Auf dem iPhone holt Schütteln ihn zurück, auf dem Mac geht es über das Menü Bearbeiten oder mit ⇧⌘Z."
         case .privacy:
             return "Für den Chat bekommt Gemini deine Nachricht und eine anonyme Übersicht der nächsten 12 Stunden: Zeiten, Dauern und Arten, keine Titel, Namen oder Orte. Dazu kommt der letzte Chatverlauf: Was du selbst schreibst und was in meinen Vorschlägen steht, sieht Gemini also. Briefings, Übersichten und der Wochen-Check-in bleiben auf dem Gerät."
         case .appProblem:

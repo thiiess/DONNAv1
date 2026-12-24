@@ -293,29 +293,34 @@ final class CommandHandler {
     /// German label for the undo toast; nil means the command is not undoable.
     private func undoLabel(for command: DONNACommand) -> String? {
         switch command {
-        case .createTask:               return "Aufgabe erstellt"
-        case .updateTask:               return "Aufgabe geändert"
-        case .completeTask:             return "Aufgabe erledigt"
+        // The name is part of the label: „doch nicht" in the chat names what it takes back.
+        case .createTask(let title, _, _, _, _, _, _): return "Aufgabe „\(title)“ erstellt"
+        case .updateTask(let id, _):    return "Aufgabe\(name(task: id)) geändert"
+        case .completeTask(let id):     return "Aufgabe\(name(task: id)) erledigt"
         case .reopenTask:               return "Aufgabe wieder offen"
-        case .deleteTask:               return "Aufgabe gelöscht"
-        case .createEvent:              return "Termin erstellt"
+        case .deleteTask(let id):       return "Aufgabe\(name(task: id)) gelöscht"
+        case .createEvent(let title, _, _, _, _, _, _, _, _, _): return "Termin „\(title)“ erstellt"
         case .createEvents:             return "Termine erstellt"
         case .countAsRoutine:           return "Als Routine eingetragen"
         case .planRoutineOnce:          return "Für diesen Tag eingetragen"
-        case .updateEvent:              return "Termin geändert"
-        case .deleteEvent:              return "Termin gelöscht"
+        case .updateEvent(let id, _):   return "Termin\(name(event: id)) geändert"
+        case .deleteEvent(let id):      return "Termin\(name(event: id)) gelöscht"
         case .createEventSeries, .repeatEvent: return "Terminserie erstellt"
         case .deleteEventSeries:        return "Terminserie gelöscht"
         case .updateEventSeries:        return "Terminserie geändert"
         case .createRoutine:            return "Routine erstellt"
-        case .updateRoutine:            return "Routine geändert"
+        case .updateRoutine(let id, _, _, _, _, _, _, _, _, _, _, _, _): return "Routine\(name(routine: id)) geändert"
         case .setRoutineActive(_, let active): return active ? "Routine fortgesetzt" : "Routine pausiert"
-        case .deleteRoutine:            return "Routine gelöscht"
-        case .completeOccurrence, .completeOccurrences: return "Routine erledigt"
+        case .deleteRoutine(let id):    return "Routine\(name(routine: id)) gelöscht"
+        case .completeOccurrence(let id, _): return name(occurrence: id).map { "\($0) erledigt" } ?? "Routine erledigt"
+        case .completeOccurrences:      return "Routine erledigt"
         case .shrinkOccurrence:         return "Heute klein"
         case .reopenOccurrence:         return "Routine wieder offen"
-        case .skipOccurrence, .skipOccurrences: return "Routine übersprungen"
-        case .rescheduleOccurrence, .moveToTomorrow: return "Routine geändert"
+        case .skipOccurrence(let id, _): return name(occurrence: id).map { "\($0) übersprungen" } ?? "Routine übersprungen"
+        case .skipOccurrences:          return "Routine übersprungen"
+        // One day moved, not the routine (R1-21).
+        case .rescheduleOccurrence(let id, _, _): return name(occurrence: id).map { "\($0) verschoben" } ?? "Routine verschoben"
+        case .moveToTomorrow:           return "Auf morgen gelegt"
         case .setSleepWindow:           return "Schlaffenster gesetzt"
         case .startRecoveryDay:         return "Erholungstag"
         case .keepSkyFind: return nil
@@ -330,6 +335,11 @@ final class CommandHandler {
             return nil
         }
     }
+
+    private func name(task id: UUID) -> String { fetchAll(DONNATask.self).first { $0.id == id }.map { " „\($0.title)“" } ?? "" }
+    private func name(event id: UUID) -> String { fetchAll(CalendarEvent.self).first { $0.id == id }.map { " „\($0.title)“" } ?? "" }
+    private func name(routine id: UUID) -> String { fetchAll(Routine.self).first { $0.id == id }.map { " „\($0.title)“" } ?? "" }
+    private func name(occurrence id: UUID) -> String? { fetchAll(RoutineOccurrence.self).first { $0.id == id }.map { "„\($0.title)“" } }
 
     /// State the command is about to change. Creates return nil here — their undo is
     /// "delete the new object", registered from `createdObject` after dispatch.

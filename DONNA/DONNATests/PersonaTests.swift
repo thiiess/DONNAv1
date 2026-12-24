@@ -495,10 +495,10 @@ final class PersonaTests: XCTestCase {
         jonasWeek()
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await chat.process(userInput: "verschieb das lernen auf morgen")
-        let card = chat.currentProposal ?? ""
+        // Fixed before run 2: the card names the overlap (proposalWarning) and offers the next free time.
+        let card = (chat.currentProposal ?? "") + " " + (chat.proposalWarning ?? "")
         chat.confirm()
         let tomorrow = all(RoutineOccurrence.self).filter { $0.routine?.title == "Lernen" && cal.isDate($0.scheduledDate, inSameDayAs: at(1, 0)) }
-        XCTExpectFailure("R1-05: two „Lernen“ at the same time tomorrow, the card does not mention it")
         XCTAssertTrue(tomorrow.count == 1 || card.contains("schon"), "card: \(card), tomorrow: \(tomorrow.count)")
     }
 
@@ -509,8 +509,9 @@ final class PersonaTests: XCTestCase {
         chat.confirm()
         let before = PersonaNetworkGuard.stopped
         await chat.process(userInput: "doch nicht")
-        XCTExpectFailure("R1-06: „doch nicht“ goes to Gemini, which cannot undo; on the iPhone undo is only the 8-second toast")
+        // Fixed before run 2 (UndoTalk): read on the device, DONNA names the change and asks once.
         XCTAssertEqual(PersonaNetworkGuard.stopped, before, "went to the model")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
     }
 
     func testR1_07_TomorrowIsAnsweredOnTheDevice() {
