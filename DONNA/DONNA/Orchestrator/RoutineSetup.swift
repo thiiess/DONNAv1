@@ -52,6 +52,7 @@ enum RoutineSetup {
     nonisolated static let defaults: UserDefaults = {
         guard TestEnvironment.isRunningTests else { return .standard }
         let name = "donna-tests-\(ProcessInfo.processInfo.processIdentifier)"
+        #if os(macOS)
         // Those of earlier test processes that have ended are removed, so none pile up.
         let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Preferences")
         for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path())) ?? [] where file.hasPrefix("donna-tests-") {
@@ -59,6 +60,7 @@ enum RoutineSetup {
             UserDefaults.standard.removePersistentDomain(forName: String(file.dropLast(".plist".count)))
             try? FileManager.default.removeItem(at: folder.appending(path: file))
         }
+        #endif
         let store = UserDefaults(suiteName: name) ?? .standard
         store.removePersistentDomain(forName: name)
         return store
