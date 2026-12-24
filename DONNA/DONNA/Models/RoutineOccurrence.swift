@@ -19,6 +19,11 @@ import SwiftData
 
     var kind: RoutineKind { routine?.kind ?? .build }
     /// „Wenn fällig", from an earlier day.
+    /// R1-18: a past day shows only what was done, never a list of what was not. Nothing is
+    /// deleted; an open „due“ entry still waits on today (`isOverdue`).
+    func isShown(today: Date = Calendar.current.startOfDay(for: Date())) -> Bool {
+        status == .completed || scheduledDate >= today || isOverdue
+    }
     var isOverdue: Bool { status == .scheduled && kind == .due && scheduledDate < Calendar.current.startOfDay(for: Date()) }
     /// Stands for an appointment, so changes of the routine leave it alone.
     var isCounted: Bool { minutesOverride != nil }

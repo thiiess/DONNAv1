@@ -44,6 +44,15 @@ enum OverviewAnswers {
     static func answer(_ kind: Kind, modelContext: ModelContext, now: Date = Date()) -> String {
         switch kind {
         case .today:
+            // In the evening: what was on today, then a look at tomorrow (R1-15).
+            if ProactiveMonitor.isEvening(now) {
+                let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
+                let today = DayOverview.sentence(
+                    of: now, label: "Heute",
+                    events: ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events,
+                    occurrences: (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [], tasks: tasks)
+                return today + " " + ProactiveMonitor.tomorrowSentence(modelContext: modelContext, referenceDate: now)
+            }
             // Same wording as the morning briefing, minus the greeting.
             let text = ProactiveMonitor().buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
             return text.replacingOccurrences(of: "Guten Morgen. ", with: "")

@@ -277,6 +277,8 @@ enum RoutineSetup {
     /// What is left once everything about time and wanting is taken away.
     static func title(in text: String) -> String? {
         let t = text.lowercased()
+        // A button or a sentence about studying names the kind, not the routine (R1-11): „Lernen".
+        for phrase in ["fürs studium", "für das studium", "für die uni", "für die schule", "für die prüfung", "für die klausur"] where t.contains(phrase) && t.contains("lern") { return "Lernen" }
         for (word, name) in [("gym", "Gym"), ("fitnessstudio", "Gym"), ("joggen", "Laufen"), ("jogging", "Laufen"), ("laufen gehen", "Laufen"), ("schwimmen gehen", "Schwimmen")] where t.contains(word) { return name }
         let filler = Set("""
         ich möchte will würde gern gerne hätte wünsche mir habe hab vor gehen machen mal so variabel flexibel regelmäßig öfter häufiger mehr wieder routine routinen anfangen mit zu zum zur ins in im an am den dem der die das \

@@ -908,6 +908,7 @@ final class InteractionOrchestrator {
     /// Said before the user confirms, not afterwards.
     var proposalWarning: String? {
         if let span = moveSpan() { return Self.moveWarning(busy(during: span)) }
+        if let warning = routineTimeWarning() { return warning }
         return makeProposalDraft().flatMap { overlap(of: $0).overlapWarning }
     }
 
@@ -951,6 +952,36 @@ final class InteractionOrchestrator {
                         sameRoutine: routine != nil && $0.routine?.id == routine) }
             .filter { $0.start < span.end && span.start < $0.end }
         return (events + entries).sorted { $0.start < $1.start }
+    }
+
+    /// A routine that gets a new time for good: its entries of the next two weeks at that time,
+    /// checked like a move. Named once, with the first day it happens.
+    private func routineTimeWarning() -> String? {
+        guard phase == .awaitingConsent, let data = Self.object(pendingProposalJSON), data["type"] as? String == "updateRoutine",
+              let hour = data["preferredTimeHour"] as? Int, data["isFlexible"] as? Bool != true,
+              let id = (data["routineID"] as? String).flatMap(UUID.init(uuidString:)),
+              let routine = ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.id == id }) else { return nil }
+        let cal = Calendar.current
+        let minutes = max(data["durationMinutes"] as? Int ?? routine.durationMinutes, 5)
+        let now = Date()
+        guard let horizon = cal.date(byAdding: .day, value: 14, to: now) else { return nil }
+        let days = routine.occurrences
+            .filter { $0.status == .scheduled && $0.scheduledDate < horizon && cal.startOfDay(for: $0.scheduledDate) >= cal.startOfDay(for: now) }
+            .sorted { $0.scheduledDate < $1.scheduledDate }
+        var hit: (day: Date, busy: [Busy])?
+        var count = 0
+        for occ in days {
+            guard let start = cal.date(bySettingHour: hour, minute: data["preferredTimeMinute"] as? Int ?? 0, second: 0, of: occ.scheduledDate),
+                  start > now else { continue }
+            let busy = busy(during: MoveSpan(start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), event: nil, occurrence: occ))
+                .filter { !$0.sameRoutine }
+            guard !busy.isEmpty else { continue }
+            count += 1
+            if hit == nil { hit = (start, busy) }
+        }
+        guard let hit, let first = hit.busy.first else { return nil }
+        let more = count > 1 ? " Das passiert in den nächsten zwei Wochen an \(count) Tagen." : ""
+        return "Am \(DayWords.label(hit.day)) überschneidet sich das mit „\(first.title)“ (\(FlexibleTime.clock(first.start))–\(FlexibleTime.clock(first.end))).\(more)"
     }
 
     private static func moveWarning(_ busy: [Busy]) -> String? {

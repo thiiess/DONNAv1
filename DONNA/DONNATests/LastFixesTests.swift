@@ -216,3 +216,76 @@ extension LastFixesTests {
         XCTAssertNil(SwapTalk.newThing(in: " am samstag", instead: "training"))
     }
 }
+
+// MARK: - 5. Small ones
+
+extension LastFixesTests {
+    private func sportRoutine() -> Routine {
+        _ = CommandHandler(modelContext: context).execute(.createRoutine(definition: RoutineDefinition(
+            title: "Sport", frequency: .daily, preferredTimeOfDay: cal.date(bySettingHour: 7, minute: 0, second: 0, of: Date()), durationMinutes: 60, category: .sport)))
+        return ((try? context.fetch(FetchDescriptor<Routine>())) ?? []).first { $0.title == "Sport" }!
+    }
+
+    /// R1-11: the button names the kind, the routine is called „Lernen".
+    func testStudyButtonGivesTheNameLernen() {
+        XCTAssertEqual(RoutineSetup.title(in: "Fürs Studium lernen"), "Lernen")
+        XCTAssertEqual(RoutineSetup.title(in: "für die uni lernen"), "Lernen")
+        XCTAssertEqual(RoutineSetup.title(in: "Sprache lernen"), "Sprache lernen")
+        XCTAssertEqual(RoutineSetup.title(in: "Lesen"), "Lesen")
+    }
+
+    /// R1-15: late in the evening the overview looks at tomorrow.
+    func testEveningOverviewLooksAtTomorrow() {
+        let late = cal.date(bySettingHour: 23, minute: 50, second: 0, of: Date())!
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: late))!
+        _ = CommandHandler(modelContext: context).execute(.createEvent(title: "Zahnarzt", start: tomorrow.addingTimeInterval(10 * 3600),
+                                                                      end: tomorrow.addingTimeInterval(11 * 3600), locked: false, notes: nil))
+        let evening = ProactiveMonitor().buildMorningBriefingText(modelContext: context, referenceDate: late)
+        XCTAssertTrue(evening.hasPrefix("Guten Abend."), evening)
+        XCTAssertTrue(evening.contains("Morgen: Zahnarzt um 10:00"), evening)
+        XCTAssertFalse(evening.contains("heute planen"), evening)
+        let asked = OverviewAnswers.answer(.today, modelContext: context, now: late)
+        XCTAssertTrue(asked.contains("Morgen: Zahnarzt"), asked)
+
+        let morning = ProactiveMonitor().buildMorningBriefingText(modelContext: context, referenceDate: tomorrow.addingTimeInterval(7 * 3600))
+        XCTAssertTrue(morning.hasPrefix("Guten Morgen."), morning)
+        XCTAssertTrue(morning.contains("Heute: Zahnarzt"), morning)
+    }
+
+    /// R1-18: past days show only what was done; nothing is deleted.
+    func testPastDaysShowOnlyWhatWasDone() {
+        let today = cal.startOfDay(for: Date())
+        let yesterday = cal.date(byAdding: .day, value: -1, to: today)!.addingTimeInterval(9 * 3600)
+        let done = RoutineOccurrence(scheduledDate: yesterday, status: .completed, completedAt: yesterday)
+        let skipped = RoutineOccurrence(scheduledDate: yesterday, status: .skipped)
+        let open = RoutineOccurrence(scheduledDate: yesterday)
+        let later = RoutineOccurrence(scheduledDate: today.addingTimeInterval(20 * 3600))
+        for occ in [done, skipped, open, later] { context.insert(occ) }
+        XCTAssertTrue(done.isShown(today: today))
+        XCTAssertFalse(skipped.isShown(today: today))
+        XCTAssertFalse(open.isShown(today: today))
+        XCTAssertTrue(later.isShown(today: today))
+        XCTAssertEqual(((try? context.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).count, 4, "nothing is deleted")
+    }
+
+    /// A new time for good is checked against the next two weeks.
+    func testNewRoutineTimeNamesAnOverlap() async {
+        _ = sportRoutine()
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
+        _ = CommandHandler(modelContext: context).execute(.createEvent(title: "Chor", start: tomorrow.addingTimeInterval(18.5 * 3600),
+                                                                      end: tomorrow.addingTimeInterval(19.5 * 3600), locked: false, notes: nil))
+        let c = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await c.process(userInput: "Sport ab jetzt immer um 18 Uhr")
+        XCTAssertEqual(c.phase, .awaitingConsent)
+        XCTAssertTrue(c.pendingProposalJSON?.contains("updateRoutine") == true, c.pendingProposalJSON ?? "")
+        let warning = c.proposalWarning ?? ""
+        XCTAssertTrue(warning.contains("„Chor“ (18:30–19:30)"), warning)
+        XCTAssertTrue(warning.contains(DayWords.label(tomorrow)), warning)
+
+        // Without anything in the way, the card says nothing.
+        let free = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
+        await free.process(userInput: "Sport ab jetzt immer um 6 Uhr")
+        XCTAssertEqual(free.phase, .awaitingConsent)
+        XCTAssertNil(free.proposalWarning)
+    }
+}

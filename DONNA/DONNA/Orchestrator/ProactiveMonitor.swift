@@ -393,6 +393,7 @@ final class ProactiveMonitor {
     /// Composes the German briefing string. Pure and read-only — no persistence.
     func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date = Date()) -> String {
         let cal = Calendar.current
+        if Self.isEvening(referenceDate) { return eveningText(modelContext: modelContext, referenceDate: referenceDate) }
 
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { $0.occurs(on: referenceDate) }
@@ -445,6 +446,34 @@ final class ProactiveMonitor {
         }
 
         return parts.joined(separator: " ")
+    }
+
+    /// From the evening time on (default 20:30, also when the evening message is off) the day
+    /// is over: an overview looks at tomorrow (R1-15). Until midnight only.
+    static func isEvening(_ now: Date, defaults: UserDefaults = .standard) -> Bool {
+        let cal = Calendar.current
+        let interval = defaults.object(forKey: NotificationSettings.eveningTimeKey) != nil
+            ? defaults.double(forKey: NotificationSettings.eveningTimeKey) : NotificationSettings.defaultEveningTime
+        let evening = cal.dateComponents([.hour, .minute], from: Date(timeIntervalSinceReferenceDate: interval))
+        let start = (evening.hour ?? 20) * 60 + (evening.minute ?? 30)
+        let minutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        return minutes >= start
+    }
+
+    /// Tomorrow, in the words of the day overview, for the evening.
+    static func tomorrowSentence(modelContext: ModelContext, referenceDate: Date) -> String {
+        let cal = Calendar.current
+        guard let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: referenceDate)) else { return "" }
+        return DayOverview.sentence(
+            of: tomorrow, label: "Morgen",
+            events: ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events,
+            occurrences: (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [],
+            tasks: ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open })
+    }
+
+    private func eveningText(modelContext: ModelContext, referenceDate: Date) -> String {
+        ["Guten Abend.", Self.tomorrowSentence(modelContext: modelContext, referenceDate: referenceDate),
+         "Wenn dir für morgen noch etwas einfällt, schreib es mir."].joined(separator: " ")
     }
 
     /// Builds a specific German conflict sentence naming the overlapping events and their

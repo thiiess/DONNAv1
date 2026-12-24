@@ -9,11 +9,11 @@ struct RoutineDetailView: View {
     @State private var isEditing = false
     @State private var confirmsDelete = false
 
-    /// The last settled or past days — no future list and no streak (Fundament).
+    /// The last days something was done — no future list, no streak, and no list of what was
+    /// left out (R1-18).
     private var history: [RoutineOccurrence] {
-        let today = Calendar.current.startOfDay(for: .now)
-        return Array(routine.occurrences
-            .filter { $0.scheduledDate < today || $0.status != .scheduled }
+        Array(routine.occurrences
+            .filter { $0.status == .completed }
             .sorted { $0.scheduledDate > $1.scheduledDate }
             .prefix(14))
     }
@@ -123,7 +123,7 @@ struct RoutineDetailView: View {
             }
             Text(occ.scheduledDate, format: .dateTime.weekday(.wide).day().month(.wide))
             Spacer()
-            Text(occ.status == .completed ? (occ.kind != .build ? occ.completedAt.map { "Erledigt um \(FlexibleTime.clock($0))" } ?? "Erledigt" : "Erledigt") : occ.status == .skipped ? "Ausgelassen" : "Offen")
+            Text(occ.status == .completed ? (occ.kind != .build ? occ.completedAt.map { "Erledigt um \(FlexibleTime.clock($0))" } ?? "Erledigt" : "Erledigt") : "Offen")
                 .font(.caption)
                 .foregroundStyle(DS.Colors.textTertiary)
         }

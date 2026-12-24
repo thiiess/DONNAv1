@@ -63,7 +63,7 @@ struct DayView: View {
     /// otherwise render as anonymous "Routine" blocks.
     private var dayOccurrences: [RoutineOccurrence] {
         allOccurrences
-            .filter { $0.routine != nil }
+            .filter { $0.routine != nil && $0.isShown() }
             .filter { Calendar.current.isDate($0.scheduledDate, inSameDayAs: date) || ($0.isOverdue && Calendar.current.isDateInToday(date)) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }

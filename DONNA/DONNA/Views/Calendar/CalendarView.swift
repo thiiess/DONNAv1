@@ -247,7 +247,7 @@ private struct WeekView: View {
 
     private func occurrencesOn(_ day: Date) -> [RoutineOccurrence] {
         allOccurrences
-            .filter { $0.routine != nil && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
+            .filter { $0.routine != nil && $0.isShown() && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
             .sorted { $0.scheduledDate < $1.scheduledDate }
     }
 }
