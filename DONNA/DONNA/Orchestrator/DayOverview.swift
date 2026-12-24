@@ -30,8 +30,21 @@ enum DayOverview {
         case 1...3: "\(label): \(list(entries))."
         default: "\(label): \(entries.count) Einträge, zuerst \(entries[0])."
         }
-        let due = tasks.filter { $0.status == .open && $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } == true }.count
-        if due > 0 { text += due == 1 ? " Eine Aufgabe ist fällig." : " \(due) Aufgaben sind fällig." }
+        let open = tasks.filter { $0.status == .open }
+        let due = open.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } == true }
+            .sorted { ($0.dueTimeIncluded ? $0.dueDate! : .distantFuture, $0.title) < ($1.dueTimeIncluded ? $1.dueDate! : .distantFuture, $1.title) }
+            .map { $0.dueTimeIncluded ? "\($0.title) um \(DayPlan.clock($0.dueDate!))" : $0.title }
+        switch due.count {
+        case 0: break
+        case 1...3: text += " Zu erledigen: \(list(due))."
+        default: text += " \(due.count) Aufgaben sind fällig, zuerst \(due[0])."
+        }
+        // At most one task with time left, on the calmest day it has from today on
+        // (a day that has passed unused moves the suggestion to the next calm one).
+        let suits = open.filter { $0.isWindow && $0.isInWindow(day) && !cal.isDate($0.dueDate!, inSameDayAs: day) }
+            .sorted { ($0.dueDate!, $0.title) < ($1.dueDate!, $1.title) }
+            .first { TaskWindow.quietDay(of: $0, from: .now, events: events).map { cal.isDate($0, inSameDayAs: day) } == true }
+        if let suits { text += " \(label) passt gut für \(suits.title), Zeit ist bis \(TaskWindow.day(suits.dueDate!))." }
         return text
     }
 

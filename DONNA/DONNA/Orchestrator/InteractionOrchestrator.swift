@@ -914,6 +914,9 @@ final class InteractionOrchestrator {
             let dueDateStr = data["dueDate"]  as? String
             let dueDate    = dueDateStr.flatMap { DateFormatter.isoDate.date(from: $0) }
             let priority   = Priority(rawValue: data["priority"] as? String ?? "none") ?? .none
+            if let window = Self.taskWindow(data["within"] as? String, until: dueDate) {
+                return .createTask(title: title, dueDate: window.end, priority: priority, notes: data["notes"] as? String, windowStart: window.start)
+            }
             let due = dueTime(data, on: dueDate)
             return .createTask(title: title, dueDate: due.date, priority: priority, notes: data["notes"] as? String, dueTimeIncluded: due.timed)
 
@@ -1073,6 +1076,19 @@ final class InteractionOrchestrator {
     }
 
     /// „15 Uhr" without a day means today, or tomorrow if that has passed.
+    /// diese Woche, naechste Woche, bis ... ; nil for a task on one day.
+    static func taskWindow(_ within: String?, until: Date?, now: Date = .now) -> (start: Date, end: Date)? {
+        let cal = Calendar.current
+        switch within {
+        case "thisWeek": return TaskWindow.thisWeek(from: now)
+        case "nextWeek": return TaskWindow.nextWeek(from: now)
+        case "until":
+            guard let until, cal.startOfDay(for: until) >= cal.startOfDay(for: now) else { return nil }
+            return (cal.startOfDay(for: now), cal.startOfDay(for: until))
+        default: return nil
+        }
+    }
+
     private func dueTime(_ data: [String: Any], on date: Date?) -> (date: Date?, timed: Bool) {
         guard let hour = data["dueHour"] as? Int, (0...23).contains(hour) else { return (date, false) }
         let cal = Calendar.current

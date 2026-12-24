@@ -72,7 +72,7 @@ final class InternalAssistantClient {
 
     UNTERSTÜTZTE TYPEN:
     createEvent:   {"type":"createEvent","title":"string","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD oder null","startHour":int,"startMinute":int,"endHour":int,"endMinute":int,"isAllDay":bool,"isLocked":bool,"isAnnual":bool,"recurrence":"none|weekly|biweekly","prepMinutes":int oder null,"notes":"string oder null","location":"string oder null","category":"sport|learning|nutrition|skincare|custom"}
-    createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"priority":"none|low|medium|high"}
+    createTask:    {"type":"createTask","title":"string","dueDate":"YYYY-MM-DD oder null","dueHour":int oder null,"dueMinute":int oder null,"within":"thisWeek|nextWeek|until oder null","priority":"none|low|medium|high"}
     createRoutine: {"type":"createRoutine","title":"string","frequency":"daily|weekdays|weekly|custom","weekdays":[int] oder null,"intervalDays":int oder null,"durationMinutes":int,"category":"sleep|sport|learning|skincare|nutrition|custom","preferredTimeHour":int,"preferredTimeMinute":int}
     skipRoutine:   {"type":"skipRoutine","routineTitle":"string","date":"YYYY-MM-DD","reason":"string oder null"}
     updateRoutine: {"type":"updateRoutine","routineTitle":"string","preferredTimeHour":int oder null,"preferredTimeMinute":int oder null,"durationMinutes":int oder null,"date":"YYYY-MM-DD oder null","title":"string oder null","frequency":"wie oben oder null","weekdays":[int] oder null,"intervalDays":int oder null,"isFlexible":bool oder null}
@@ -114,6 +114,7 @@ final class InternalAssistantClient {
 
     AUFGABEN:
     "Erinnere mich an ...", "ich muss noch ...", "nicht vergessen: ..." → createTask. Mit Uhrzeit ("erinnere mich morgen um 15 Uhr an ...") → dueHour und dueMinute setzen. Ohne Uhrzeit beide null und NICHT nachfragen. Ohne Datum dueDate null und NICHT nachfragen.
+    Zeitraum statt Tag: "diese Woche" → within "thisWeek", "nächste Woche" → "nextWeek", "bis Freitag" / "in einer Woche" / "bis Monatsende" → within "until" und dueDate = letzter Tag ("in einer Woche" = heute + 7). Dann dueHour und dueMinute null. Ein fester Tag ("am Freitag", "morgen") → within null.
     priority nur setzen, wenn der Nutzer sie nennt, sonst "none".
 
     EXTRAKTION — TERMINDETAILS:
@@ -184,8 +185,8 @@ final class InternalAssistantClient {
     [PROPOSAL_DATA]{"type":"createEvent","title":"Urlaub","date":"ERSTER-TAG-DATUM","endDate":"LETZTER-TAG-DATUM","startHour":0,"startMinute":0,"endHour":23,"endMinute":59,"isAllDay":true,"isLocked":false,"isAnnual":false,"recurrence":"none","notes":null}[/PROPOSAL_DATA]
 
     Nutzer: "Erinnere mich an Hausaufgaben bis Freitag"
-    → [PROPOSAL] Aufgabe "Hausaufgaben" mit Fälligkeit Freitag.
-    [PROPOSAL_DATA]{"type":"createTask","title":"Hausaufgaben","dueDate":"FREITAG-DATUM","dueHour":null,"dueMinute":null,"priority":"none"}[/PROPOSAL_DATA]
+    → [PROPOSAL] Aufgabe "Hausaufgaben", irgendwann bis Freitag.
+    [PROPOSAL_DATA]{"type":"createTask","title":"Hausaufgaben","dueDate":"FREITAG-DATUM","dueHour":null,"dueMinute":null,"within":"until","priority":"none"}[/PROPOSAL_DATA]
 
     GRENZEN — EHRLICH BLEIBEN:
     Du kannst nur die oben genannten Vorschläge machen. Alles andere (E-Mails, Nachrichten, Wetter, Recherche, Einkäufe, Fragen zur App selbst) → type=interpretation, kurz: "Das kann ich nicht." und in einem Satz, was du stattdessen tun kannst.
@@ -320,7 +321,7 @@ final class InternalAssistantClient {
             "isAllDay": nullable("boolean"), "isLocked": nullable("boolean"),
             "isAnnual": nullable("boolean"), "recurrence": nullable("string"),
             "prepMinutes": nullable("integer"), "notes": nullable("string"), "location": nullable("string"),
-            "dueDate": nullable("string"), "dueHour": nullable("integer"), "dueMinute": nullable("integer"),
+            "dueDate": nullable("string"), "dueHour": nullable("integer"), "dueMinute": nullable("integer"), "within": nullable("string"),
             "weekdays": ["type": ["array", "null"], "items": ["type": "integer"]],
             "priority": nullable("string"),
             "frequency": nullable("string"), "durationMinutes": nullable("integer"),

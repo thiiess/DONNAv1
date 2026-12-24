@@ -13,7 +13,10 @@ struct TaskEditorSheet: View {
     @State private var due: Date
     @State private var priority: Priority
     @State private var blockedBy: UUID?
+    /// Set for „irgendwann bis due“.
+    @State private var windowStart: Date?
     @Query private var allTasks: [DONNATask]
+    @Query private var events: [CalendarEvent]
 
     init(task: DONNATask? = nil) {
         self.task = task
@@ -23,6 +26,7 @@ struct TaskEditorSheet: View {
         _hasDate  = State(initialValue: task?.dueDate != nil)
         _hasTime  = State(initialValue: task?.dueTimeIncluded ?? false)
         _blockedBy = State(initialValue: task?.blockedByTaskId)
+        _windowStart = State(initialValue: task?.dueDate == nil ? nil : task?.windowStart)
         _priority = State(initialValue: task?.priority ?? .none)
         if let date = task?.dueDate {
             // A date-only task gets a sensible time, in case one is added now.
@@ -59,25 +63,56 @@ struct TaskEditorSheet: View {
     private var dateSection: some View {
         EditorSection("Wann") {
             FlowLayout(spacing: 8) {
-                ChoiceChip(label: "Kein Datum", isOn: !hasDate) { withAnimation(DS.animation) { hasDate = false; hasTime = false } }
+                ChoiceChip(label: "Kein Datum", isOn: !hasDate) { withAnimation(DS.animation) { hasDate = false; hasTime = false; windowStart = nil } }
                 ChoiceChip(label: "Heute", isOn: isDay(0)) { pickDay(0) }
                 ChoiceChip(label: "Morgen", isOn: isDay(1)) { pickDay(1) }
+                ChoiceChip(label: "Diese Woche", isOn: isWindow(TaskWindow.thisWeek())) { pickWindow(TaskWindow.thisWeek()) }
+                ChoiceChip(label: "Nächste Woche", isOn: isWindow(TaskWindow.nextWeek())) { pickWindow(TaskWindow.nextWeek()) }
             }
             if hasDate {
-                DatePicker("Tag", selection: $due, displayedComponents: .date)
-                Toggle("Uhrzeit", isOn: $hasTime.animation())
-                    .onChange(of: hasTime) { _, on in
-                        // For another day, start with the hours in which things usually get done.
-                        guard on, task?.dueTimeIncluded != true, !Calendar.current.isDateInToday(due) else { return }
-                        due = Calendar.current.date(bySettingHour: FocusTime.startHour(modelContext: modelContext), minute: 0, second: 0, of: due) ?? due
+                DatePicker(windowStart == nil ? "Tag" : "Bis", selection: $due, in: (windowStart ?? .distantPast)..., displayedComponents: .date)
+                Toggle("Irgendwann bis dahin", isOn: Binding(
+                    get: { windowStart != nil },
+                    set: { on in withAnimation(DS.animation) {
+                        windowStart = on ? min(Calendar.current.startOfDay(for: .now), Calendar.current.startOfDay(for: due)) : nil
+                        if on { hasTime = false }
+                    } }))
+                if windowStart == nil {
+                    Toggle("Uhrzeit", isOn: $hasTime.animation())
+                        .onChange(of: hasTime) { _, on in
+                            // For another day, start with the hours in which things usually get done.
+                            guard on, task?.dueTimeIncluded != true, !Calendar.current.isDateInToday(due) else { return }
+                            due = Calendar.current.date(bySettingHour: FocusTime.startHour(modelContext: modelContext), minute: 0, second: 0, of: due) ?? due
+                        }
+                    if hasTime {
+                        DatePicker("Um", selection: $due, displayedComponents: .hourAndMinute)
                     }
-                if hasTime {
-                    DatePicker("Um", selection: $due, displayedComponents: .hourAndMinute)
                 }
-                Text(hasTime ? "Erinnerung 30 Minuten vorher." : "Erinnerung am Morgen des Tages.")
+                Text(caption)
                     .font(.caption)
                     .foregroundStyle(DS.Colors.textTertiary)
             }
+        }
+    }
+
+    private var caption: String {
+        guard let windowStart else { return hasTime ? "Erinnerung 30 Minuten vorher." : "Erinnerung am Morgen des Tages." }
+        let quiet = TaskWindow.quietDay(start: windowStart, end: due, from: .now, events: events)
+        let tip = quiet.map { "Am ruhigsten ist \(TaskWindow.day($0)). " } ?? ""
+        return tip + "DONNA nennt den Tag im Überblick und erinnert am letzten Tag."
+    }
+
+    private func isWindow(_ w: (start: Date, end: Date)) -> Bool {
+        guard hasDate, let windowStart else { return false }
+        let cal = Calendar.current
+        return cal.isDate(due, inSameDayAs: w.end) && cal.isDate(windowStart, inSameDayAs: w.start)
+    }
+
+    private func pickWindow(_ w: (start: Date, end: Date)) {
+        withAnimation(DS.animation) {
+            hasDate = true; hasTime = false
+            windowStart = w.start
+            due = w.end
         }
     }
 
@@ -115,6 +150,7 @@ struct TaskEditorSheet: View {
         let time = cal.dateComponents([.hour, .minute], from: due)
         withAnimation(DS.animation) {
             hasDate = true
+            windowStart = nil
             due = cal.date(bySettingHour: time.hour ?? 18, minute: time.minute ?? 0, second: 0, of: day) ?? day
         }
     }
@@ -122,18 +158,20 @@ struct TaskEditorSheet: View {
     private func save() {
         guard !trimmedTitle.isEmpty else { return }
         let text = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let date = hasDate ? (hasTime ? due : Calendar.current.startOfDay(for: due)) : nil
+        let window = hasDate ? windowStart : nil
+        let date = hasDate ? (hasTime && window == nil ? due : Calendar.current.startOfDay(for: due)) : nil
         let handler = CommandHandler(modelContext: modelContext)
         guard let task else {
             _ = handler.execute(.createTask(title: trimmedTitle, dueDate: date, priority: priority,
-                                            notes: text.isEmpty ? nil : text, dueTimeIncluded: hasTime, blockedBy: blocker?.id))
+                                            notes: text.isEmpty ? nil : text, dueTimeIncluded: hasTime && window == nil, blockedBy: blocker?.id, windowStart: window))
             return
         }
         var changes = TaskChanges()
         changes.title = .set(trimmedTitle)
         changes.notes = text.isEmpty ? .clear : .set(text)
         changes.dueDate = date.map { .set($0) } ?? .clear
-        changes.dueTimeIncluded = .set(hasDate && hasTime)
+        changes.dueTimeIncluded = .set(hasDate && hasTime && window == nil)
+        changes.windowStart = window.map { .set($0) } ?? .clear
         changes.priority = .set(priority)
         changes.blockedBy = blocker.map { .set($0.id) } ?? .clear
         _ = handler.execute(.updateTask(id: task.id, changes: changes))

@@ -18,6 +18,7 @@ struct TaskChanges {
     var dueTimeIncluded: FieldChange<Bool> = .unchanged
     var priority: FieldChange<Priority> = .unchanged
     var blockedBy: FieldChange<UUID> = .unchanged
+    var windowStart: FieldChange<Date> = .unchanged
 }
 
 struct EventChanges {
@@ -93,7 +94,7 @@ struct RoutineDefinition {
 enum DONNACommand {
     // Tasks
     /// `dueTimeIncluded` = `dueDate` carries a real time of day, so there is a reminder for it.
-    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil, dueTimeIncluded: Bool = false, blockedBy: UUID? = nil)
+    case createTask(title: String, dueDate: Date?, priority: Priority, notes: String? = nil, dueTimeIncluded: Bool = false, blockedBy: UUID? = nil, windowStart: Date? = nil)
     case updateTask(id: UUID, changes: TaskChanges)
     case completeTask(id: UUID)
     case reopenTask(id: UUID)
@@ -405,8 +406,8 @@ final class CommandHandler {
 
     private func dispatch(_ command: DONNACommand) -> CommandResult {
         switch command {
-        case let .createTask(title, dueDate, priority, notes, dueTimeIncluded, blockedBy):
-            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded, blockedBy: blockedBy)
+        case let .createTask(title, dueDate, priority, notes, dueTimeIncluded, blockedBy, windowStart):
+            return handleCreateTask(title: title, dueDate: dueDate, priority: priority, notes: notes, dueTimeIncluded: dueTimeIncluded, blockedBy: blockedBy, windowStart: windowStart)
         case let .updateTask(id, changes):
             return handleUpdateTask(id: id, changes: changes)
         case let .completeTask(id):
@@ -566,9 +567,11 @@ final class CommandHandler {
 
     // MARK: - Task Handlers
 
-    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?, dueTimeIncluded: Bool, blockedBy: UUID?) -> CommandResult {
-        let task = DONNATask(title: title, notes: notes, dueDate: dueDate, dueTimeIncluded: dueTimeIncluded && dueDate != nil, priority: priority)
+    private func handleCreateTask(title: String, dueDate: Date?, priority: Priority, notes: String?, dueTimeIncluded: Bool, blockedBy: UUID?, windowStart: Date?) -> CommandResult {
+        let window = dueDate == nil ? nil : windowStart
+        let task = DONNATask(title: title, notes: notes, dueDate: dueDate, dueTimeIncluded: dueTimeIncluded && dueDate != nil && window == nil, priority: priority)
         task.blockedByTaskId = blockedBy
+        task.windowStart = window
         modelContext.insert(task)
         createdObject = (.task, task.id)
         return persist()
@@ -591,10 +594,15 @@ final class CommandHandler {
         }
         switch changes.dueDate {
         case .set(let v): task.dueDate = v
-        case .clear:      task.dueDate = nil; task.dueTimeIncluded = false
+        case .clear:      task.dueDate = nil; task.dueTimeIncluded = false; task.windowStart = nil
         case .unchanged:  break
         }
         if case .set(let v) = changes.dueTimeIncluded { task.dueTimeIncluded = v }
+        switch changes.windowStart {
+        case .set(let v): if task.dueDate != nil { task.windowStart = v; task.dueTimeIncluded = false }
+        case .clear:      task.windowStart = nil
+        case .unchanged:  break
+        }
         if case .set(let v) = changes.priority { task.priority = v }
         switch changes.blockedBy {
         case .set(let v):

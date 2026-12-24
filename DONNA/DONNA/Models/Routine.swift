@@ -54,6 +54,9 @@ enum DayPart: String, Codable, CaseIterable {
         self.weekdayMask = Routine.mask(weekdays)
     }
 
+    /// Deleted, or gone with the context: views must not read its fields any more.
+    var isGone: Bool { isDeleted || modelContext == nil }
+
     var kind: RoutineKind { kindRaw.flatMap(RoutineKind.init(rawValue:)) ?? .build }
     /// Minutes since midnight.
     var extraTimes: [Int] {

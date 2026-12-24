@@ -216,6 +216,7 @@ private struct TaskRow: View {
     }
 
     private func dueText(_ due: Date) -> String {
+        if task.isWindow { return TaskWindow.label(task) }
         let cal = Calendar.current
         let style = Date.FormatStyle(locale: Locale(identifier: "de_DE"))
         let day = cal.isDateInToday(due) ? "Heute" : cal.isDateInTomorrow(due) ? "Morgen"

@@ -401,8 +401,8 @@ final class ProactiveMonitor {
         let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
         let openRoutines = occurrences.filter { cal.isDate($0.scheduledDate, inSameDayAs: referenceDate) && DayOverview.isListed($0) }
 
-        let dueTasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? [])
-            .filter { $0.status == .open }
+        let openTasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
+        let dueTasks = openTasks
             .filter { task in
                 guard let due = task.dueDate else { return false }
                 return cal.isDate(due, inSameDayAs: referenceDate)
@@ -423,7 +423,7 @@ final class ProactiveMonitor {
         var parts: [String] = ["Guten Morgen."]
 
         // Termine, Sport und Lernen, fällige Aufgaben; danach, was sein muss
-        parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: dueTasks))
+        parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: openTasks))
         if let must = DayOverview.must(of: referenceDate, occurrences: occurrences) { parts.append(must) }
 
         // Geplantes Schlaffenster (nie „gemessen" — DONNA misst keinen Schlaf bis V2-S10)

@@ -102,6 +102,11 @@ xcodebuild test -scheme DONNA -destination 'platform=macOS' 2>&1 | grep -iE "tes
 ## `RoutineKindTests.swift` (16.12.2026)
 - Vorschlag nach Namen, gemeinsame Mitteilung mit zwei Wiederholungen, alle auf einmal, verfällt am nächsten Tag, mehrere Uhrzeiten, Erholungstag, Licht
 - „Wenn fällig": zählt ab dem letzten Mal, bleibt offen, Rückgängig, „Morgen"; im Simulator mit `-donna_must YES`
+### Alpha 12: Routine löschen, Aufgaben im Überblick, Zeitraum
+- Routine öffnen, „Routine löschen“ → „Löschen“: zurück in der Liste, kein Absturz, „Rückgängig“ holt sie zurück.
+- Aufgabe auf heute: Morgen-/Abendüberblick nennt sie mit Namen („Zu erledigen: …“).
+- Aufgabe → „Diese Woche“ / „Nächste Woche“ oder Tag + „Irgendwann bis dahin“: Liste zeigt „Diese Woche“ bzw. „Bis …“, Hinweis nennt den ruhigsten Tag; an diesem Tag sagt der Überblick „Heute passt gut für …“, am letzten Tag ist sie fällig.
+
 
 Mitteilung antippen lässt sich nur mit einem UI-Test über `com.apple.springboard` prüfen (`simctl push`, Banner antippen, App muss laufen).
 

@@ -171,7 +171,7 @@ struct RoutineEditorSheet: View {
     }
 
     private func save() {
-        guard !trimmedTitle.isEmpty else { return }
+        guard !trimmedTitle.isEmpty, routine?.isGone != true else { return }
         let isDue = kind == .due
         let more = hasTime && !isDue ? Set(extras.map(Self.minutes)).subtracting([Self.minutes(time)]).sorted() : []
         let frequency: RoutineFrequency = switch rhythm {

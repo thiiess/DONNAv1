@@ -34,6 +34,8 @@ enum DemoData {
         _ = h.execute(.createTask(title: "Paket zur Post bringen", dueDate: cal.startOfDay(for: .now), priority: .none))
         _ = h.execute(.createTask(title: "Miete überweisen", dueDate: cal.startOfDay(for: at(3, 12)), priority: .medium))
         _ = h.execute(.createTask(title: "Fahrrad reparieren", dueDate: nil, priority: .none))
+        let week = TaskWindow.nextWeek()
+        _ = h.execute(.createTask(title: "Steuererklärung", dueDate: week.end, priority: .none, windowStart: week.start))
         if let bike = ((try? context.fetch(FetchDescriptor<DONNATask>())) ?? []).first(where: { $0.title == "Fahrrad reparieren" }) {
             _ = h.execute(.createTask(title: "Radtour planen", dueDate: nil, priority: .none, blockedBy: bike.id))
         }

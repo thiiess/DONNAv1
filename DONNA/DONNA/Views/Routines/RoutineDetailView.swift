@@ -19,6 +19,12 @@ struct RoutineDetailView: View {
     }
 
     var body: some View {
+        // Deleted, here or by chat: the navigation pops a moment later, and until then
+        // nothing may read the routine's fields (SwiftData stops the app for that).
+        if routine.isGone { DS.Colors.appBackground } else { content }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Spacing.section) {
                 VStack(spacing: 0) {
@@ -84,8 +90,12 @@ struct RoutineDetailView: View {
         .confirmationDialog("„\(routine.title)“ löschen?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
                 let id = routine.id
+                let context = modelContext
                 dismiss()
-                _ = CommandHandler(modelContext: modelContext).execute(.deleteRoutine(id: id))
+                // After the screen has gone back to the list.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    _ = CommandHandler(modelContext: context).execute(.deleteRoutine(id: id))
+                }
             }
         }
     }
