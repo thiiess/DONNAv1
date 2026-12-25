@@ -278,13 +278,15 @@ final class Run3FixTests: XCTestCase {
         XCTAssertEqual(plan.filter { $0.body.contains("Öffne DONNA") }.count, 1)
     }
 
-    func testMustComesFirstWhenThereAreTooMany() {
+    func testMustComesFirstButLeavesRoomWhenThereAreTooMany() {
         must("Tablette", hour: 7); must("Vitamine", hour: 13); must("Spray", hour: 19)
         for day in 0..<20 { _ = handler.execute(.createEvent(title: "Termin \(day)", start: at(day, 10), end: at(day, 11), locked: false, notes: nil)) }
         let plan = planned()
         XCTAssertLessThanOrEqual(plan.count, NotificationPlanner.maxPending)
-        let mustDays = plan.filter { $0.id.hasPrefix("must_") }.map { cal.startOfDay(for: $0.date) }
-        for day in 1...20 { XCTAssertEqual(mustDays.filter { $0 == cal.startOfDay(for: at(day, 0)) }.count, 3, "three on day \(day)") }
+        let mustDays = plan.filter { $0.id.hasPrefix("must_") && $0.id.hasSuffix("_0") }.map { cal.startOfDay(for: $0.date) }
+        // Two weeks without a gap; the rest of the room goes to appointments and the next two days.
+        for day in 1...13 { XCTAssertEqual(mustDays.filter { $0 == cal.startOfDay(for: at(day, 0)) }.count, 3, "three on day \(day)") }
+        for day in 1...6 { XCTAssertTrue(plan.contains { $0.title == "Termin \(day)" }, "Termin \(day)") }
         XCTAssertTrue(plan.contains { $0.body.contains("Öffne DONNA") })
     }
 

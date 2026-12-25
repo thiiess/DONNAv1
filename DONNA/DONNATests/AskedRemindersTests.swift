@@ -156,13 +156,17 @@ final class AskedRemindersTests: XCTestCase {
         for i in 0..<10 { task("Aufgabe \(i)", due: at(2 * i + 1, 16)) }
         let items = plan(morning)
         XCTAssertLessThanOrEqual(items.count, NotificationPlanner.maxPending)
-        // „Muss sein“ on time comes first: three a day for three weeks.
-        let mustDays = items.filter { $0.id.hasPrefix("must_") && $0.id.hasSuffix("_0") }.map { cal.startOfDay(for: $0.date) }
-        for day in 0..<21 { XCTAssertEqual(mustDays.filter { $0 == cal.startOfDay(for: at(day, 0)) }.count, 3, "day \(day)") }
-        // Nothing else takes a place before tasks and appointments, and those go by date.
-        let asked = items.filter { $0.id.hasPrefix("task_") || $0.id.hasPrefix("event_reminder_") }
-        let rest = items.filter { !$0.id.hasPrefix("must_") && !$0.id.hasPrefix("task_") && !$0.id.hasPrefix("event_reminder_") }
-        if !rest.isEmpty { XCTAssertEqual(asked.count, 50, "something else took a place of a task or appointment") }
+        let all = NotificationPlanner.plan(modelContext: context, settings: morning, now: now, limit: 10_000)
+        let ids = Set(items.map(\.id))
+        let week = at(7, 6)
+        // „Muss sein“ on time and everything that was asked for in the first week, then the next two days.
+        for item in all where item.date < week && ((item.id.hasPrefix("must_") && item.id.hasSuffix("_0")) || item.id.hasPrefix("task_") || item.id.hasPrefix("event_reminder_")) {
+            XCTAssertTrue(ids.contains(item.id), "first week: \(item.id) \(item.date)")
+        }
+        for item in all where item.date < at(2, 6) && (item.id.hasPrefix("morning_") || item.id.hasPrefix("evening_")) { XCTAssertTrue(ids.contains(item.id), item.id) }
+        // 14 appointments in the first week leave „Muss sein“ without a gap for 11 days, not 14.
+        let mustDays = Set(items.filter { $0.id.hasPrefix("must_") && $0.id.hasSuffix("_0") }.map { cal.startOfDay(for: $0.date) })
+        for day in 0..<11 { XCTAssertTrue(mustDays.contains(cal.startOfDay(for: at(day, 0))), "day \(day)") }
         XCTAssertEqual(items.filter { $0.body.contains("Öffne DONNA") }.count, 1)
     }
 

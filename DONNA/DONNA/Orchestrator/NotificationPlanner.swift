@@ -131,10 +131,16 @@ enum NotificationPlanner {
     /// Until then the morning overview continues. It names tasks without a time and birthdays;
     /// after it they get a notification of their own at 9:00.
     static let morningDays = 5
-    /// „Muss sein“ is guaranteed this far ahead (three entries a day fit), then as far as the limit allows.
+    /// „Muss sein“ on time without a gap this far ahead (up to three times a day fit next to the first week's
+    /// tasks and the next two days), then up to `mustDays` while `laterReserve` stays free.
+    static let mustSureDays = 14
     static let mustDays = 21
     /// What the user asked for (appointments, tasks, birthdays, „Muss sein“) comes this far ahead.
     static let farDays = 30
+    /// The first week: „Muss sein“, tasks and appointments of these days come before everything else.
+    static let weekDays = 7
+    /// Slots kept for tasks and appointments after the first week, so „Muss sein“ cannot take all.
+    static let laterReserve = 10
     static let continueHint = " Öffne DONNA, damit die Erinnerungen weitergehen."
 
     /// `limit`: only tests pass another one, to see the plan before it is cut.
@@ -144,6 +150,8 @@ enum NotificationPlanner {
         guard let full = cal.date(byAdding: .day, value: fullDays, to: now),
               let morningEnd = cal.date(byAdding: .day, value: morningDays, to: now),
               let mustEnd = cal.date(byAdding: .day, value: mustDays, to: now),
+              let week = cal.date(byAdding: .day, value: weekDays, to: now),
+              let sureEnd = cal.date(byAdding: .day, value: mustSureDays, to: now),
               let far = cal.date(byAdding: .day, value: farDays, to: now) else { return [] }
 
         let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { $0.status == .open }
@@ -213,23 +221,39 @@ enum NotificationPlanner {
         let must = mustReminders(occurrences.filter { $0.kind == .must }, now: now).filter { ahead($0) && $0.date < far }.sorted { $0.date < $1.date }
         let askedAll = (appointments + namingMornings.filter { $0.date < morningEnd }).filter(ahead).sorted { $0.date < $1.date }
         let asked = askedAll.filter { $0.date < far }
-        let rest = (other.filter { ahead($0) && $0.date < full }
-                    + mornings.filter { ahead($0) && $0.date < morningEnd })
-            .sorted { $0.date < $1.date }
-
-        // Within the limit: „Muss sein“ on time for three weeks, then tasks and appointments by date,
-        // then everything else (the repeats of „Muss sein“ first), then more „Muss sein“ if there is room.
+        let rest = other.filter { ahead($0) && $0.date < full } + mornings.filter { ahead($0) && $0.date < morningEnd }
         let onTime = must.filter { $0.id.hasSuffix("_0") }
-        let sure = Array(onTime.filter { $0.date < mustEnd }.prefix(maxPending))
-        let askedPlanned = Array(asked.prefix(maxPending - sure.count))
-        let repeats = Array(must.filter { !$0.id.hasSuffix("_0") }.prefix(maxPending - sure.count - askedPlanned.count))
-        let others = Array(rest.prefix(maxPending - sure.count - askedPlanned.count - repeats.count))
-        let more = Array(onTime.filter { $0.date >= mustEnd }.prefix(maxPending - sure.count - askedPlanned.count - repeats.count - others.count))
-        var planned = (sure + askedPlanned + repeats + others + more).sorted { $0.date < $1.date }
-        // The last thing that was asked for says that DONNA has to be opened, so nothing runs out silently.
-        let anyMust = !(sure + more).isEmpty
-        if anyMust || askedPlanned.count < askedAll.count,
-           let last = planned.lastIndex(where: { item in (sure + more + askedPlanned).contains { $0.id == item.id } }) {
+        let repeats = must.filter { !$0.id.hasSuffix("_0") }
+
+        // Within the limit, in this order (Muss sein must never crowd out the rest):
+        var planned: [PlannedNotification] = []
+        var taken = Set<String>()
+        func take(_ items: [PlannedNotification], max: Int = .max) {
+            var count = 0
+            for item in items.sorted(by: { $0.date < $1.date }) where planned.count < maxPending && count < max && !taken.contains(item.id) {
+                planned.append(item); taken.insert(item.id); count += 1
+            }
+        }
+        // 1. „Muss sein“ on time for the next week. 2. Tasks, appointments and birthdays of that week.
+        take(onTime.filter { $0.date < week })
+        take(asked.filter { $0.date < week })
+        // 3. The rest of the next two days: mornings, routines, evenings; repeats of „Muss sein“ for the next 24 hours.
+        take(rest.filter { $0.date < full } + repeats.filter { $0.date < now.addingTimeInterval(86_400) })
+        // 4. „Muss sein“ on time without a gap for two weeks, then up to day 21 while keeping room
+        //    for what was asked for after the first week.
+        let later = asked.filter { $0.date >= week }
+        take(onTime.filter { $0.date < sureEnd })
+        take(onTime.filter { $0.date < mustEnd }, max: Swift.max(0, maxPending - planned.count - min(laterReserve, later.count)))
+        take(later, max: laterReserve)
+        // 5. Whatever is left, by date.
+        take(onTime + asked + rest + repeats)
+        planned.sort { $0.date < $1.date }
+
+        // The last „Muss sein“ says that DONNA has to be opened, so nothing runs out silently;
+        // without one, the last thing that was asked for, if something had to be left out.
+        let mustLast = planned.lastIndex { $0.id.hasPrefix("must_") }
+        let askedLast = askedAll.contains { !taken.contains($0.id) } ? planned.lastIndex { item in askedAll.contains { $0.id == item.id } } : nil
+        if let last = mustLast ?? askedLast {
             let item = planned[last]
             planned[last] = PlannedNotification(id: item.id, date: item.date, title: item.title, body: item.body + continueHint,
                                                 occurrenceID: item.occurrenceID, taskID: item.taskID, choices: item.choices, group: item.group)

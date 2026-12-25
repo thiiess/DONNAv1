@@ -116,11 +116,18 @@ Jetzt:
 - Aufgaben mit Uhrzeit: 30 Minuten vorher, so weit voraus wie Termine (30 Tage).
 - Aufgaben mit Datum ohne Uhrzeit und Geburtstage: in den ersten 5 Tagen nennt sie die Morgenmitteilung. Danach, und wenn der Morgen aus ist, kommt um 9:00 eine eigene Mitteilung. Wer erst nach 9 aufsteht, bekommt sie zur Aufstehzeit, nie in der Schlafzeit. Nie zweimal am selben Tag.
 - Aufgabe mit Zeitraum („bis Freitag“): einmal, am letzten Tag.
-- Reihenfolge, wenn mehr als 63 anstehen: zuerst „Muss sein“ pünktlich (3 Wochen), dann Aufgaben und Termine nach Datum, dann alles andere. Eine Morgenmitteilung, die eine Aufgabe oder einen Geburtstag nennt, zählt wie die Aufgabe selbst.
-- Routine-Erinnerungen, Nachfragen und Abende enden weiter nach 2 Tagen.
-- „Öffne DONNA, damit die Erinnerungen weitergehen.“ steht genau einmal, an der letzten geplanten Erinnerung von dem, was man eingetragen hat.
+- Reihenfolge, wenn mehr als 63 anstehen (siehe „„Muss sein“ drängt nichts mehr weg“ unten):
+  1. „Muss sein“ pünktlich für 7 Tage,
+  2. Aufgaben, Termine und Geburtstage dieser 7 Tage,
+  3. Morgen, Routinen und Abende der nächsten 2 Tage, „Muss sein“-Wiederholungen der nächsten 24 Stunden,
+  4. „Muss sein“ pünktlich bis Tag 14, dann bis Tag 21, solange bis zu 10 Plätze für spätere Aufgaben und Termine frei bleiben,
+  5. der Rest nach Datum.
 
-**Gut zu wissen:** Bei drei „Muss sein“ zu drei verschiedenen Zeiten am Tag füllen die 3 Wochen alle 63 Plätze. Termine und Aufgaben kommen dann erst, wenn DONNA wieder geöffnet wird. So ist die Reihenfolge gewünscht. Mit drei „Muss sein“ zur gleichen Zeit (eine Mitteilung) bleibt Platz für über 30 Termine und Aufgaben.
+  Eine Morgenmitteilung, die eine Aufgabe oder einen Geburtstag nennt, zählt wie die Aufgabe selbst.
+- Routine-Erinnerungen, Nachfragen und Abende enden weiter nach 2 Tagen.
+- „Öffne DONNA, damit die Erinnerungen weitergehen.“ steht genau einmal, am letzten geplanten „Muss sein“. Ohne „Muss sein“ steht es an der letzten Aufgabe oder dem letzten Termin, wenn etwas nicht mehr hineinpasste.
+
+**Korrigiert (siehe unten):** Früher füllten drei „Muss sein“ zu drei verschiedenen Zeiten 3 Wochen lang alle 63 Plätze. Termine, Aufgaben, Morgen und Routinen bekamen dann keinen, auch wenn DONNA jeden Tag geöffnet wurde. Das war ein Fehler und ist behoben.
 
 **Tests** (`AskedRemindersTests`): Aufgabe in 3, 6 und 20 Tagen, ohne die App zu öffnen. Aufgabe mit Zeitraum. Geburtstag in 10 Tagen, Morgen an und aus. Geburtstag in 2 Tagen nur im Morgen. Nie zweimal am Tag (30 Aufgaben, zwei Geburtstage). Aufstehen um 10. Drei „Muss sein“ am Tag mit 40 Terminen und 10 Aufgaben, einmal zu drei Zeiten, einmal zu einer. Monatswechsel. Zeitumstellung (28.3.2027).
 
@@ -151,3 +158,24 @@ Die Sekunden enthalten das Warten auf das zweite Modell. Die zweite Anfrage inne
 - **„Das kann ich nicht.“ bei Plänen für die eigenen Tage:** Die Grenzen-Regel im Prompt war zu breit. Neu steht dort: Wünsche und Pläne für die eigenen Tage, auch vage oder große, bekommen eine kurze Frage nach dem ersten Schritt. Nie „Das kann ich nicht.“. **Mit echtem Gemini nicht nachgeprüft**, die 8 Anfragen waren verbraucht. Das sollte die erste Sache in der Alpha sein, auf die man achtet.
 
 **Nicht geändert:** die Nachricht mit mehreren Dingen. Eine Karte nur für das erste Ding würde die anderen still fallen lassen. Die jetzige Antwort ist wenigstens ehrlich.
+
+## „Muss sein“ drängt nichts mehr weg
+
+**Fehler:** Drei „Muss sein“ zu verschiedenen Zeiten belegten bei jeder Planung 3 × 21 = 63 Plätze. Aufgaben, Termine, Morgen und Routinen bekamen keinen, auch bei täglichem Öffnen. Erst mit Tests nachgestellt (`MustCrowdingTests`, beide rot), dann behoben. Die Reihenfolge steht oben unter „Letzter Schritt“.
+
+**Zwei Abweichungen vom Auftrag, weil die Zahlen sonst nicht aufgehen:** Bei drei Zeiten am Tag brauchen 14 Tage ohne Lücke 42 Plätze, die erste Woche Aufgaben und Termine etwa 7, die Reserve 10. Für die nächsten zwei Tage blieben 4 Plätze. Allein die Wiederholungen von „Muss sein“ für zwei Tage sind aber 12. Streng nach Auftrag kam „Muss sein“ nur 9 Tage. Darum:
+- In Schritt 3 stehen die Wiederholungen nur für die nächsten 24 Stunden, spätere kommen in Schritt 5.
+- In Schritt 4 geht „Muss sein“ bis Tag 14 vor die Reserve. Bei drei Zeiten am Tag bleibt für spätere Aufgaben und Termine dann meist nur 1 Platz, bei einer oder zwei Zeiten die vollen 10.
+
+**Ergebnis**, eine Planung, danach 3 Wochen nicht geöffnet (10 Aufgaben, 20 Termine über einen Monat, eine Routine, Morgen und Abend an):
+
+| Zeiten am Tag | „Muss sein“ ohne Lücke | spätere Aufgaben/Termine | nächste 2 Tage |
+|---|---|---|---|
+| 1 | 25 Tage | 17 | vollständig |
+| 2 | 18 Tage | 10 | vollständig |
+| 3 | 14 Tage | 1 | vollständig |
+| 5 | 8 Tage | 0 | vollständig |
+
+- **Täglich geöffnet:** An allen 21 Tagen und bei allen vier Fällen fehlt in den nächsten 24 Stunden nichts.
+- **Grenze:** Stehen in der ersten Woche viele Termine (14 im älteren Test mit 40 Terminen), reicht „Muss sein“ bei drei Zeiten 11 Tage statt 14. Schritte 1 bis 3 gehen vor.
+- **Hanna und Ben:** gleiche Zahlen (5 / 7 / 139 und 5 / 11 / 145, stille Woche 1–3 am Tag).
