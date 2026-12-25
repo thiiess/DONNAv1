@@ -210,6 +210,8 @@ Check every file you touch — missing guards cause build failures on macOS.
 ### Weekly check-in (B4)
 - `WeeklyCheckIn` holds the steps and wording (on-device, no Gemini); `InteractionOrchestrator.checkIn` holds the state, persisted for 24 h because the chat view is rebuilt on tab switches.
 - „Ein andermal" must work at every step, unrelated requests leave the check-in, and changes only happen through the normal proposal card.
+- A check-in ends after `WeeklyCheckIn.idleLimit` (6 h) without an answer, and being ill right now (`isIllNow`) leaves it. Otherwise it swallowed sentences of later days (found before the alpha).
+- Coming back (`ReturnFlow`): the first start after five silent days posts only the welcome; warm sentences are answered on the device and do not repeat the question once it is open. „ist das zu viel?" is a question about the plan, not a call for a smaller week.
 
 ### Memory (B5)
 - `MemoryNote` = JSON in a `Preference` with key prefix `memory_`. Stored only via `.rememberNotes` after an explicit yes at the end of a check-in, max. 40, shown and deletable in `LearnedProfileView`, never sent to Gemini.
@@ -278,6 +280,8 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 - New entries start at `Date.suggestedStart(on:)` (never at night)
 - Rows with a check circle are two buttons side by side, never a button inside a button
 - Debug section in the settings: launch with `-donna_debug YES`
+- Settings have five groups (Schlaf, Mitteilungen, Aussehen, Andere Kalender, Daten) plus the Gemini key. The hint switches and „Eigene Sportarten" live in „Was DONNA weiß". No „Speicher" page; `DataLifecycleManager` reads its stored values on its own.
+- After a passing Gemini failure (timeout, offline, 5xx, 429 without the daily limit) the chat offers „Nochmal versuchen“ (`offerRetry`); it sends the same sentence without posting it again.
 
 ### Rules
 - All sheets: plain `VStack`, no `Form`/`Section`/`List` (Settings itself is a `.formStyle(.grouped)` Form)

@@ -188,7 +188,9 @@ final class InteractionOrchestrator {
         }
 
         // Coming back (run 3, R3-06): choosing what stays this week, then one card.
-        if returnPick != nil || conversationHistory.last.map(ReturnFlow.isOffer) == true {
+        let choosing = returnPick != nil || conversationHistory.last.map(ReturnFlow.isOffer) == true
+        let pickedSoFar = returnPick ?? []
+        if choosing {
             let kept = returnPick ?? []
             switch ReturnFlow.read(userInput, modelContext: modelContext) {
             case .keep(let routine):
@@ -217,10 +219,11 @@ final class InteractionOrchestrator {
         }
         // „sorry ich war total weg", „ich weiß nicht wo ich anfangen soll": warm, on the device (R3-18).
         if let warm = ReturnFlow.warm(userInput) {
-            lastAssistantMessage = ReturnFlow.warmAnswer(warm, modelContext: modelContext)
+            // The question stands already: only the warm line, not the whole question again.
+            lastAssistantMessage = ReturnFlow.warmAnswer(warm, modelContext: modelContext, asked: choosing)
             if ReturnFlow.offer(modelContext: modelContext) != nil {
-                returnPick = []
-                quickReplies = ReturnFlow.buttons(modelContext: modelContext)
+                returnPick = choosing ? pickedSoFar : []
+                quickReplies = ReturnFlow.buttons(modelContext: modelContext, besides: returnPick ?? [])
             }
             lastReplyIsLocalOnly = true
             phase = .idle
@@ -238,6 +241,9 @@ final class InteractionOrchestrator {
             phase = .idle
             return
         }
+        // A check-in nobody answered for hours is over: it must not swallow tomorrow's sentences.
+        if let state = checkIn, now().timeIntervalSince(state.savedAt) >= WeeklyCheckIn.idleLimit { checkIn = nil }
+        if let state = routineSetup, now().timeIntervalSince(state.savedAt) >= 24 * 3600 { routineSetup = nil }
         if let state = checkIn {
             if !WeeklyCheckIn.isUnrelated(userInput) {
                 apply(WeeklyCheckIn.answer(userInput, state: state, modelContext: modelContext, now: now()))

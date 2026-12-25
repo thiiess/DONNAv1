@@ -147,6 +147,8 @@ final class PersonaRun3Tests: XCTestCase {
 
     private func openApp(evening: Bool = false) {
         Run3Log.add("A|\(who)|\(day)|\(hm(simNow))|öffnet die App")
+        // As DONNAApp.runProactiveMonitor does on every start (added before the alpha check).
+        ReturnFlow.noteOpening(now: simNow, defaults: defaults)
         _ = handler.execute(.purgeOrphanedOccurrences)
         _ = handler.execute(.extendEventSeries)
         _ = handler.execute(.extendRoutineOccurrences)
@@ -157,7 +159,7 @@ final class PersonaRun3Tests: XCTestCase {
         SkyReward.settle(modelContext: context, now: simNow, defaults: defaults)
         logNewMessages("App")
         let occs = all(RoutineOccurrence.self)
-        if let q = OpenQuestion.next(in: occs, focus: nil, now: simNow) {
+        if let q = OpenQuestion.next(in: occs, focus: nil, now: simNow, defaults: defaults) {
             Run3Log.add("Q|\(who)|\(day)|\(hm(simNow))|Routinen-Tab fragt: \(q.kind == .time ? "Wann passt" : "Wie lief") „\(q.occurrence.title)“ (\(hm(q.occurrence.scheduledDate)))")
         }
         let must = MustCard.shown(in: occs, closedOn: "", focus: nil, now: simNow)

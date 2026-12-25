@@ -94,9 +94,21 @@ enum WeeklyCheckIn {
             || ["ein andermal", "nicht jetzt", "keine lust", "lieber später"].contains { t.contains($0) }
     }
 
+    /// After this long without an answer the check-in is over.
+    static let idleLimit: TimeInterval = 6 * 3600
+
+    /// Being ill right now („bin krank", „ich werd krank", „liege flach"). „ich war krank" stays an
+    /// answer to „Was kam dazwischen?".
+    static func isIllNow(_ text: String) -> Bool {
+        let t = normalized(text)
+        return t.firstMatch(of: /\b(bin|werd|werde|wird|immer\s+noch|noch\s+immer|total|richtig|ziemlich)\s+(\w+\s+)?krank\b|\bkrank\s+geworden\b|\bliege?\s+(\w+\s+)?flach\b|\bhab\w*\s+(fieber|grippe|corona|migräne)\b|\bkrankgeschrieben\b/) != nil
+            && t.firstMatch(of: /\b(war|warst|gewesen)\b/) == nil
+    }
+
     /// Clearly a different request: the check-in steps aside instead of swallowing it.
     static func isUnrelated(_ text: String) -> Bool {
         let t = normalized(text, keepQuestionMark: true)
+        if isIllNow(text) { return true }
         if t.hasSuffix("?") || MemoryNote.isQuestion(text) || OverviewAnswers.detect(text) != nil || AppHelpAnswers.detect(text) != nil { return true }
         let starts = ["termin ", "neuer termin", "aufgabe ", "neue aufgabe", "neue routine", "trag", "erstell",
                       "leg ", "lösch", "erinner", "verschieb", "plane ", "jeden "]

@@ -93,4 +93,23 @@ final class Run3SmallTests: XCTestCase {
         await c.process(userInput: "Kannst du mir einen Plan für meine Bachelorarbeit machen, grob?")
         XCTAssertFalse(c.quickReplies.contains(InteractionOrchestrator.retryLabel))
     }
+
+    // Check before the alpha: Ben's second and third sentence repeated the whole question.
+    func testWarmAnswerDoesNotRepeatTheQuestion() async {
+        context.insert(Routine(title: "Gym", frequency: .daily, durationMinutes: 60))
+        context.insert(Routine(title: "Lesen", frequency: .daily, durationMinutes: 20))
+        try? context.save()
+        let c = chat()
+        await c.process(userInput: "sorry ich war total weg")
+        XCTAssertTrue(c.lastAssistantMessage?.contains(ReturnFlow.question) == true, c.lastAssistantMessage ?? "")
+        await c.process(userInput: "ich weiß nicht wo ich anfangen soll")
+        let second = c.lastAssistantMessage ?? ""
+        XCTAssertFalse(second.contains(ReturnFlow.question), second)
+        XCTAssertTrue(second.hasPrefix("Das ist völlig in Ordnung.") && second.contains("Tipp an"), second)
+        XCTAssertTrue(c.quickReplies.contains("Gym") && c.quickReplies.contains(ReturnFlow.finishLabel))
+        await c.process(userInput: "Gym")
+        await c.process(userInput: "können wir das kleiner machen?")
+        XCTAssertFalse(c.quickReplies.contains("Gym"), "what was ticked stays ticked")
+        XCTAssertTrue(c.quickReplies.contains("Lesen"))
+    }
 }

@@ -515,4 +515,40 @@ final class Run3FixTests: XCTestCase {
             XCTAssertFalse(WeeklyCheckIn.isStart(sentence), sentence)
         }
     }
+
+    // MARK: Check before the alpha: what the replay of runs 1 to 3 showed
+
+    func testIllNowLeavesTheCheckIn() {
+        for t in ["ich glaub ich werd krank", "bin krank, liege flach. heute geht nichts", "immer noch krank",
+                  "hab fieber, heute nichts", "bin seit gestern krankgeschrieben", "ich liege total flach"] {
+            XCTAssertTrue(WeeklyCheckIn.isUnrelated(t), t)
+        }
+        for t in ["ich war krank", "war die ganze woche krank", "Keine Kraft"] {
+            XCTAssertFalse(WeeklyCheckIn.isUnrelated(t), t)
+        }
+    }
+
+    func testCheckInIsOverAfterHours() async {
+        let r = Routine(title: "Laufen", frequency: .daily, durationMinutes: 30)
+        context.insert(r)
+        for d in 1...6 { context.insert(RoutineOccurrence(routine: r, scheduledDate: at(-d, 7), status: d % 2 == 0 ? .completed : .skipped)) }
+        try? context.save()
+        var clock = now
+        let c = InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { clock })
+        await c.process(userInput: "wochenrückblick")
+        XCTAssertNotNil(c.checkIn, c.lastAssistantMessage ?? "")
+        clock = clock.addingTimeInterval(2 * 86_400)
+        await c.process(userInput: "heute nichts geschafft")
+        XCTAssertNil(c.checkIn, "two days later the sentence is not a check-in answer")
+        XCTAssertFalse(c.lastAssistantMessage?.contains("Geholfen hat") == true, c.lastAssistantMessage ?? "")
+    }
+
+    func testPlanQuestionIsNoCallForSmaller() {
+        for t in ["ist das zu viel?", "wäre das zu viel für einen tag?", "ist es zu viel, wenn ich noch sport mache?"] {
+            XCTAssertNil(ReturnFlow.warm(t), t)
+        }
+        for t in ["es ist mir alles zu viel", "mir wird das gerade zu viel", "das ist mir grad zu viel", "alles zu viel gerade"] {
+            XCTAssertEqual(ReturnFlow.warm(t), .lost, t)
+        }
+    }
 }

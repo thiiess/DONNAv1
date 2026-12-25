@@ -87,21 +87,24 @@ enum ReturnFlow {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         if t.firstMatch(of: /\b(kleiner|weniger)\s+(machen|planen|vornehmen)\b|\b(runterfahren|zurückfahren)\b|\bweniger\s+routinen\b/) != nil
             && t.firstMatch(of: /\b(schrift|text|bild|termin\w*|aufgabe\w*)\b/) == nil { return .smaller }
-        if t.firstMatch(of: /\bwo\s+(ich\s+)?(soll\s+ich\s+)?anfangen\b|\bwomit\s+(soll\s+ich\s+)?anfangen\b|\b(alles|das)\s+(ist\s+)?(mir\s+)?(gerade\s+)?zu\s+viel\b|\büberforder\w*/) != nil { return .lost }
+        // „ist das zu viel?" asks about the plan: not a call for a smaller week.
+        let asksAboutPlan = t.firstMatch(of: /^(ist|wäre|wär|sind|wird|würde)\b/) != nil
+        if !asksAboutPlan, t.firstMatch(of: /\bwo\s+(ich\s+)?(soll\s+ich\s+)?anfangen\b|\bwomit\s+(soll\s+ich\s+)?anfangen\b|\b(alles|das|es)\s+(ist\s+|wird\s+)?(mir\s+)?(gerade\s+|grad\s+|einfach\s+)?(alles\s+)?zu\s+viel\b|\bmir\s+(ist|wird)\s+(das\s+|es\s+)?(gerade\s+|grad\s+)?(alles\s+)?zu\s+viel\b|\büberforder\w*/) != nil { return .lost }
         if t.firstMatch(of: /^(sorry|sry|entschuldig\w*)?[,.!\s]*(ich\s+)?(war|bin)\s+((total|ganz|lange|länger|komplett|völlig|echt|so|einfach|ein\s+paar\s+tage|eine\s+weile|ne\s+weile)\s+)*weg\b/) != nil
             || t.firstMatch(of: /\bhab\w*\s+(\w+\s+)?alles\s+schleifen\s+lassen\b/) != nil
             || t.firstMatch(of: /^(hallo\s+|hi\s+)?(ich\s+)?bin\s+wieder\s+da\b/) != nil { return .away }
         return nil
     }
 
-    static func warmAnswer(_ kind: Warm, modelContext: ModelContext) -> String {
+    /// `asked`: the question is already open, so it is not repeated in full.
+    static func warmAnswer(_ kind: Warm, modelContext: ModelContext, asked: Bool = false) -> String {
         let lead = switch kind {
         case .away:    "Schön, dass du wieder da bist. Nichts ist verloren, wir fangen einfach von hier an."
         case .lost:    "Das ist völlig in Ordnung. Wir machen es klein."
         case .smaller: "Gern, machen wir es kleiner."
         }
         guard let offer = offer(modelContext: modelContext) else { return lead + " Wenn du magst, schauen wir zusammen, was heute ansteht." }
-        return lead + " " + offer
+        return lead + " " + (asked ? "Tipp an, was bleiben soll. \(more)" : offer)
     }
 
     // MARK: - Choosing
