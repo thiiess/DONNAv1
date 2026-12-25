@@ -55,7 +55,11 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
             ),
             UNNotificationCategory(
                 identifier: Self.taskCategory,
-                actions: [UNNotificationAction(identifier: Self.doneAction, title: "Erledigt")],
+                actions: [
+                    UNNotificationAction(identifier: Self.doneAction, title: "Erledigt"),
+                    UNNotificationAction(identifier: TaskLater.laterAction, title: "In 1 Stunde"),
+                    UNNotificationAction(identifier: TaskLater.tomorrowAction, title: "Morgen"),
+                ],
                 intentIdentifiers: []
             ),
             UNNotificationCategory(identifier: Self.mustCategory, actions: [
@@ -161,6 +165,19 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
         }
         guard let context = shared.container?.mainContext else { return }
         if let occurrence { apply(action: action, occurrenceID: occurrence, modelContext: context) }
-        if let task, action == doneAction { completeTask(task, modelContext: context) }
+        if let task { applyTask(action: action, taskID: task, modelContext: context) }
+    }
+
+    /// The three task buttons. A task done or deleted in the meantime is left alone.
+    @MainActor
+    static func applyTask(action: String, taskID: UUID, modelContext: ModelContext, now: Date = Date(), defaults: UserDefaults = .standard) {
+        switch action {
+        case doneAction: completeTask(taskID, modelContext: modelContext)
+        case TaskLater.laterAction:
+            guard TaskLater.remindAgain(taskID: taskID, modelContext: modelContext, now: now, defaults: defaults) != nil else { return }
+            NotificationScheduler.shared.rescheduleAll(modelContext: modelContext, now: now)
+        case TaskLater.tomorrowAction: TaskLater.moveToTomorrow(taskID: taskID, modelContext: modelContext, now: now)
+        default: break
+        }
     }
 }

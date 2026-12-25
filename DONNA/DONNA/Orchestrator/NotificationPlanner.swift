@@ -31,6 +31,8 @@ struct NotificationSettings {
     var morning: DateComponents?
     var evening: DateComponents?
     var followUps = false
+    /// „In 1 Stunde" on task reminders (`TaskLater`), by task.
+    var taskSnoozes: [UUID: TaskLater.Snooze] = [:]
 
     static var defaultEveningTime: Double {
         Calendar.current.date(from: DateComponents(hour: 20, minute: 30))?.timeIntervalSinceReferenceDate ?? 0
@@ -56,6 +58,7 @@ struct NotificationSettings {
             evening = time(Self.eveningTimeKey, fallback: DateComponents(hour: 20, minute: 30))
         }
         followUps = defaults.object(forKey: Self.followUpEnabledKey) as? Bool ?? true
+        taskSnoozes = TaskLater.snoozes(defaults: defaults)
     }
 }
 
@@ -136,19 +139,8 @@ enum NotificationPlanner {
 
         var reminders: [PlannedNotification] = []
 
-        for task in tasks {
-            guard let due = task.dueDate else { continue }
-            guard task.dueTimeIncluded else {
-                // Without a time: once in the morning of that day, unless the briefing says it anyway.
-                if settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: due) {
-                    reminders.append(.init(id: "task_due_\(task.id.uuidString)", date: nine,
-                                           title: "Heute fällig", body: task.title, taskID: task.id))
-                }
-                continue
-            }
-            reminders.append(.init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),
-                                   title: "In 30 Minuten fällig", body: task.title, taskID: task.id))
-        }
+        let sleepWindow = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+        reminders += tasks.compactMap { taskReminder(for: $0, settings: settings, sleep: sleepWindow, now: now) }
         for occ in occurrences where occ.kind == .build {
             reminders.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
                                    title: occ.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt.", occurrenceID: occ.id))
@@ -169,7 +161,7 @@ enum NotificationPlanner {
             reminders += followUps(for: occurrences.filter { $0.kind == .build }, after: now)
         }
 
-        let sleep = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+        let sleep = sleepWindow
         var daily: [PlannedNotification] = []
         for offset in 0...horizonDays {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)) else { continue }
@@ -195,6 +187,27 @@ enum NotificationPlanner {
         let due: (PlannedNotification) -> Bool = { $0.date > now && $0.date < horizon }
         return (reminders.filter(due).sorted { $0.date < $1.date }.prefix(maxReminders) + daily.filter(due))
             .sorted { $0.date < $1.date }
+    }
+
+    /// Identifiers of task reminders; one task never has more than one of them.
+    static let taskPrefixes = ["task_reminder_", "task_due_", "task_later_"]
+
+    /// The one reminder of a task, used by `rescheduleAll` and `scheduleTaskReminder` alike.
+    /// „In 1 Stunde" replaces the usual one while it is ahead. With a time: 30 minutes before.
+    /// Without a time: 9:00 on the day, unless the morning briefing names it anyway.
+    static func taskReminder(for task: DONNATask, settings: NotificationSettings, sleep: SleepWindow?, now: Date) -> PlannedNotification? {
+        guard task.status == .open else { return nil }
+        if let snooze = TaskLater.activeSnooze(for: task, in: settings.taskSnoozes, now: now) {
+            return .init(id: "task_later_\(task.id.uuidString)", date: TaskLater.outsideSleep(snooze.fire, window: sleep),
+                         title: task.title, body: "Wie gewünscht, noch einmal.", taskID: task.id)
+        }
+        guard let due = task.dueDate else { return nil }
+        guard task.dueTimeIncluded else {
+            guard settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: due) else { return nil }
+            return .init(id: "task_due_\(task.id.uuidString)", date: nine, title: "Heute fällig", body: task.title, taskID: task.id)
+        }
+        return .init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),
+                     title: "In 30 Minuten fällig", body: task.title, taskID: task.id)
     }
 
     /// On time, and twice more while something is open: after half an hour and after two hours.

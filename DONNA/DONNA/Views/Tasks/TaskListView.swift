@@ -22,6 +22,11 @@ struct TaskListView: View {
             .prefix(20))
     }
 
+    /// Same as the „Morgen" button on the reminder; undo in the toast.
+    private func moveToTomorrow(_ task: DONNATask) {
+        withAnimation(DS.animation) { _ = TaskLater.moveToTomorrow(taskID: task.id, modelContext: modelContext) }
+    }
+
     private func reopen(_ task: DONNATask) {
         withAnimation(DS.animation) { _ = CommandHandler(modelContext: modelContext).execute(.reopenTask(id: task.id)) }
     }
@@ -70,6 +75,12 @@ struct TaskListView: View {
                                             Label("Erledigt", systemImage: "checkmark")
                                         }
                                         .tint(DS.Colors.success)
+                                        if TaskLater.tomorrowChanges(for: task) != nil {
+                                            Button { moveToTomorrow(task) } label: {
+                                                Label("Morgen", systemImage: "arrow.right.circle")
+                                            }
+                                            .tint(DS.Colors.warmAccent)
+                                        }
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
@@ -86,6 +97,11 @@ struct TaskListView: View {
                                                 .execute(.completeTask(id: task.id))
                                         } label: {
                                             Label("Als erledigt markieren", systemImage: "checkmark.circle")
+                                        }
+                                        if TaskLater.tomorrowChanges(for: task) != nil {
+                                            Button { moveToTomorrow(task) } label: {
+                                                Label("Morgen", systemImage: "arrow.right.circle")
+                                            }
                                         }
                                         Divider()
                                         Button(role: .destructive) {

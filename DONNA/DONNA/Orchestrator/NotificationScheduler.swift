@@ -96,26 +96,7 @@ final class NotificationScheduler: @unchecked Sendable {
 
         let planned = NotificationPlanner.plan(
             modelContext: modelContext, settings: NotificationSettings(defaults: defaults), now: now)
-        for item in planned {
-            let content = UNMutableNotificationContent()
-            content.title = item.title
-            content.body = item.body
-            content.sound = .default
-            if !item.group.isEmpty {
-                content.categoryIdentifier = NotificationActionHandler.mustCategory
-                content.userInfo = [NotificationActionHandler.groupKey: item.group.map(\.uuidString)]
-            } else if let id = item.occurrenceID, item.id.hasPrefix("due_") {
-                content.categoryIdentifier = NotificationActionHandler.dueCategory
-                content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
-            } else if let id = item.occurrenceID {
-                content.categoryIdentifier = item.id.hasPrefix("flexask_") ? item.id : NotificationActionHandler.category
-                content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
-            } else if let id = item.taskID {
-                content.categoryIdentifier = NotificationActionHandler.taskCategory
-                content.userInfo = [NotificationActionHandler.taskKey: id.uuidString]
-            }
-            schedule(identifier: item.id, content: content, at: item.date)
-        }
+        planned.forEach(post)
         defaults.set(planned.map(\.id), forKey: Self.reminderIDsKey)
         // On by default, so it cannot wait for the switch to be touched.
         if defaults.object(forKey: ProactiveMonitor.weeklySummaryEnabledKey) as? Bool ?? true {
@@ -125,6 +106,41 @@ final class NotificationScheduler: @unchecked Sendable {
         NotificationActionHandler.shared.registerCategories(questions: planned.filter { $0.id.hasPrefix("flexask_") })
         removeOrphans(keeping: Set(planned.map(\.id)))
         removeSettledGroups(modelContext: modelContext)
+        removeStaleTaskReminders(modelContext: modelContext)
+    }
+
+    /// Schedules one planned notification with its buttons. The only place that turns a
+    /// `PlannedNotification` into a request, so every path gets the same buttons.
+    private func post(_ item: PlannedNotification) {
+        let content = UNMutableNotificationContent()
+        content.title = item.title
+        content.body = item.body
+        content.sound = .default
+        if !item.group.isEmpty {
+            content.categoryIdentifier = NotificationActionHandler.mustCategory
+            content.userInfo = [NotificationActionHandler.groupKey: item.group.map(\.uuidString)]
+        } else if let id = item.occurrenceID, item.id.hasPrefix("due_") {
+            content.categoryIdentifier = NotificationActionHandler.dueCategory
+            content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
+        } else if let id = item.occurrenceID {
+            content.categoryIdentifier = item.id.hasPrefix("flexask_") ? item.id : NotificationActionHandler.category
+            content.userInfo = [NotificationActionHandler.occurrenceKey: id.uuidString]
+        } else if let id = item.taskID {
+            content.categoryIdentifier = NotificationActionHandler.taskCategory
+            content.userInfo = [NotificationActionHandler.taskKey: id.uuidString]
+        }
+        schedule(identifier: item.id, content: content, at: item.date)
+    }
+
+    /// A task that was completed, deleted or moved to a later day takes its shown reminder along.
+    @MainActor
+    private func removeStaleTaskReminders(modelContext: ModelContext) {
+        let tasks = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).map(TaskLater.TaskState.init)
+        center.getDeliveredNotifications { [center] shown in
+            let delivered = shown.map { (id: $0.request.identifier, date: $0.date) }
+            let stale = TaskLater.staleReminders(delivered: delivered, tasks: tasks)
+            center.removeDeliveredNotifications(withIdentifiers: stale)
+        }
     }
 
     /// The stored ID list can get out of step with the system (reset settings, replaced
@@ -142,7 +158,7 @@ final class NotificationScheduler: @unchecked Sendable {
     }
 
     /// Identifiers NotificationPlanner creates. `morning_briefing` (legacy) is included.
-    private static let plannedPrefixes = ["task_reminder_", "task_due_", "routine_reminder_", "routine_followup_", "flexask_", "must_", "due_", "event_reminder_", "morning_", "evening_"]
+    private static let plannedPrefixes = ["task_reminder_", "task_due_", "task_later_", "routine_reminder_", "routine_followup_", "flexask_", "must_", "due_", "event_reminder_", "morning_", "evening_"]
 
     /// „Muss sein“: a notification whose entries are all settled goes, shown or postponed.
     @MainActor
@@ -185,27 +201,21 @@ final class NotificationScheduler: @unchecked Sendable {
         center.removeDeliveredNotifications(withIdentifiers: settled)
     }
 
-    // MARK: - Task reminders (30 min before dueDate when dueTimeIncluded)
+    // MARK: - Task reminders
 
-    func scheduleTaskReminder(for task: DONNATask) {
-        guard let due = task.dueDate, task.dueTimeIncluded, task.status == .open else { return }
-        let fireDate = due.addingTimeInterval(-30 * 60)
-        guard fireDate > Date() else { return }
-
-        let content = UNMutableNotificationContent()
-        content.title = String(localized: "Aufgabe fällig")
-        content.body = task.title
-        content.sound = .default
-
-        schedule(
-            identifier: taskReminderID(task),
-            content: content,
-            at: fireDate
-        )
+    /// Same reminder, same buttons as `rescheduleAll` (`NotificationPlanner.taskReminder`).
+    @MainActor
+    func scheduleTaskReminder(for task: DONNATask, modelContext: ModelContext, now: Date = Date()) {
+        let defaults = UserDefaults.standard
+        let window = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+        cancelTaskReminder(for: task)
+        guard let item = NotificationPlanner.taskReminder(for: task, settings: NotificationSettings(defaults: defaults), sleep: window, now: now),
+              item.date > now else { return }
+        post(item)
     }
 
     func cancelTaskReminder(for task: DONNATask) {
-        center.removePendingNotificationRequests(withIdentifiers: [taskReminderID(task)])
+        center.removePendingNotificationRequests(withIdentifiers: NotificationPlanner.taskPrefixes.map { $0 + task.id.uuidString })
     }
 
     // MARK: - Routine reminders (15 min before scheduledDate)
@@ -258,10 +268,6 @@ final class NotificationScheduler: @unchecked Sendable {
     }
 
     // MARK: - Private helpers
-
-    private func taskReminderID(_ task: DONNATask) -> String {
-        "task_reminder_\(task.id.uuidString)"
-    }
 
     private func routineReminderID(_ occurrence: RoutineOccurrence) -> String {
         "routine_reminder_\(occurrence.id.uuidString)"
