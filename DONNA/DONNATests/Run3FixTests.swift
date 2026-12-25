@@ -263,8 +263,9 @@ final class Run3FixTests: XCTestCase {
         _ = handler.execute(.createTask(title: "Steuer", dueDate: at(3, 18), priority: .none, dueTimeIncluded: true))
         let plan = planned()
         let two = at(2, 12), five = at(5, 12)
-        XCTAssertFalse(plan.contains { $0.date > two && ($0.id.hasPrefix("routine_") || $0.id.hasPrefix("evening_") || $0.id.hasPrefix("task_")) },
-                       "after two days no routines, evenings or tasks")
+        XCTAssertFalse(plan.contains { $0.date > two && ($0.id.hasPrefix("routine_") || $0.id.hasPrefix("evening_")) },
+                       "after two days no routines or evenings")
+        XCTAssertTrue(plan.contains { $0.id.hasPrefix("task_reminder_") && $0.date == at(3, 17, 30) }, "a task the user entered always comes")
         XCTAssertTrue(plan.contains { $0.id.hasPrefix("morning_") && $0.date > two && $0.date < five }, "mornings until day five")
         XCTAssertFalse(plan.contains { $0.id.hasPrefix("morning_") && $0.date > five })
         XCTAssertTrue(plan.contains { $0.title == "Zahnarzt" } && plan.contains { $0.title == "Friseur" }, "appointments stay")

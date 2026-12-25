@@ -1,10 +1,10 @@
 # Vor der Alpha: was aus Lauf 3 geworden ist
 
-Stand 25.12.2026. Alles, was hier steht, wurde auf dem Mac und im iPhone-Simulator geprüft, nicht auf einem echten Telefon und nicht mit echtem Gemini.
+Stand 25.12.2026. Alles, was hier steht, wurde auf dem Mac und im iPhone-Simulator geprüft, nicht auf einem echten Telefon. Echtes Gemini nur in der kurzen Prüfung am Ende (8 Anfragen).
 
 ## So wurde geprüft
 
-- **Tests:** 511 automatische Tests, alle grün (9 übersprungen: echte Gemini-Prüfungen). Für jede Sprach-Änderung gibt es den Satz aus dem Lauf, 3 neue Formulierungen und 3 Sätze, die **nicht** erkannt werden dürfen.
+- **Tests:** 535 automatische Tests, 526 grün, 0 rot, 9 übersprungen (echte Gemini-Prüfungen). Für jede Sprach-Änderung gibt es den Satz aus dem Lauf, 3 neue Formulierungen und 3 Sätze, die **nicht** erkannt werden dürfen.
 - **Vier Wochen Hanna und Ben** (`PersonaRun3Tests`): dieselben Pläne und Sätze wie in Lauf 3, nichts am Drehbuch geändert.
   - Einzige Änderung: Der Testaufbau öffnet die App jetzt so wie die echte App (`ReturnFlow.noteOpening`). Vorher fehlte das, darum konnte Bens Rückkehr im Test gar nicht auftauchen.
 - **Alle Sätze aus Lauf 1 bis 3** liefen zweimal:
@@ -24,7 +24,7 @@ Stand 25.12.2026. Alles, was hier steht, wurde auf dem Mac und im iPhone-Simulat
 | R3-05 | Um 13 Uhr „Guten Morgen“ und ein vergangener Termin zuerst | **behoben**: Gruß nach Uhrzeit, „Heute noch: …“ | Test, Lauf |
 | R3-06 | Nach der Pause vier Dinge auf einmal, kein kleinerer Plan | **behoben**: eine Nachricht „Schön, dass du da bist. Was soll diese Woche bleiben?“ mit Knöpfen, der Rest pausiert nach einer Karte | Test, Lauf Ben Tag 21 |
 | R3-07 | Erinnerung legte „Steuer“ neben „Steuerunterlagen sortieren“ an | **behoben**: „„Steuerunterlagen sortieren“ steht schon für morgen um 18:00 Uhr drin.“ | Test, Lauf |
-| R3-08 | Bei Stille 7 bis 13 Mitteilungen am Tag | **behoben**: alles nur 2 Tage im Voraus geplant, danach Morgen, „Muss sein“ und Termine | Lauf Ben Tag 13–20: 1–3 am Tag statt 7–13 |
+| R3-08 | Bei Stille 7 bis 13 Mitteilungen am Tag | **behoben**: Routinen, Nachfragen und Abende nur 2 Tage im Voraus geplant, danach Morgen, „Muss sein“, Termine und Aufgaben (siehe unten) | Lauf Ben Tag 13–20: 1–3 am Tag statt 7–13 |
 | R3-09 | „Arbeit – Beginnt um 09:00“ an jedem Arbeitstag | **behoben**: keine Erinnerung an Serien zur immer gleichen Zeit | Lauf Hanna: Termin-Erinnerungen 26 → 6 |
 | R2-16 | zu viele Mitteilungen | **besser**, siehe Zahlen unten | Lauf |
 | R3-10 | „Soll ich dir helfen …“ und „Im Kalender wartet ein Hinweis.“ fast täglich | **behoben** | Lauf: 35 → 0 und 33 → 0 |
@@ -50,7 +50,7 @@ Stand 25.12.2026. Alles, was hier steht, wurde auf dem Mac und im iPhone-Simulat
 **Offen:**
 - Die Routine-Erinnerung zur immer gleichen Zeit („Um 22:00 – wenn es heute passt.“ 25-mal bei Hanna). In Lauf 3 war das nur eine Meinung, kein Fund. Für die Alpha absichtlich gelassen. Wer sie nicht will, stellt die Routine auf „Am Vortag fragen“ um.
 - Lange Wörter im Ganztags-Streifen des Kalenders trennen bei größter Schrift („Geburts-tag“). Klein, aber sichtbar.
-- Was echtes Gemini antwortet, wurde nicht geprüft (Regel: keine echten Anfragen).
+- Echtes Gemini: nur kurz geprüft, siehe „Kurze Prüfung mit echtem Gemini“. „ich brauch einen tag pause“ ist nicht getestet (503), die Änderung am Prompt auch nicht.
 
 ## Zahlen vorher und nachher (vier Wochen, gleiche Sätze)
 
@@ -107,3 +107,47 @@ Keine Art von Routine ist verloren gegangen:
 - „Muss sein“ und „Wenn fällig“ können weiter ohne Uhrzeit sein.
 
 Gespeicherte Aufbewahrungsfristen gelten weiter (Standard 6 und 3 Monate). Es wird nichts früher gelöscht.
+
+## Letzter Schritt: was man eingetragen hat, kommt immer
+
+**Fehler:** Erinnerungen an Aufgaben wurden mit den Routine-Erinnerungen nach 2 Tagen abgeschnitten. Eine Aufgabe mit Uhrzeit in 6 Tagen wurde nie angekündigt, wenn DONNA zu blieb. Aufgaben ohne Uhrzeit und Geburtstage standen bei eingeschaltetem Morgen nur in der Morgenmitteilung, und die endet nach 5 Tagen. Erst mit Tests nachgestellt (10 von 12 rot), dann behoben.
+
+Jetzt:
+- Aufgaben mit Uhrzeit: 30 Minuten vorher, so weit voraus wie Termine (30 Tage).
+- Aufgaben mit Datum ohne Uhrzeit und Geburtstage: in den ersten 5 Tagen nennt sie die Morgenmitteilung. Danach, und wenn der Morgen aus ist, kommt um 9:00 eine eigene Mitteilung. Wer erst nach 9 aufsteht, bekommt sie zur Aufstehzeit, nie in der Schlafzeit. Nie zweimal am selben Tag.
+- Aufgabe mit Zeitraum („bis Freitag“): einmal, am letzten Tag.
+- Reihenfolge, wenn mehr als 63 anstehen: zuerst „Muss sein“ pünktlich (3 Wochen), dann Aufgaben und Termine nach Datum, dann alles andere. Eine Morgenmitteilung, die eine Aufgabe oder einen Geburtstag nennt, zählt wie die Aufgabe selbst.
+- Routine-Erinnerungen, Nachfragen und Abende enden weiter nach 2 Tagen.
+- „Öffne DONNA, damit die Erinnerungen weitergehen.“ steht genau einmal, an der letzten geplanten Erinnerung von dem, was man eingetragen hat.
+
+**Gut zu wissen:** Bei drei „Muss sein“ zu drei verschiedenen Zeiten am Tag füllen die 3 Wochen alle 63 Plätze. Termine und Aufgaben kommen dann erst, wenn DONNA wieder geöffnet wird. So ist die Reihenfolge gewünscht. Mit drei „Muss sein“ zur gleichen Zeit (eine Mitteilung) bleibt Platz für über 30 Termine und Aufgaben.
+
+**Tests** (`AskedRemindersTests`): Aufgabe in 3, 6 und 20 Tagen, ohne die App zu öffnen. Aufgabe mit Zeitraum. Geburtstag in 10 Tagen, Morgen an und aus. Geburtstag in 2 Tagen nur im Morgen. Nie zweimal am Tag (30 Aufgaben, zwei Geburtstage). Aufstehen um 10. Drei „Muss sein“ am Tag mit 40 Terminen und 10 Aufgaben, einmal zu drei Zeiten, einmal zu einer. Monatswechsel. Zeitumstellung (28.3.2027).
+
+**Vier Wochen Hanna und Ben, noch einmal:** gleiche Zahlen.
+
+| | vorher | nachher |
+|---|---|---|
+| Hanna: Median / höchstens / Summe | 5 / 7 / 139 | 5 / 7 / 139 |
+| Ben: Median / höchstens / Summe | 5 / 11 / 145 | 5 / 11 / 145 |
+| Ben in der stillen Woche (Tag 13–20) | 1–3 am Tag | 1–3 am Tag |
+
+## Kurze Prüfung mit echtem Gemini
+
+8 echte Anfragen, Wiederholungen mitgezählt, mindestens 20 Sekunden Abstand, nur ausgedachte Daten (`AlphaGeminiCheckTests`). Vorher ohne Netz geprüft, welche Sätze überhaupt ans Modell gehen. Tageslimit nicht erreicht.
+
+| Satz | Modell | Sekunden | Antwort | Urteil |
+|---|---|---|---|---|
+| „morgen 10 uhr zahnarzt, bis freitag muss die hausarbeit fertig sein, am wochenende will ich wieder laufen gehen und erinner mich dass ich milch kaufen muss“ | gemini-3.6-flash: nach 15 s keine Antwort, dann gemini-3.5-flash-lite | 21,2 | „Das sind mehrere Wünsche auf einmal. Bitte nenne mir jeweils nur eine Sache, damit ich sie eintragen kann.“ | ehrlich, aber mühsam. Bekannt seit Lauf 2 (R2-08), nicht geändert |
+| „bin krank, heute geht nichts“ | gemini-3.5-flash-lite | 6,0 | Karte „Ich reduziere heute.“, Erholungstag | richtig |
+| „ich brauch einen tag pause“ | flash-lite: nach 15 s keine Antwort, dann 3.6-flash: 503 | 60,8 | „DONNA ist vorübergehend nicht verfügbar …“ mit „Nochmal versuchen“ | **nicht getestet** (Überlastung) |
+| „nächste woche hab ich drei klausuren: mathe am dienstag, bio am donnerstag und englisch am freitag. kannst du mir die woche davor so planen dass ich genug lerne?“ | flash-lite (200), Nachfrage an 3.6-flash nach 15 s abgebrochen | 32,5 | „Das kann ich nicht.“ | **falsch** |
+| „ich will irgendwie mehr aus meinen abenden machen“ | flash-lite | 1,6 | „Das kann ich nicht. Ich kann Termine, Aufgaben oder Routinen für dich anlegen.“ | **falsch** |
+
+Die Sekunden enthalten das Warten auf das zweite Modell. Die zweite Anfrage innerhalb eines Satzes muss im Test bis zu 20 Sekunden auf den Abstand warten. Das zählt in DONNAs 15 Sekunden Zeitlimit mit, die zwei Abbrüche dort gehen also wohl auf den Test zurück. Die erste Anfrage eines Satzes wartete nicht.
+
+**Behoben:**
+- **Vager Wunsch auf dem Gerät:** Ohne Netz hätte das Gerät „ich will irgendwie mehr aus meinen abenden machen“ selbst beantwortet, und zwar falsch: „Wie oft möchtest du „Irgendwie aus meinen abenden“ einplanen?“. Jetzt wird aus einem Wunsch mit „irgendwie / irgendwas / etwas“ oder „mehr aus … machen“ keine Routine, er geht ans Modell. „ich will öfter lesen“, „ich möchte wieder mehr klavier spielen“ und „ich möchte regelmäßig meine oma anrufen“ bleiben Routinen (`VagueWishTests`).
+- **„Das kann ich nicht.“ bei Plänen für die eigenen Tage:** Die Grenzen-Regel im Prompt war zu breit. Neu steht dort: Wünsche und Pläne für die eigenen Tage, auch vage oder große, bekommen eine kurze Frage nach dem ersten Schritt. Nie „Das kann ich nicht.“. **Mit echtem Gemini nicht nachgeprüft**, die 8 Anfragen waren verbraucht. Das sollte die erste Sache in der Alpha sein, auf die man achtet.
+
+**Nicht geändert:** die Nachricht mit mehreren Dingen. Eine Karte nur für das erste Ding würde die anderen still fallen lassen. Die jetzige Antwort ist wenigstens ehrlich.

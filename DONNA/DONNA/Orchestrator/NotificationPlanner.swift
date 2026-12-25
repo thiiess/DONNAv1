@@ -124,19 +124,22 @@ enum NotificationPlanner {
 
     /// iOS keeps at most 64 pending notifications per app; one is the weekly nudge.
     static let maxPending = 63
-    /// Everything is planned for two days only: iOS cannot react while the app is closed, so the
-    /// plan itself gets quieter when nobody opens DONNA (run 3, R3-08). Opening the app or tapping a
-    /// button plans again from that moment.
+    /// Routine reminders, follow-ups and evenings are planned for two days only: iOS cannot react while
+    /// the app is closed, so the plan itself gets quieter when nobody opens DONNA (run 3, R3-08).
+    /// Opening the app or tapping a button plans again from that moment.
     static let fullDays = 2
-    /// Until then the morning overview, appointments and „Muss sein“ continue; after that only the last two.
+    /// Until then the morning overview continues. It names tasks without a time and birthdays;
+    /// after it they get a notification of their own at 9:00.
     static let morningDays = 5
     /// „Muss sein“ is guaranteed this far ahead (three entries a day fit), then as far as the limit allows.
     static let mustDays = 21
-    /// Appointments and „Muss sein“ further out, as long as there is room.
+    /// What the user asked for (appointments, tasks, birthdays, „Muss sein“) comes this far ahead.
     static let farDays = 30
     static let continueHint = " Öffne DONNA, damit die Erinnerungen weitergehen."
 
-    static func plan(modelContext: ModelContext, settings: NotificationSettings, now: Date = Date()) -> [PlannedNotification] {
+    /// `limit`: only tests pass another one, to see the plan before it is cut.
+    static func plan(modelContext: ModelContext, settings: NotificationSettings, now: Date = Date(), limit: Int = maxPending) -> [PlannedNotification] {
+        let maxPending = limit
         let cal = Calendar.current
         guard let full = cal.date(byAdding: .day, value: fullDays, to: now),
               let morningEnd = cal.date(byAdding: .day, value: morningDays, to: now),
@@ -153,7 +156,6 @@ enum NotificationPlanner {
 
         // Only within the first two days.
         var other: [PlannedNotification] = []
-        other += tasks.compactMap { taskReminder(for: $0, settings: settings, sleep: sleepWindow, now: now) }
         for occ in occurrences where occ.kind == .build {
             other.append(.init(id: "routine_reminder_\(occ.id.uuidString)", date: occ.scheduledDate.addingTimeInterval(-15 * 60),
                                title: occ.title, body: "Um \(clock(occ.scheduledDate)) – wenn es heute passt.", occurrenceID: occ.id))
@@ -164,8 +166,8 @@ enum NotificationPlanner {
             other += followUps(for: occurrences.filter { $0.kind == .build }, all: allOccurrences, after: now)
         }
 
-        // Appointments, as long as there is room.
-        var appointments: [PlannedNotification] = []
+        // What the user asked for: tasks and appointments, up to farDays.
+        var appointments: [PlannedNotification] = tasks.compactMap { taskReminder(for: $0, settings: settings, sleep: sleepWindow, now: now) }
         for event in events where !event.isAnnual && !event.spansWholeDay {
             let prep = event.prepTimeMinutes ?? 0
             // Work at the same time on three or more days a week needs no reminder; a preparation time does (R3-09).
@@ -180,19 +182,24 @@ enum NotificationPlanner {
 
         let sleep = sleepWindow
         var mornings: [PlannedNotification] = []
+        // Mornings that name a task without a time or a birthday count as asked for: there is no other notification for them that day.
+        var namingMornings: [PlannedNotification] = []
         for offset in 0...farDays {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)), day < far else { continue }
-            if settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: day) {
-                for event in events where event.isAnnual && event.occurs(on: day) {
+            let annual = events.filter { $0.isAnnual && $0.occurs(on: day) }
+            if !hasMorning(on: day, settings: settings, sleep: sleep, now: now), let nine = nineOClock(on: day, sleep: sleep) {
+                for event in annual {
                     appointments.append(.init(id: "event_reminder_\(event.id.uuidString)", date: nine, title: "Heute", body: event.title))
                 }
             }
             guard day < morningEnd else { continue }
             if let time = settings.morning, let fire = at(notBeforeWaking(time, window: sleep), on: day) {
-                mornings.append(.init(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
-                                      body: ([DayOverview.sentence(of: day, label: "Heute", events: allEvents, occurrences: allOccurrences, tasks: tasks),
-                                              DayOverview.must(of: day, occurrences: allOccurrences)].compactMap { $0 }.joined(separator: " "))
-                                          + " " + pick(morningLines, day: day)))
+                let item = PlannedNotification(id: "morning_\(dayNumber(day))", date: fire, title: "Guten Morgen",
+                                               body: ([DayOverview.sentence(of: day, label: "Heute", events: allEvents, occurrences: allOccurrences, tasks: tasks),
+                                                       DayOverview.must(of: day, occurrences: allOccurrences)].compactMap { $0 }.joined(separator: " "))
+                                                   + " " + pick(morningLines, day: day))
+                let names = !annual.isEmpty || tasks.contains { !$0.dueTimeIncluded && $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } == true }
+                if names { namingMornings.append(item) } else { mornings.append(item) }
             }
             if let time = settings.evening, let fire = at(time, on: day),
                let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
@@ -204,26 +211,42 @@ enum NotificationPlanner {
 
         let ahead: (PlannedNotification) -> Bool = { $0.date > now }
         let must = mustReminders(occurrences.filter { $0.kind == .must }, now: now).filter { ahead($0) && $0.date < far }.sorted { $0.date < $1.date }
+        let askedAll = (appointments + namingMornings.filter { $0.date < morningEnd }).filter(ahead).sorted { $0.date < $1.date }
+        let asked = askedAll.filter { $0.date < far }
         let rest = (other.filter { ahead($0) && $0.date < full }
-                    + mornings.filter { ahead($0) && $0.date < morningEnd }
-                    + appointments.filter { ahead($0) && $0.date < far })
+                    + mornings.filter { ahead($0) && $0.date < morningEnd })
             .sorted { $0.date < $1.date }
 
-        // „Muss sein“ first: on time for three weeks for sure, then its repeats, then everything else,
-        // then more „Muss sein“ if there is room.
+        // Within the limit: „Muss sein“ on time for three weeks, then tasks and appointments by date,
+        // then everything else (the repeats of „Muss sein“ first), then more „Muss sein“ if there is room.
         let onTime = must.filter { $0.id.hasSuffix("_0") }
         let sure = Array(onTime.filter { $0.date < mustEnd }.prefix(maxPending))
-        let repeats = Array(must.filter { !$0.id.hasSuffix("_0") }.prefix(maxPending - sure.count))
-        let others = Array(rest.prefix(maxPending - sure.count - repeats.count))
-        let more = Array(onTime.filter { $0.date >= mustEnd }.prefix(maxPending - sure.count - repeats.count - others.count))
-        var mustPlanned = sure + repeats + more
-        // The last one says that DONNA has to be opened, so „Muss sein“ never runs out silently.
-        if let last = mustPlanned.indices.max(by: { mustPlanned[$0].date < mustPlanned[$1].date }) {
-            let item = mustPlanned[last]
-            mustPlanned[last] = PlannedNotification(id: item.id, date: item.date, title: item.title, body: item.body + continueHint,
-                                                    occurrenceID: item.occurrenceID, taskID: item.taskID, choices: item.choices, group: item.group)
+        let askedPlanned = Array(asked.prefix(maxPending - sure.count))
+        let repeats = Array(must.filter { !$0.id.hasSuffix("_0") }.prefix(maxPending - sure.count - askedPlanned.count))
+        let others = Array(rest.prefix(maxPending - sure.count - askedPlanned.count - repeats.count))
+        let more = Array(onTime.filter { $0.date >= mustEnd }.prefix(maxPending - sure.count - askedPlanned.count - repeats.count - others.count))
+        var planned = (sure + askedPlanned + repeats + others + more).sorted { $0.date < $1.date }
+        // The last thing that was asked for says that DONNA has to be opened, so nothing runs out silently.
+        let anyMust = !(sure + more).isEmpty
+        if anyMust || askedPlanned.count < askedAll.count,
+           let last = planned.lastIndex(where: { item in (sure + more + askedPlanned).contains { $0.id == item.id } }) {
+            let item = planned[last]
+            planned[last] = PlannedNotification(id: item.id, date: item.date, title: item.title, body: item.body + continueHint,
+                                                occurrenceID: item.occurrenceID, taskID: item.taskID, choices: item.choices, group: item.group)
         }
-        return (mustPlanned + others).sorted { $0.date < $1.date }
+        return planned
+    }
+
+    /// The morning overview is planned for this day: it names tasks without a time and birthdays itself.
+    static func hasMorning(on day: Date, settings: NotificationSettings, sleep: SleepWindow?, now: Date) -> Bool {
+        guard let time = settings.morning, let fire = at(notBeforeWaking(time, window: sleep), on: day),
+              let end = Calendar.current.date(byAdding: .day, value: morningDays, to: now) else { return false }
+        return fire < end
+    }
+
+    /// 9:00 on days without a morning overview, or when the user wakes up if that is later.
+    static func nineOClock(on day: Date, sleep: SleepWindow?) -> Date? {
+        at(notBeforeWaking(DateComponents(hour: 9, minute: 0), window: sleep), on: day)
     }
 
     /// The same title at the same time on three or more days of the event's week, as part of a series: work.
@@ -245,7 +268,7 @@ enum NotificationPlanner {
 
     /// The one reminder of a task, used by `rescheduleAll` and `scheduleTaskReminder` alike.
     /// „In 1 Stunde" replaces the usual one while it is ahead. With a time: 30 minutes before.
-    /// Without a time: 9:00 on the day, unless the morning briefing names it anyway.
+    /// Without a time: 9:00 on the day (not in the sleep hours), unless the morning overview of that day names it.
     static func taskReminder(for task: DONNATask, settings: NotificationSettings, sleep: SleepWindow?, now: Date) -> PlannedNotification? {
         guard task.status == .open else { return nil }
         if let snooze = TaskLater.activeSnooze(for: task, in: settings.taskSnoozes, now: now) {
@@ -254,7 +277,7 @@ enum NotificationPlanner {
         }
         guard let due = task.dueDate else { return nil }
         guard task.dueTimeIncluded else {
-            guard settings.morning == nil, let nine = at(DateComponents(hour: 9, minute: 0), on: due) else { return nil }
+            guard !hasMorning(on: due, settings: settings, sleep: sleep, now: now), let nine = nineOClock(on: due, sleep: sleep) else { return nil }
             return .init(id: "task_due_\(task.id.uuidString)", date: nine, title: "Heute fällig", body: task.title, taskID: task.id)
         }
         return .init(id: "task_reminder_\(task.id.uuidString)", date: due.addingTimeInterval(-30 * 60),

@@ -93,7 +93,10 @@ enum RoutineSetup {
         if !isRecurring, EntryChange.time(in: t) != nil || !weekdays(in: t).isEmpty { return nil }
         var wish = RoutineWish(category: category)
         read(text, into: &wish)
-        wish.title = title(in: text)
+        // A vague wish names no activity: „mehr aus meinen Abenden machen“ is not a routine called
+        // „Irgendwie aus meinen abenden“ (check with real Gemini before the alpha). It goes to the model.
+        let vague = t.firstMatch(of: /\b(irgendwie|irgendwas|irgendetwas|etwas|was)\b/) != nil || t.firstMatch(of: /\bmehr aus\b.*\bmachen\b/) != nil
+        wish.title = vague ? nil : title(in: text)
         guard wish.title != nil || category != .custom || t.contains("routine") else { return nil }
         return wish
     }
