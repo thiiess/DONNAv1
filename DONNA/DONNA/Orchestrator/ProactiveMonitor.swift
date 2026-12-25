@@ -453,7 +453,7 @@ final class ProactiveMonitor {
     func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date? = nil) -> String {
         let referenceDate = referenceDate ?? clock()
         let cal = Calendar.current
-        if Self.isEvening(referenceDate) { return eveningText(modelContext: modelContext, referenceDate: referenceDate) }
+        if Self.isEvening(referenceDate, defaults: defaults) { return eveningText(modelContext: modelContext, referenceDate: referenceDate) }
 
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { $0.occurs(on: referenceDate) }
@@ -497,7 +497,7 @@ final class ProactiveMonitor {
         // Genau eine Frage oder ein Vorschlag zum Schluss
         if let conflictSentence {
             parts.append(conflictSentence)
-        } else if let left = Self.leftOver(modelContext: modelContext, now: referenceDate) {
+        } else if let left = Self.leftOver(modelContext: modelContext, now: referenceDate, defaults: defaults) {
             parts.append(left.text)
         } else if !openRoutines.isEmpty {
             parts.append("Soll ich dir helfen, mit einer Sache anzufangen?")
