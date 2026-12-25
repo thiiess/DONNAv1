@@ -247,7 +247,7 @@ struct SkyScreen: View {
         .background { SkyBackground(accent: DS.Colors.warmAccent, background: DS.Colors.backgroundPrimary) }
     }
 
-    /// Stars up to the goal of the week, one row per routine. The reserve is already taken off.
+    /// The light of the week and, per routine, the stars it brought. The reserve is already taken off.
     private func week(_ state: SkyReward.State) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             DonnaSectionHeader("Das Licht für den nächsten Fund")
@@ -263,13 +263,14 @@ struct SkyScreen: View {
                 HStack(spacing: 5) {
                     Text(goal.title).font(.callout).foregroundStyle(DS.Colors.textPrimary).lineLimit(1)
                     Spacer(minLength: 8)
-                    ForEach(0..<max(goal.target, min(goal.done, 7)), id: \.self) { index in
-                        Image(systemName: index < goal.done ? "star.fill" : "star").font(.caption)
-                            .foregroundStyle(index < goal.done ? DS.Colors.warmAccent : DS.Colors.textTertiary)
+                    // Only what was done: no empty places that read like a mark (run 3, R3-23). The light bar shows the way.
+                    ForEach(0..<min(goal.done, 7), id: \.self) { _ in
+                        Image(systemName: "star.fill").font(.caption).foregroundStyle(DS.Colors.warmAccent)
                     }
+                    if goal.done > 7 { Text("+").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.warmAccent) }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(goal.title): \(goal.done) Sterne, das Licht braucht \(goal.target)")
+                .accessibilityLabel(goal.done == 0 ? goal.title : "\(goal.title): \(goal.done == 1 ? "ein Stern" : "\(goal.done) Sterne")")
             }
             Text("Puffer ist schon eingerechnet: Nicht jedes Mal muss klappen. Was in einer Woche fehlt, wächst in der nächsten weiter.")
                 .font(.caption).foregroundStyle(DS.Colors.textSecondary)

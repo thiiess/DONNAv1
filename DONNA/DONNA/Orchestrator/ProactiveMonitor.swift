@@ -339,16 +339,15 @@ final class ProactiveMonitor {
             guard let newest = sorted.first else { continue }
 
             let title = newest.title
-            // The key spans the whole group, so the count cannot re-fire on the next scan.
-            let key = "forgotten_routine_" + sorted
-                .map { $0.id.uuidString }
-                .sorted()
-                .joined(separator: "_")
+            // One hint per routine and week, and never a number of days (run 3, R3-01).
+            guard let routineID = newest.routine?.id else { continue }
+            let week = Calendar(identifier: .iso8601).dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
+            let key = "forgotten_routine_\(routineID.uuidString)_\(week.yearForWeekOfYear ?? 0)w\(week.weekOfYear ?? 0)"
 
             var actions: [HintAction] = [.command("Erledigt", ["type": "completeOccurrence", "occurrenceID": newest.id.uuidString])]
             actions.append(.command("Auslassen", ["type": "skipOccurrences", "occurrenceIDs": sorted.map(\.id.uuidString)]))
             post(Hint(key: key, kind: .routine,
-                      text: sorted.count == 1 ? "„\(title)“ ist noch offen. Was soll damit passieren?" : "„\(title)“ ist an \(sorted.count) Tagen offen geblieben. Was soll damit passieren?",
+                      text: "„\(title)“ ist noch offen. Was soll damit passieren?",
                       actions: actions), modelContext: modelContext)
         }
     }

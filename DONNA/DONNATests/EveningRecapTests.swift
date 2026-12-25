@@ -54,9 +54,12 @@ final class EveningRecapTests: XCTestCase {
     func testEveningNotificationSaysWhatIsOpen() {
         add("Pflege", at: at(1, 8), .completed); add("Lernen", at: at(1, 10), .completed); let open = add("Sport", at: at(1, 17))
         func body() -> String { NotificationPlanner.plan(modelContext: context, settings: evening, now: at(1, 18)).first { $0.id.hasPrefix("evening_") }!.body }
-        XCTAssertTrue(body().hasPrefix("2 Sterne für heute. Eine Routine ist noch offen. Morgen"), body())
+        XCTAssertTrue(body().hasPrefix("2 Sterne für heute. „Sport“ wartet im Abendrückblick. Morgen"), body())
+        let later = add("Lesen", at: at(1, 22))
+        XCTAssertTrue(body().hasPrefix("2 Sterne für heute. „Lesen“ um 22:00 steht noch an. Morgen"), body())
+        _ = handler.execute(.completeOccurrence(id: later.id))
         _ = handler.execute(.completeOccurrence(id: open.id))
-        XCTAssertTrue(body().hasPrefix("3 Sterne für heute. Morgen"), body())
+        XCTAssertTrue(body().hasPrefix("4 Sterne für heute. Morgen"), body())
     }
 
     func testEveningAndWeekAreOnUntilSwitchedOff() {
@@ -73,7 +76,7 @@ final class EveningRecapTests: XCTestCase {
         add("Sport", at: at(-2, 9), .skipped, reason: CommandHandler.recoverySkipReason)
         let start = WeeklyCheckIn.start(modelContext: context)
         let next = WeeklyCheckIn.answer("Feste Zeiten", state: start.state!, modelContext: context)
-        XCTAssertTrue(next.text.contains("Sport war einmal dran, geplant war öfter. Notiert hast du: Keine Zeit (2-mal), Vergessen."), next.text)
+        XCTAssertTrue(next.text.contains("Sport war diese Woche einmal dran. Notiert hast du: Keine Zeit, Vergessen."), next.text)
         XCTAssertEqual(next.quickReplies.first, "Keine Zeit")
         XCTAssertEqual(next.quickReplies.filter { $0 == "Vergessen" }.count, 1)
         XCTAssertEqual(WeeklyCheckIn.reason(in: "Keine Zeit"), .time)

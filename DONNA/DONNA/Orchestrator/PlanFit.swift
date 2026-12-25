@@ -25,8 +25,22 @@ enum PlanFit {
         for routine in routines { if let hint = kind(routine) { return hint } }
         for routine in routines where routine.kind == .build { if let hint = shorter(routine, now: now) { return hint } }
         for routine in routines where routine.kind == .build { if let hint = easier(routine, rest: rest, modelContext: modelContext, now: now, defaults: defaults) { return hint } }
+        // Never „a little more" in a week with a recovery day or „Keine Kraft" (run 3, R3-12).
+        guard !hardWeek(modelContext: modelContext, rest: rest, now: now) else { return nil }
         for routine in routines where routine.kind == .build { if let hint = more(routine, rest: rest, now: now, defaults: defaults) { return hint } }
         return nil
+    }
+
+    /// The last seven days had a recovery day or a routine left out with „Keine Kraft".
+    static func hardWeek(modelContext: ModelContext, rest: Set<String>? = nil, now: Date) -> Bool {
+        let cal = Calendar.current
+        let from = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: now)) ?? now
+        let days = rest ?? SkyReward.restDays((try? modelContext.fetch(FetchDescriptor<Preference>())) ?? [])
+        if days.compactMap({ DateFormatter.isoDate.date(from: $0) }).contains(where: { $0 >= from && $0 <= now }) { return true }
+        return ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).contains {
+            $0.status == .skipped && $0.scheduledDate >= from && $0.scheduledDate <= now
+                && ["Keine Kraft", CommandHandler.recoverySkipReason].contains($0.skippedReason ?? "")
+        }
     }
 
     private static func command(_ label: String, _ routine: Routine, minutes: Int) -> HintAction {

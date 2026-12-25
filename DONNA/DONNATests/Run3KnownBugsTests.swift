@@ -63,9 +63,7 @@ final class Run3KnownBugsTests: XCTestCase {
         ProactiveMonitor(now: { [now] in now }, defaults: defaults).run(modelContext: context)
         let hints = all(ChatMessage.self).map(\.content).filter { $0.contains("Lesen") }
         XCTAssertFalse(hints.isEmpty, "setup: a hint about Lesen was posted")
-        XCTExpectFailure("R3-01: the hint names the number of missed days") {
-            XCTAssertFalse(hints.contains { $0.range(of: #"an \d+ Tagen"#, options: .regularExpression) != nil }, hints.joined(separator: " | "))
-        }
+        XCTAssertFalse(hints.contains { $0.range(of: #"an \d+ Tagen"#, options: .regularExpression) != nil }, hints.joined(separator: " | "))
     }
 
     // MARK: - R3-02: „nächste Woche“ is read as this week and lands in the title

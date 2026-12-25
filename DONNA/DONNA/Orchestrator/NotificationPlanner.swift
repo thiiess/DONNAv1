@@ -179,7 +179,7 @@ enum NotificationPlanner {
             if let time = settings.evening, let fire = at(time, on: day),
                let tomorrow = cal.date(byAdding: .day, value: 1, to: day) {
                 daily.append(.init(id: "evening_\(dayNumber(day))", date: fire, title: "Dein Abend",
-                                   body: (recap(of: day, modelContext: modelContext) ?? pick(eveningLines, day: day)) + " "
+                                   body: (recap(of: day, fire: fire, modelContext: modelContext) ?? pick(eveningLines, day: day)) + " "
                                        + DayOverview.sentence(of: tomorrow, label: "Morgen", events: allEvents, occurrences: allOccurrences, tasks: tasks)))
             }
         }
@@ -306,15 +306,20 @@ enum NotificationPlanner {
     // MARK: Facts
 
     /// As it stands now; the plan is rebuilt with every answer. nil on days without routines.
-    private static func recap(of day: Date, modelContext: ModelContext) -> String? {
+    /// What was done is counted in stars; what is open is never counted, only the next thing is named (run 3, R3-13).
+    private static func recap(of day: Date, fire: Date, modelContext: ModelContext) -> String? {
         let today = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? [])
             .filter { $0.routine?.isActive == true && Calendar.current.isDate($0.scheduledDate, inSameDayAs: day) }
         guard !today.isEmpty else { return nil }
-        let done = today.filter { $0.status == .completed }.count, open = today.filter { $0.status == .scheduled }.count
+        let done = today.filter { $0.status == .completed }.count
+        let open = today.filter { $0.status == .scheduled && $0.kind != .must }.sorted { $0.scheduledDate < $1.scheduledDate }
+        let later = open.first { hasTime($0) && $0.scheduledDate > fire }
+        let next = later.map { "„\($0.title)“ um \(FlexibleTime.clock($0.scheduledDate)) steht noch an." }
+            ?? open.first.map { "„\($0.title)“ wartet im Abendrückblick." }
         // Days ahead: nothing is done yet, and that is not worth saying.
-        guard done > 0 else { return open > 0 ? "Magst du kurz auf deine Routinen schauen?" : nil }
+        guard done > 0 else { return open.isEmpty ? nil : next ?? "Magst du kurz auf deine Routinen schauen?" }
         let stars = done == 1 ? "Ein Stern für heute." : "\(done) Sterne für heute."
-        return stars + (open == 0 ? "" : open == 1 ? " Eine Routine ist noch offen." : " \(open) Routinen sind noch offen.")
+        return stars + (next.map { " " + $0 } ?? "")
     }
 
     // MARK: Wording (V2-S11 tone: no praise, no pressure, no exclamation marks)

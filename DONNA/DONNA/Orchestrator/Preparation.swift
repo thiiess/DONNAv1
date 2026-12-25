@@ -119,23 +119,6 @@ enum Preparation {
         return nil
     }
 
-    /// After a recovery day was set (V2-S3): offer tomorrow for what would otherwise be gone.
-    static func recoveryQuestion(modelContext: ModelContext, now: Date = Date()) -> Hint? {
-        let cal = Calendar.current
-        guard let tomorrow = cal.date(byAdding: .day, value: 1, to: now) else { return nil }
-        let all = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
-        let dropped = all.filter { occ in
-            occ.status == .skipped && occ.skippedReason == CommandHandler.recoverySkipReason && cal.isDate(occ.scheduledDate, inSameDayAs: now)
-                && !all.contains { $0.routine?.id == occ.routine?.id && cal.isDate($0.scheduledDate, inSameDayAs: tomorrow) }
-        }
-        let names = dropped.map(\.title)
-        guard !names.isEmpty else { return nil }
-        return Hint(key: "", kind: .recovery,
-                    text: "\(names.prefix(3).map { "„\($0)“" }.joined(separator: " und ")) \(names.count == 1 ? "entfällt" : "entfallen") heute. Soll ich \(names.count == 1 ? "es" : "sie") auf morgen legen?",
-                    actions: [.command("Auf morgen legen", ["type": "moveToTomorrow", "occurrenceIDs": dropped.map(\.id.uuidString)]),
-                              HintAction(label: "Entfallen lassen", effect: .close)])
-    }
-
     private static func day(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: Locale(identifier: "de_DE")).weekday(.abbreviated).day().month(.defaultDigits)) }
     private static func clock(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: date)

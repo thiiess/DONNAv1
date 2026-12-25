@@ -527,12 +527,11 @@ final class InteractionOrchestrator {
             if let warning, !wasTold {
                 // Soft conflict: the event exists, but the user gets the last word on it.
                 persistSystemMessage("Erledigt. \(warning) Soll ich ihn so lassen oder verschieben?")
+            } else if case .startRecoveryDay = command {
+                // A recovery day asks nothing more, not even about moving things (run 3, R3-15).
+                persistSystemMessage("Erledigt. Heute ist alles freiwillig, feste Termine bleiben.")
             } else {
                 persistSystemMessage("Erledigt.")
-            }
-            if case .startRecoveryDay = command, let question = Preparation.recoveryQuestion(modelContext: modelContext, now: now()) {
-                _ = handler.execute(.postAssistantMessage(content: question.text, outputType: .interpretation, isLocalOnly: true,
-                                                          actionsJSON: HintPayload(kind: question.kind, actions: question.actions).json))
             }
         case .blocked(let reason):
             // Sleep hours are the user's own rule: ask once more instead of refusing.

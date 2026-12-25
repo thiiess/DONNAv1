@@ -188,19 +188,15 @@ final class AlphaTests: XCTestCase {
         XCTAssertEqual(Set(routine?.weekdays ?? []), Set([-2, -5, -9, -12].map { cal.component(.weekday, from: at($0, 12)) }))
     }
 
-    func testRecoveryDayOffersTomorrow() {
+    /// Run 3, R3-15: a recovery day asks nothing more; what falls away stays away.
+    func testRecoveryDayAsksNothingMore() {
         let weekly = Routine(title: "Gym", frequency: .weekly, preferredTimeOfDay: at(0, 23), durationMinutes: 30)
-        let daily = Routine(title: "Lesen", frequency: .daily, preferredTimeOfDay: at(0, 23), durationMinutes: 20)
-        context.insert(weekly); context.insert(daily)
+        context.insert(weekly)
         context.insert(RoutineOccurrence(routine: weekly, scheduledDate: at(0, 23)))
-        for day in 0...1 { context.insert(RoutineOccurrence(routine: daily, scheduledDate: at(day, 23))) }
         try? context.save()
         open(["type": "startRecoveryDay"]).confirm()
-        let question = all(ChatMessage.self).first { $0.actionsJSON != nil }
-        XCTAssertTrue(question?.content.contains("„Gym“ entfällt") == true, question?.content ?? "nil")
-        XCTAssertFalse(question?.content.contains("Lesen") == true, "comes tomorrow anyway")
-        _ = InteractionOrchestrator(modelContext: context).perform(HintPayload(message: question!)!.actions[0], on: question!)
-        XCTAssertTrue(all(RoutineOccurrence.self).contains { $0.routine?.title == "Gym" && $0.status == .scheduled && cal.isDateInTomorrow($0.scheduledDate) })
+        XCTAssertNil(all(ChatMessage.self).first { $0.actionsJSON != nil }, "no question with buttons")
+        XCTAssertTrue(all(ChatMessage.self).contains { $0.content.contains("feste Termine bleiben") })
     }
 
     // MARK: Widget, countdown, waking time

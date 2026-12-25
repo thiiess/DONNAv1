@@ -242,9 +242,10 @@ enum WeeklyCheckIn {
         new.step = .obstacle
         new.savedAt = now
         // What was tapped in the evenings.
-        let given = stat.reasons.map { $0.count == 1 ? $0.reason : "\($0.reason) (\($0.count)-mal)" }
+        // Reasons are named, never counted, and nothing says how often it was planned (run 3, Step 2).
+        let given = stat.reasons.map(\.reason)
         let noted = given.isEmpty ? "" : " Notiert hast du: \(given.joined(separator: ", "))."
-        return Reply(text: joined("\(stat.routine.title) \(stat.done == 0 ? "kam nicht dazu" : stat.done == 1 ? "war einmal dran" : "war \(stat.done)-mal dran"), geplant war öfter.\(noted) Was kam \(noted.isEmpty ? "dazwischen" : "vor allem dazwischen")?"),
+        return Reply(text: joined("\(stat.routine.title) \(stat.done == 0 ? "kam diese Woche nicht dazu" : stat.done == 1 ? "war diese Woche einmal dran" : "war diese Woche \(stat.done)-mal dran").\(noted) Was kam \(noted.isEmpty ? "dazwischen" : "vor allem dazwischen")?"),
                      quickReplies: quickReplies(for: new, modelContext: modelContext, now: now), state: new)
     }
 

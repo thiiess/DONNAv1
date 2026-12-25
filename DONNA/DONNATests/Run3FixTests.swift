@@ -197,4 +197,50 @@ final class Run3FixTests: XCTestCase {
             XCTAssertFalse(MissedAnswer.isQuestion(sentence), sentence)
         }
     }
+
+    // MARK: - Step 2: never count what was missed
+
+    func testForgottenRoutineHintComesOncePerRoutineAndWeekWithoutANumber() {
+        let start = now
+        now = at(-6, 8)
+        routine("Lesen", hour: 9)
+        for offset in -5...0 { now = cal.date(byAdding: .day, value: offset, to: start)!; _ = handler.execute(.extendRoutineOccurrences) }
+        // Monday 4.1. and the rest of that week: one hint at most, every day a new run.
+        var texts: [String] = []
+        for offset in 0...5 {
+            now = cal.date(byAdding: .day, value: offset, to: start)!
+            _ = handler.execute(.extendRoutineOccurrences)
+            for message in all(ChatMessage.self) where message.content.contains("Lesen") && HintPayload(message: message) != nil {
+                if !texts.contains(message.content + message.id.uuidString) { texts.append(message.content + message.id.uuidString) }
+                // The user leaves the hint standing; the next one could only come next week.
+            }
+            ProactiveMonitor(now: { [now] in now }, defaults: defaults).run(modelContext: context)
+        }
+        let hints = all(ChatMessage.self).filter { $0.content.contains("Lesen") && HintPayload(message: $0) != nil }
+        XCTAssertEqual(hints.count, 1, hints.map(\.content).joined(separator: " | "))
+        XCTAssertNil(hints.first?.content.range(of: #"\d"#, options: .regularExpression), hints.first?.content ?? "")
+    }
+
+    func testNoMoreQuestionInAWeekWithARecoveryDayOrNoStrength() {
+        let lesen = routine("Lesen", hour: 21)
+        XCTAssertFalse(PlanFit.hardWeek(modelContext: context, now: now))
+        let occ = lesen.occurrences.first { cal.isDate($0.scheduledDate, inSameDayAs: now) }!
+        _ = handler.execute(.skipOccurrence(id: occ.id, reason: "Keine Kraft"))
+        XCTAssertTrue(PlanFit.hardWeek(modelContext: context, now: at(3, 12)))
+        XCTAssertFalse(PlanFit.hardWeek(modelContext: context, now: at(9, 12)), "a week later it is over")
+        _ = handler.execute(.startRecoveryDay(date: at(9, 12)))
+        XCTAssertTrue(PlanFit.hardWeek(modelContext: context, now: at(10, 12)))
+    }
+
+    func testARecoveryDayAsksNothingAboutMoving() {
+        routine("Gym", hour: 17)
+        let chat = chat()
+        chat.pendingProposalJSON = #"{"type":"startRecoveryDay"}"#
+        chat.currentProposal = "Heute als Erholungstag?"
+        chat.phase = .awaitingConsent
+        chat.confirm()
+        let texts = all(ChatMessage.self).map(\.content)
+        XCTAssertTrue(texts.contains { $0.contains("feste Termine bleiben") }, texts.joined(separator: " | "))
+        XCTAssertFalse(texts.contains { $0.contains("auf morgen") || $0.contains("verschieb") }, texts.joined(separator: " | "))
+    }
 }
