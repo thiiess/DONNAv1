@@ -1414,13 +1414,13 @@ final class CommandHandler {
     // MARK: - Chat Handler
 
     private func handlePostUserMessage(content: String, isLocalOnly: Bool) -> CommandResult {
-        let message = ChatMessage(role: .user, content: content, isLocalOnly: isLocalOnly)
+        let message = ChatMessage(role: .user, content: content, timestamp: now(), isLocalOnly: isLocalOnly)
         modelContext.insert(message)
         return persist()
     }
 
     private func handlePostAssistantMessage(content: String, outputType: AIOutputType, isBriefing: Bool, isLocalOnly: Bool, actionsJSON: String?, tab: String?) -> CommandResult {
-        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, isRead: tab != nil, isBriefing: isBriefing,
+        let message = ChatMessage(role: .assistant, content: content, outputType: outputType, timestamp: now(), isRead: tab != nil, isBriefing: isBriefing,
                                   isLocalOnly: isLocalOnly || tab != nil || ExternalCalendars.shared.isQuoted(in: content))
         message.actionsJSON = actionsJSON
         message.tabRaw = tab

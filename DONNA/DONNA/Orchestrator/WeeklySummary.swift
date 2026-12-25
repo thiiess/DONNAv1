@@ -23,8 +23,8 @@ extension ProactiveMonitor {
 
     /// Posts the weekly summary if enabled, it is Sunday, the configured time has passed,
     /// and this week's summary has not been posted yet. Safe to call on every foreground.
-    func generateWeeklySummaryIfDue(modelContext: ModelContext, now: Date = Date()) {
-        let defaults = UserDefaults.standard
+    func generateWeeklySummaryIfDue(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         guard defaults.object(forKey: Self.weeklySummaryEnabledKey) as? Bool ?? true else { return }
 
         let cal = Calendar.current
@@ -45,15 +45,16 @@ extension ProactiveMonitor {
     }
 
     /// Posts the summary for the week containing `now`. Deduplicated per ISO week.
-    func generateWeeklySummary(modelContext: ModelContext, now: Date = Date()) {
+    func generateWeeklySummary(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let storeKey = Self.weeklySummaryStoreKey(for: now)
-        guard !UserDefaults.standard.bool(forKey: storeKey) else { return }
+        guard !defaults.bool(forKey: storeKey) else { return }
 
         let text = buildWeeklySummaryText(modelContext: modelContext, referenceDate: now)
-        let result = CommandHandler(modelContext: modelContext)
+        let result = CommandHandler(modelContext: modelContext, now: clock)
             .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true))
         guard case .success = result else { return }
-        UserDefaults.standard.set(true, forKey: storeKey)
+        defaults.set(true, forKey: storeKey)
     }
 
     static let weeklySummaryOpening = "Deine Woche im Überblick."
@@ -70,7 +71,8 @@ extension ProactiveMonitor {
     }
 
     /// Composes the German summary. Read-only.
-    func buildWeeklySummaryText(modelContext: ModelContext, referenceDate: Date = Date()) -> String {
+    func buildWeeklySummaryText(modelContext: ModelContext, referenceDate: Date? = nil) -> String {
+        let referenceDate = referenceDate ?? clock()
         // ISO weeks run Monday–Sunday regardless of the device's first-weekday setting,
         // so a Sunday-evening summary always covers the week that is just ending.
         var cal = Calendar(identifier: .iso8601)

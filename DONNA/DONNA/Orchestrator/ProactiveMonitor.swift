@@ -23,6 +23,16 @@ final class ProactiveMonitor {
     /// order, so the most important open issue wins and the rest waits for a later scan.
     private var proposalBudgetUsed = false
 
+    /// The time and the storage of seen keys and preferences. The app uses the real clock and
+    /// the standard defaults; simulated weeks (run 3) pass their own, one storage per person.
+    let clock: () -> Date
+    let defaults: UserDefaults
+
+    init(now: @escaping () -> Date = Date.init, defaults: UserDefaults = .standard) {
+        self.clock = now
+        self.defaults = defaults
+    }
+
     // MARK: - Background task scheduling
 
     static func scheduleNextBackgroundRefresh() {
@@ -38,25 +48,28 @@ final class ProactiveMonitor {
     /// Full scan: update learned profile + proactive issue detection.
     /// Safe to call on app foreground and from the background refresh handler.
     func run(modelContext: ModelContext) {
+        let now = clock()
         proposalBudgetUsed = ((try? modelContext.fetch(FetchDescriptor<ChatMessage>())) ?? [])
             .contains { $0.role == .assistant && (($0.outputType == .proposal && !$0.isRead)
                 // … or when its buttons are still waiting for an answer from today.
-                || ($0.actionsJSON != nil && Date().timeIntervalSince($0.timestamp) < 86_400)) }
+                || ($0.actionsJSON != nil && now.timeIntervalSince($0.timestamp) < 86_400)) }
         runLearningCycle(modelContext: modelContext)
         if let hint = Activities.duplicateHint(modelContext: modelContext) { post(hint, modelContext: modelContext) }
-        if let hint = Activities.hint(modelContext: modelContext) { post(hint, modelContext: modelContext) }
-        detectCalendarConflicts(modelContext: modelContext)
+        if let hint = Activities.hint(modelContext: modelContext, now: now) { post(hint, modelContext: modelContext) }
+        detectCalendarConflicts(modelContext: modelContext, now: now)
         detectForgottenRoutines(modelContext: modelContext)
-        detectRecoveryPattern(modelContext: modelContext)
-        if let hint = PlanFit.hint(modelContext: modelContext), post(hint, modelContext: modelContext) { PlanFit.markAsked(hint.key) }
-        if let hint = Preparation.hint(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
-        for hint in DayAdvisor.hints(modelContext: modelContext, extra: ExternalCalendars.shared.events) { post(hint, modelContext: modelContext) }
-        detectSomedayStack(modelContext: modelContext)
-        detectYearlyVisit(modelContext: modelContext)
-        detectRepeatedEvents(modelContext: modelContext)
-        if let hint = Preparation.learningHabit(modelContext: modelContext) { post(hint, modelContext: modelContext) }
-        postNightNoteIfLate(modelContext: modelContext)
-        reaskUnansweredQuestion(modelContext: modelContext)
+        detectRecoveryPattern(modelContext: modelContext, now: now)
+        if let hint = PlanFit.hint(modelContext: modelContext, now: now, defaults: defaults), post(hint, modelContext: modelContext) {
+            PlanFit.markAsked(hint.key, now: now, defaults: defaults)
+        }
+        if let hint = Preparation.hint(modelContext: modelContext, extra: ExternalCalendars.shared.events, now: now) { post(hint, modelContext: modelContext) }
+        for hint in DayAdvisor.hints(modelContext: modelContext, extra: ExternalCalendars.shared.events, now: now) { post(hint, modelContext: modelContext) }
+        detectSomedayStack(modelContext: modelContext, now: now)
+        detectYearlyVisit(modelContext: modelContext, now: now)
+        detectRepeatedEvents(modelContext: modelContext, now: now)
+        if let hint = Preparation.learningHabit(modelContext: modelContext, now: now) { post(hint, modelContext: modelContext) }
+        postNightNoteIfLate(modelContext: modelContext, now: now)
+        reaskUnansweredQuestion(modelContext: modelContext, now: now)
     }
 
     // MARK: - Context memory: re-ask once (V2-S3)
@@ -68,7 +81,8 @@ final class ProactiveMonitor {
     /// once more after 24 hours, lightly reworded — then never again (spec V2-S3).
     /// Posted as a clarification, so the user's reply flows into the normal
     /// clarification-answer path of the assistant client.
-    private func reaskUnansweredQuestion(modelContext: ModelContext, now: Date = Date()) {
+    private func reaskUnansweredQuestion(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let messages = (try? modelContext.fetch(
             FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)])
         )) ?? []
@@ -81,16 +95,16 @@ final class ProactiveMonitor {
         let age = now.timeIntervalSince(last.timestamp)
         guard age >= 24 * 3600, age <= 7 * 24 * 3600 else { return }
 
-        var asked = Set(UserDefaults.standard.stringArray(forKey: Self.reaskedKey) ?? [])
+        var asked = Set(defaults.stringArray(forKey: Self.reaskedKey) ?? [])
         guard !asked.contains(last.id.uuidString) else { return }
 
-        let result = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+        let result = CommandHandler(modelContext: modelContext, now: clock).execute(.postAssistantMessage(
             content: Self.reaskPrefix + last.content,
             outputType: .clarification
         ))
         if case .success = result {
             asked.insert(last.id.uuidString)
-            UserDefaults.standard.set(Array(asked), forKey: Self.reaskedKey)
+            defaults.set(Array(asked), forKey: Self.reaskedKey)
         }
     }
 
@@ -100,7 +114,8 @@ final class ProactiveMonitor {
 
     /// The same event title on the same weekday at the same hour 3+ times in the last six
     /// weeks, entered as one-offs → ask once whether it should become a series.
-    private func detectRepeatedEvents(modelContext: ModelContext, now: Date = Date()) {
+    private func detectRepeatedEvents(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let cal = Calendar.current
         let from = cal.date(byAdding: .day, value: -42, to: now) ?? now
         let events = ((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? [])
@@ -114,7 +129,7 @@ final class ProactiveMonitor {
                     hour: cal.component(.hour, from: $0.startTime))
         }
 
-        var asked = Set(UserDefaults.standard.stringArray(forKey: Self.askedPatternsKey) ?? [])
+        var asked = Set(defaults.stringArray(forKey: Self.askedPatternsKey) ?? [])
         for (pattern, matches) in groups where matches.count >= 3 {
             // Distinct weeks only — three entries on one day are not a weekly habit.
             let weeks = Set(matches.map { cal.component(.weekOfYear, from: $0.startTime) })
@@ -131,7 +146,7 @@ final class ProactiveMonitor {
             ), modelContext: modelContext)
             if posted { asked.insert(key) }   // asked once — never again (spec V2-S5)
         }
-        UserDefaults.standard.set(Array(asked), forKey: Self.askedPatternsKey)
+        defaults.set(Array(asked), forKey: Self.askedPatternsKey)
     }
 
     private static func weekdayName(_ date: Date) -> String {
@@ -146,16 +161,17 @@ final class ProactiveMonitor {
     private static let nightNoteKey = "night_note_shown"
 
     /// After 22:00 DONNA says once that planning can wait until morning — then never again.
-    private func postNightNoteIfLate(modelContext: ModelContext, now: Date = Date()) {
+    private func postNightNoteIfLate(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let hour = Calendar.current.component(.hour, from: now)
         guard hour >= 22 || hour < 5,
-              !UserDefaults.standard.bool(forKey: Self.nightNoteKey) else { return }
-        let result = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+              !defaults.bool(forKey: Self.nightNoteKey) else { return }
+        let result = CommandHandler(modelContext: modelContext, now: clock).execute(.postAssistantMessage(
             content: "Es ist spät. Du kannst mir auch morgen früh sagen, was du planst.",
             outputType: .interpretation
         ))
         if case .success = result {
-            UserDefaults.standard.set(true, forKey: Self.nightNoteKey)
+            defaults.set(true, forKey: Self.nightNoteKey)
         }
     }
 
@@ -163,7 +179,8 @@ final class ProactiveMonitor {
 
     /// Once a week: if undated tasks have been waiting for a week or more, ask gently
     /// whether one of them is due now. Never on a recovery day.
-    private func detectSomedayStack(modelContext: ModelContext, now: Date = Date()) {
+    private func detectSomedayStack(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let prefs = (try? modelContext.fetch(FetchDescriptor<Preference>())) ?? []
         guard !prefs.contains(where: { $0.key == CommandHandler.recoveryKey(for: now) }) else { return }
 
@@ -191,7 +208,8 @@ final class ProactiveMonitor {
 
     /// 3+ recovery days within 14 days → ask once whether DONNA should plan less overall.
     /// Deduplicated per ISO week via seenKeys, so it surfaces at most weekly.
-    private func detectRecoveryPattern(modelContext: ModelContext, now: Date = Date()) {
+    private func detectRecoveryPattern(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let cutoff = Calendar.current.date(byAdding: .day, value: -14, to: now) ?? now
         let prefix = CommandHandler.recoveryKeyPrefix
         let recent = ((try? modelContext.fetch(FetchDescriptor<Preference>())) ?? [])
@@ -211,7 +229,8 @@ final class ProactiveMonitor {
     private static let yearlyWords = ["zahnarzt", "zahnärztin", "hautarzt", "augenarzt", "frauenarzt", "vorsorge", "tüv", "inspektion", "impfung", "check-up", "checkup"]
 
     /// About eleven months after a single visit that usually comes once a year.
-    private func detectYearlyVisit(modelContext: ModelContext, now: Date = Date()) {
+    private func detectYearlyVisit(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let events = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []
         let tasks = (try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []
         func days(_ date: Date) -> Double { now.timeIntervalSince(date) / 86_400 }
@@ -244,7 +263,8 @@ final class ProactiveMonitor {
     /// One calm message per scan at most (Fundament: max. 1 Vorschlag gleichzeitig).
     /// Only timed events in the next 7 days count — all-day entries are day markers, and
     /// a weekly series must not produce one warning per instance.
-    private func detectCalendarConflicts(modelContext: ModelContext, now: Date = Date()) {
+    private func detectCalendarConflicts(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let horizon = Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
             .filter { $0.startTime > now && $0.startTime < horizon && !$0.isAnnual && !$0.spansWholeDay }
@@ -295,7 +315,7 @@ final class ProactiveMonitor {
     // MARK: - Forgotten routine detection
 
     private func detectForgottenRoutines(modelContext: ModelContext) {
-        let now = Date()
+        let now = clock()
         let occurrences = (try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []
 
         // With a time, OpenQuestionCard asks today and tomorrow; this is for what is older.
@@ -341,8 +361,8 @@ final class ProactiveMonitor {
 
     /// Generates today's morning briefing if it is enabled and the configured time has passed,
     /// and it has not already been generated today. Safe to call on every foreground / refresh.
-    func generateMorningBriefingIfDue(modelContext: ModelContext, now: Date = Date()) {
-        let defaults = UserDefaults.standard
+    func generateMorningBriefingIfDue(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         guard defaults.bool(forKey: Self.briefingEnabledKey) else { return }
 
         // Fall back to the SettingsView default (07:30) if the time was never persisted.
@@ -367,21 +387,22 @@ final class ProactiveMonitor {
 
     /// Builds the briefing text and posts it as an assistant ChatMessage via CommandHandler.
     /// Deduplicated so at most one briefing is created per calendar day.
-    func generateMorningBriefing(modelContext: ModelContext, now: Date = Date()) {
+    func generateMorningBriefing(modelContext: ModelContext, now: Date? = nil) {
+        let now = now ?? clock()
         let dayKey = ISO8601DateFormatter().string(from: Calendar.current.startOfDay(for: now)).prefix(10)
         let storeKey = "briefing_generated_\(dayKey)"
-        guard !UserDefaults.standard.bool(forKey: storeKey) else { return }
+        guard !defaults.bool(forKey: storeKey) else { return }
 
         var text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
         // The task left from before carries its buttons with the briefing, and is named only once.
-        let left = Self.leftOver(modelContext: modelContext, now: now).flatMap { text.contains($0.text) ? $0 : nil }
+        let left = Self.leftOver(modelContext: modelContext, now: now, defaults: defaults).flatMap { text.contains($0.text) ? $0 : nil }
         if let place = Self.waitingPlace(modelContext: modelContext) { text += " \(place) wartet ein Hinweis." }
         let result = CommandHandler(modelContext: modelContext, now: { now })
             .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true,
                                            actionsJSON: left.flatMap { HintPayload(kind: .leftover, actions: $0.actions).json }))
         guard case .success = result else { return }
-        UserDefaults.standard.set(true, forKey: storeKey)
-        if let left { UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.leftOverPrefix + left.taskID.uuidString) }
+        defaults.set(true, forKey: storeKey)
+        if let left { defaults.set(now.timeIntervalSince1970, forKey: Self.leftOverPrefix + left.taskID.uuidString) }
     }
 
     // MARK: - One task left from before (R2-13)
@@ -429,7 +450,8 @@ final class ProactiveMonitor {
     }
 
     /// Composes the German briefing string. Pure and read-only — no persistence.
-    func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date = Date()) -> String {
+    func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date? = nil) -> String {
+        let referenceDate = referenceDate ?? clock()
         let cal = Calendar.current
         if Self.isEvening(referenceDate) { return eveningText(modelContext: modelContext, referenceDate: referenceDate) }
 
@@ -602,8 +624,8 @@ final class ProactiveMonitor {
 
     /// Loads the seen-key map, migrating the legacy flat array (no timestamps) on first
     /// use and dropping entries older than the retention window.
-    private func loadSeenKeys(now: Date = Date()) -> [String: Double] {
-        let defaults = UserDefaults.standard
+    private func loadSeenKeys(now: Date? = nil) -> [String: Double] {
+        let now = now ?? clock()
         var map = (defaults.dictionary(forKey: Self.seenKeysStoreKey) as? [String: Double]) ?? [:]
 
         if let legacy = defaults.stringArray(forKey: Self.legacySeenKeysStoreKey) {
@@ -623,23 +645,23 @@ final class ProactiveMonitor {
 
     func markSeen(_ key: String) {
         var keys = loadSeenKeys()
-        keys[key] = Date().timeIntervalSince1970
-        UserDefaults.standard.set(keys, forKey: Self.seenKeysStoreKey)
+        keys[key] = clock().timeIntervalSince1970
+        defaults.set(keys, forKey: Self.seenKeysStoreKey)
     }
 
     /// Local only: the buttons say everything, so titles need not go to Gemini.
     @discardableResult
     func post(_ hint: Hint, modelContext: ModelContext) -> Bool {
         var keys = loadSeenKeys()
-        guard keys[hint.key] == nil, !proposalBudgetUsed, hint.kind.isWanted(modelContext: modelContext) else { return false }
+        guard keys[hint.key] == nil, !proposalBudgetUsed, hint.kind.isWanted(modelContext: modelContext, defaults: defaults) else { return false }
 
-        let result = CommandHandler(modelContext: modelContext).execute(.postAssistantMessage(
+        let result = CommandHandler(modelContext: modelContext, now: clock).execute(.postAssistantMessage(
             content: hint.text, outputType: .proposal, isLocalOnly: true,
             actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions, day: hint.day, entries: hint.entries).json, tab: hint.tab?.rawValue))
         guard case .success = result else { return false }
 
-        keys[hint.key] = Date().timeIntervalSince1970
-        UserDefaults.standard.set(keys, forKey: Self.seenKeysStoreKey)
+        keys[hint.key] = clock().timeIntervalSince1970
+        defaults.set(keys, forKey: Self.seenKeysStoreKey)
         proposalBudgetUsed = true
         return true
     }

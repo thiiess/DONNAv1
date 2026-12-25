@@ -126,6 +126,9 @@ Nur von Hand prüfbar: Mikrofon und Kalenderfreigabe (Systemfrage), Siri-Sätze,
 - „erinner mich morgen um 9 an …“ und die höfliche Form werden eine Aufgabe mit Uhrzeit auf dem Gerät; Zweifelsfälle (gegen 9, halb 10, jeden Morgen, zwei Tage, schon vorbei) gehen den alten Weg
 - Größte Schrift: Platzhalter „Nachricht“, lange Ganztags-Titel zweizeilig (nur Bilder)
 
+## `SimulatedClockTests.swift` (25.12.2026)
+- `ProactiveMonitor(now:defaults:)`: Briefing, Wochenrückblick, Hinweise und vergessene Routinen zu einer gegebenen Zeit; gesehene Schlüssel und Einstellungen je Person in eigener Ablage. Chat-Nachrichten tragen die Uhr des `CommandHandler`. Ohne Angabe: echte Uhr, `UserDefaults.standard`
+
 ## Kein Netz zu Gemini in Tests (R1-22, 24.12.2026)
 `ModelNetworkGate` (in `TestEnvironment.swift`) stoppt jede Anfrage von `GeminiModel` und `ExternalResearchClient`, solange Tests laufen, schon bevor der Schlüssel gelesen wird. Offen nur mit `TEST_RUNNER_DONNA_EVAL=…`. Persona-Tests mit echtem Modell brauchen zusätzlich `TEST_RUNNER_PERSONA_REAL=1`.
 

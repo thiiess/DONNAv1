@@ -101,10 +101,10 @@ final class InteractionOrchestrator {
         self.now = now
         self.persistsCheckIn = persistsCheckIn
         // Resume after a tab switch — unless the chat was cleared in the meantime.
-        if persistsCheckIn, let saved = CheckInState.load(),
+        if persistsCheckIn, let saved = CheckInState.load(now: now()),
            ((try? modelContext.fetchCount(FetchDescriptor<ChatMessage>())) ?? 0) > 0 {
             checkIn = saved
-            quickReplies = WeeklyCheckIn.quickReplies(for: saved, modelContext: modelContext)
+            quickReplies = WeeklyCheckIn.quickReplies(for: saved, modelContext: modelContext, now: now())
         } else if persistsCheckIn, let saved = RoutineSetupState.load(), let wish = saved.queue.first,
                   ((try? modelContext.fetchCount(FetchDescriptor<ChatMessage>())) ?? 0) > 0 {
             routineSetup = saved
@@ -160,7 +160,7 @@ final class InteractionOrchestrator {
         // Weekly check-in (B4): fixed steps, on-device. Anything clearly unrelated leaves it.
         let offered = conversationHistory.last.map(ProactiveMonitor.isWeeklySummary) == true
         if WeeklyCheckIn.isStart(userInput) || (offered && WeeklyCheckIn.isYes(userInput)) {
-            apply(WeeklyCheckIn.start(modelContext: modelContext))
+            apply(WeeklyCheckIn.start(modelContext: modelContext, now: now()))
             return
         }
         if offered, WeeklyCheckIn.isLater(userInput) || WeeklyCheckIn.isNo(userInput) {
@@ -170,7 +170,7 @@ final class InteractionOrchestrator {
         }
         if let state = checkIn {
             if !WeeklyCheckIn.isUnrelated(userInput) {
-                apply(WeeklyCheckIn.answer(userInput, state: state, modelContext: modelContext))
+                apply(WeeklyCheckIn.answer(userInput, state: state, modelContext: modelContext, now: now()))
                 return
             }
             checkIn = nil
@@ -502,7 +502,7 @@ final class InteractionOrchestrator {
             succeeded = true
             rememberCreated(command)
             if declinedSame, let new = (try? modelContext.fetch(FetchDescriptor<CalendarEvent>()))?.max(by: { $0.createdAt < $1.createdAt }) {
-                ProactiveMonitor().markSeen("same_\(new.id.uuidString)")
+                ProactiveMonitor(now: now).markSeen("same_\(new.id.uuidString)")
             }
             if let warning, !wasTold {
                 // Soft conflict: the event exists, but the user gets the last word on it.
@@ -777,7 +777,7 @@ final class InteractionOrchestrator {
     }
 
     private func continueSetup(_ text: String, state: RoutineSetupState) async {
-        var next = RoutineSetup.answer(text, state: state)
+        var next = RoutineSetup.answer(text, state: state, now: now())
         if next == nil, let wish = state.queue.first {
             next = (try? await ModelChoice.entryChange.answerObject(RoutineSetup.request(text, step: RoutineSetup.step(wish)))).flatMap { RoutineSetup.merge($0, into: state) }
         }
@@ -804,7 +804,7 @@ final class InteractionOrchestrator {
         }
         guard let state = checkIn else { return }
         clearTransientState()
-        let reply = WeeklyCheckIn.afterProposal(accepted: accepted, state: state, modelContext: modelContext)
+        let reply = WeeklyCheckIn.afterProposal(accepted: accepted, state: state, modelContext: modelContext, now: now())
         _ = handler().execute(.postAssistantMessage(
             content: reply.text,
             outputType: reply.state == nil ? .interpretation : .clarification,

@@ -173,6 +173,7 @@ Check every file you touch — missing guards cause build failures on macOS.
 
 ### Looking ahead and remembering
 - `Preparation`: free learning slots before an exam (`createEvents`, undone together), a task before other occasions, a routine from repeated learning, „auf morgen legen" after a recovery day. Titles are matched by word endings so „Klausurvorbereitung" is not an exam.
+- Clocks: `ProactiveMonitor(now:defaults:)`, `InteractionOrchestrator(now:)`, `CommandHandler(now:)` and the planners' `now:` default to the real clock; simulated weeks pass their own clock and one `UserDefaults` suite per person. Chat messages are stamped with the handler's clock.
 - `MemoryNote.fact`: only on an explicit „Merk dir, dass …". No automatic summaries of conversations: that would need a Gemini request each time and the user's yes. Decided 16.12.2026.
 - Notification texts stay hand-written and rotating: the on-device model repeated itself, and Gemini would see titles and use up the 20 daily requests. For the same reason the big chat prompt is not split into several calls.
 

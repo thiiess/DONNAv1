@@ -200,7 +200,7 @@ enum RoutineSetup {
     }
 
     /// nil = not understood by the rules.
-    static func answer(_ text: String, state: RoutineSetupState) -> RoutineSetupState? {
+    static func answer(_ text: String, state: RoutineSetupState, now: Date = Date()) -> RoutineSetupState? {
         guard var wish = state.queue.first else { return nil }
         let before = wish
         let asked = step(wish)
@@ -208,9 +208,9 @@ enum RoutineSetup {
         if asked == .title {
             wish.title = title(in: text)
             if wish.category == .custom, let title = wish.title { wish.category = DayAdvisor.category(of: title) }
-            read(text, into: &wish)
+            read(text, into: &wish, now: now)
         } else {
-            read(text, into: &wish)
+            read(text, into: &wish, now: now)
             switch asked {
             case .rhythm where wish.timesPerWeek == nil && wish.weekdays == nil && wish.intervalDays == nil:
                 if let n = Int(t) ?? numbers[t], (1...7).contains(n) { wish.timesPerWeek = n }
@@ -228,7 +228,7 @@ enum RoutineSetup {
         var new = state
         new.queue[0] = wish
         new.misses = 0
-        new.savedAt = Date()
+        new.savedAt = now
         return new
     }
 
