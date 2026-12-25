@@ -121,6 +121,11 @@ Nur von Hand prüfbar: Mikrofon und Kalenderfreigabe (Systemfrage), Siri-Sätze,
 ## `TaskLaterTests.swift` (25.12.2026)
 - Aufgaben-Erinnerung: „In 1 Stunde“ (eine Erinnerung, bleibt bei jedem Neuplanen, nie im Schlaf, verfällt bei erledigt/verschoben/gelöscht), „Morgen“ (Uhrzeit bleibt, Monatsende, Zeitraum, Rückgängig), Aufgabe vorher erledigt oder gelöscht, angezeigte Erinnerungen gehen mit
 
+## `BeforeRun3PartATests.swift` (25.12.2026)
+- „verschieb das lernen auf morgen“, wenn morgen schon gelernt wird: „Morgen lernst du schon um 18:00. Den Block von heute zusätzlich um 15:30?“ mit wirklich freier Zeit (jede halbe Stunde geprüft), „Heute einfach auslassen“ als zweiter Weg, nichts frei → nur Auslassen
+- „erinner mich morgen um 9 an …“ und die höfliche Form werden eine Aufgabe mit Uhrzeit auf dem Gerät; Zweifelsfälle (gegen 9, halb 10, jeden Morgen, zwei Tage, schon vorbei) gehen den alten Weg
+- Größte Schrift: Platzhalter „Nachricht“, lange Ganztags-Titel zweizeilig (nur Bilder)
+
 ## Kein Netz zu Gemini in Tests (R1-22, 24.12.2026)
 `ModelNetworkGate` (in `TestEnvironment.swift`) stoppt jede Anfrage von `GeminiModel` und `ExternalResearchClient`, solange Tests laufen, schon bevor der Schlüssel gelesen wird. Offen nur mit `TEST_RUNNER_DONNA_EVAL=…`. Persona-Tests mit echtem Modell brauchen zusätzlich `TEST_RUNNER_PERSONA_REAL=1`.
 

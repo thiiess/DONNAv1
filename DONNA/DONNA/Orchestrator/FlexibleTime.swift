@@ -6,11 +6,12 @@ import SwiftData
 @MainActor
 enum FlexibleTime {
 
-    /// Up to three free starts on the day of `occurrence`, in order.
-    static func slots(for occurrence: RoutineOccurrence, modelContext: ModelContext, now: Date = Date()) -> [Date] {
+    /// Up to three free starts on the day of `occurrence` (or on `other`, for moving it there), in order.
+    /// `everyHalfHour`: every free half hour of the day instead of up to three near the usual times.
+    static func slots(for occurrence: RoutineOccurrence, on other: Date? = nil, everyHalfHour: Bool = false, modelContext: ModelContext, now: Date = Date()) -> [Date] {
         guard let routine = occurrence.routine else { return [] }
         let cal = Calendar.current
-        let day = cal.startOfDay(for: occurrence.scheduledDate)
+        let day = cal.startOfDay(for: other ?? occurrence.scheduledDate)
         let length = TimeInterval(occurrence.minutes * 60)
         let events = (((try? modelContext.fetch(FetchDescriptor<CalendarEvent>())) ?? []) + ExternalCalendars.shared.events)
         let others = ((try? modelContext.fetch(FetchDescriptor<RoutineOccurrence>())) ?? []).filter {
@@ -38,6 +39,9 @@ enum FlexibleTime {
         case .midday:  [12 * 60, 13 * 60 + 30, 15 * 60]
         case .evening: [18 * 60, 19 * 60 + 30, 17 * 60]
         case nil:      [early, 18 * 60, 13 * 60]
+        }
+        if everyHalfHour {
+            return stride(from: early, through: 23 * 60, by: 30).compactMap { at($0) }.filter(isFree)
         }
         // What worked before comes first.
         let done = routine.occurrences.filter { $0.status == .completed && NotificationPlanner.hasTime($0) }

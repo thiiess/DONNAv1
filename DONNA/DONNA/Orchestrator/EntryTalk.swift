@@ -381,6 +381,9 @@ enum EntryTalk {
             if c.day != nil || c.shiftMinutes != nil {
                 // A day or „eine Stunde später" is about today's entry, not about the routine.
                 guard let today, NotificationPlanner.hasTime(today) || c.hour != nil, let start = moved(today.scheduledDate, by: c) else { return nil }
+                if c.hour == nil, let already = alreadyPlanned(routine, on: start, besides: today) {
+                    return extraBlock(today, already: already, routine: routine, wanted: start, now: now)
+                }
                 return make("„\(routine.title)“ nur diesmal auf \(day(start)), \(clock(start)) Uhr legen?", [
                     "type": "moveOccurrence", "occurrenceID": today.id.uuidString, "date": DateFormatter.isoDate.string(from: start),
                     "startHour": cal.component(.hour, from: start), "startMinute": cal.component(.minute, from: start),
@@ -394,6 +397,35 @@ enum EntryTalk {
             let what = c.hour != nil ? "um \(String(format: "%02d:%02d", c.hour!, minute)) Uhr" : "\(c.durationMinutes ?? routine.durationMinutes) Minuten"
             return make("Routine „\(routine.title)“ künftig \(what)?", json)
         }
+    }
+
+    /// The same routine already has an entry on the day the block should move to.
+    private static func alreadyPlanned(_ routine: Routine, on day: Date, besides occ: RoutineOccurrence) -> RoutineOccurrence? {
+        let cal = Calendar.current
+        guard !cal.isDate(day, inSameDayAs: occ.scheduledDate) else { return nil }
+        return routine.occurrences.filter { $0.id != occ.id && $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: day) }
+            .min { $0.scheduledDate < $1.scheduledDate }
+    }
+
+    /// „Morgen lernst du schon um 18:00. Den Block von heute zusätzlich um 15:00?" with a time that is
+    /// really free that day. Nothing free: only skipping today is offered. The card's second button
+    /// („Heute einfach auslassen", see `InteractionOrchestrator.alternative`) skips today instead.
+    private static func extraBlock(_ today: RoutineOccurrence, already: RoutineOccurrence, routine: Routine, wanted: Date, now: Date) -> Proposal? {
+        let cal = Calendar.current
+        let dayWord = cal.isDate(wanted, inSameDayAs: cal.date(byAdding: .day, value: 1, to: now) ?? now) ? "Morgen" : "Am \(day(wanted))"
+        let time = NotificationPlanner.hasTime(already) ? " um \(clock(already.scheduledDate))" : ""
+        let said = routine.category == .learning && routine.title.lowercased().hasPrefix("lern")
+            ? "\(dayWord) lernst du schon\(time)."
+            : "\(dayWord) steht „\(routine.title)“ schon\(time) an."
+        let free = routine.modelContext.map { FlexibleTime.slots(for: today, on: wanted, everyHalfHour: true, modelContext: $0, now: now) } ?? []
+        guard let slot = free.min(by: { abs($0.timeIntervalSince(wanted)) < abs($1.timeIntervalSince(wanted)) }) else {
+            return make("\(said) Daneben ist an dem Tag nichts mehr frei. „\(routine.title)“ heute auslassen?",
+                        ["type": "skipOccurrence", "occurrenceID": today.id.uuidString])
+        }
+        return make("\(said) Den Block von heute zusätzlich um \(clock(slot))?", [
+            "type": "moveOccurrence", "occurrenceID": today.id.uuidString, "date": DateFormatter.isoDate.string(from: slot),
+            "startHour": cal.component(.hour, from: slot), "startMinute": cal.component(.minute, from: slot), "extraBlock": true,
+        ])
     }
 
     private static func moved(_ date: Date, by c: EntryChange) -> Date? {

@@ -88,7 +88,7 @@ final class BeforeRun3Tests: XCTestCase {
                 await chat.process(userInput: text)
                 XCTAssertEqual(toModel, before, "went to the model: \(text)")
                 XCTAssertEqual(chat.phase, .awaitingConsent, text)
-                XCTAssertTrue(chat.currentProposal?.contains("Lernen") == true, chat.currentProposal ?? text)
+                XCTAssertTrue(["Lernen", "lernst du"].contains { chat.currentProposal?.contains($0) == true }, chat.currentProposal ?? text)
             }
         }
     }

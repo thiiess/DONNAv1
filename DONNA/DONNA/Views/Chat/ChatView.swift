@@ -5,6 +5,7 @@ import SwiftData
 
 struct ChatView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var session = ChatSession.shared
     @State private var inputText = ""
     @State private var router = AppRouter.shared
@@ -227,8 +228,10 @@ struct ChatView: View {
 
     private var prompt: String {
         if speech.isListening { return "Ich höre zu …" }
-        guard let orchestrator, orchestrator.phase == .awaitingConsent else { return "Schreib an DONNA …" }
-        return orchestrator.makeProposalDraft() == nil ? "Ja oder nein" : "Ja, nein oder „lieber später“"
+        // Largest text (before run 3): a short placeholder, the long one took two lines.
+        let large = typeSize.isAccessibilitySize
+        guard let orchestrator, orchestrator.phase == .awaitingConsent else { return large ? "Nachricht" : "Schreib an DONNA …" }
+        return orchestrator.makeProposalDraft() == nil || large ? "Ja oder nein" : "Ja, nein oder „lieber später“"
     }
 
     private func sendPending() {

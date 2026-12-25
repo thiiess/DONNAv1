@@ -236,7 +236,8 @@ struct DayView: View {
         }
     }
 
-    private func settledRow(_ title: String, time: Date? = nil, isDone: Bool, toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+    /// `lines`: in the strip above the grid a long name may take two lines; on the timeline it has one.
+    private func settledRow(_ title: String, time: Date? = nil, lines: Int = 1, isDone: Bool, toggle: @escaping () -> Void, open: @escaping () -> Void) -> some View {
         HStack(spacing: 0) {
             CheckCircle(isDone: isDone, label: title, action: toggle)
                 .scaleEffect(0.8)
@@ -244,7 +245,8 @@ struct DayView: View {
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(isDone ? DS.Colors.textSecondary : DS.Colors.textPrimary)
-                .lineLimit(1)
+                .lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: lines > 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: open)
@@ -278,12 +280,21 @@ struct DayView: View {
                                 .font(.caption2)
                                 .foregroundStyle(DS.Colors.warmAccent)
                         }
-                        Text(event.title)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(DS.Colors.textPrimary)
-                            .lineLimit(1)
+                        // Largest text (before run 3): a long name takes two lines instead of „Geburtstag…".
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.title)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(DS.Colors.textPrimary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if event.isMultiDay, typeSize.isAccessibilitySize {
+                                Text("bis \(event.endTime, format: .dateTime.day().month(.abbreviated))")
+                                    .font(.caption)
+                                    .foregroundStyle(DS.Colors.textSecondary)
+                            }
+                        }
                         Spacer(minLength: 0)
-                        if event.isMultiDay {
+                        if event.isMultiDay, !typeSize.isAccessibilitySize {
                             Text("bis \(event.endTime, format: .dateTime.day().month(.abbreviated))")
                                 .font(.caption)
                                 .foregroundStyle(DS.Colors.textSecondary)
@@ -299,12 +310,12 @@ struct DayView: View {
                     .onTapGesture { selectedEvent = event }
                 }
                 ForEach(dueTasks.filter { !$0.dueTimeIncluded }) { task in
-                    settledRow(task.title, isDone: task.status == .completed,
+                    settledRow(task.title, lines: 2, isDone: task.status == .completed,
                                toggle: { run(task.status == .completed ? .reopenTask(id: task.id) : .completeTask(id: task.id)) },
                                open: { selectedTask = task })
                 }
                 ForEach(untimedOccurrences) { occ in
-                    settledRow(occ.title, isDone: occ.status == .completed,
+                    settledRow(occ.title, lines: 2, isDone: occ.status == .completed,
                                toggle: { run(occ.status == .completed ? .reopenOccurrence(id: occ.id) : .completeOccurrence(id: occ.id)) },
                                open: { selectedOccurrence = occ })
                 }

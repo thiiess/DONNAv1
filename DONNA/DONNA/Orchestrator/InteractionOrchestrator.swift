@@ -299,6 +299,12 @@ final class InteractionOrchestrator {
         // Changing an existing entry: the one chosen with „DONNA fragen", or one named in the text.
         if await handleEntryTalk(userInput) { return }
 
+        // „erinner mich morgen um 9 an …", also in the polite form: a task with a time (before run 3).
+        if AppRouter.shared.subject == nil,
+           let reminder = ReminderTalk.read(userInput, now: now()) ?? Politeness.unwrapped(userInput).flatMap({ ReminderTalk.read($0, now: now()) }) {
+            return offer(reminder.text, reminder.json)
+        }
+
         // „irgendwann nächste woche steuer": a task for that week, read on the device (R1-01).
         switch AppRouter.shared.subject == nil ? TaskTalk.read(userInput, now: now()) : nil {
         case .task(let text, let json)?:
@@ -725,6 +731,7 @@ final class InteractionOrchestrator {
         if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext, now: now()) != nil || TaskTalk.read(text, now: now()) != nil { return true }
         if SimpleEntry.read(text, now: now()) != nil || SleepTalk.proposal(in: text, modelContext: modelContext) != nil { return true }
         if let plain = Politeness.unwrapped(text), SimpleEntry.read(plain, now: now()) != nil { return true }
+        if ReminderTalk.read(text, now: now()) != nil || Politeness.unwrapped(text).flatMap({ ReminderTalk.read($0, now: now()) }) != nil { return true }
         guard let entry = EntryTalk.mentionedEntry(in: text, modelContext: modelContext, now: now()) else { return false }
         return EntryTalk.change(in: text, for: entry, now: now()) != nil
     }
@@ -990,6 +997,11 @@ final class InteractionOrchestrator {
                   let json = try? JSONSerialization.data(withJSONObject: Activities.json(
                     occurrence: occ, title: draft.title, start: times.start, minutes: Int(times.end.timeIntervalSince(times.start) / 60)), options: [.sortedKeys]) else { return nil }
             return ("Zählt als „\(routine.title)“", String(decoding: json, as: UTF8.self))
+        case "moveOccurrence":
+            // A second block on a day that has one: skipping today is the other way.
+            guard data["extraBlock"] as? Bool == true, let id = data["occurrenceID"] as? String,
+                  let json = try? JSONSerialization.data(withJSONObject: ["type": "skipOccurrence", "occurrenceID": id], options: [.sortedKeys]) else { return nil }
+            return ("Heute einfach auslassen", String(decoding: json, as: UTF8.self))
         default: return nil
         }
     }
@@ -999,7 +1011,7 @@ final class InteractionOrchestrator {
         replacedProposalJSON = nil
         pendingProposalJSON = other.json
         proposalNote = nil
-        if data["type"] as? String == "countAsRoutine" {
+        if ["countAsRoutine", "skipOccurrence"].contains(data["type"] as? String) {
             // The button says exactly what happens, so it is the confirmation.
             return confirm()
         }

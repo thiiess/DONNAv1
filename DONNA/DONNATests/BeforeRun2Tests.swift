@@ -371,14 +371,14 @@ final class BeforeRun2Tests: XCTestCase {
         let chat = InteractionOrchestrator(modelContext: context, persistsCheckIn: false)
         await chat.process(userInput: "verschieb das lernen auf morgen")
         XCTAssertEqual(chat.phase, .awaitingConsent)
-        XCTAssertEqual(chat.proposalWarning, "An dem Tag steht „Lernen“ schon um \(String(format: "%02d", h)):00 Uhr.")
-        XCTAssertEqual(chat.freeStart, day(1, h + 1))
-        chat.useFreeStart()
+        // Before run 3 (A2): said plainly, with a time that is really free that day.
+        let text = chat.currentProposal ?? ""
+        XCTAssertTrue(text.hasPrefix("Morgen lernst du schon um \(String(format: "%02d", h)):00. Den Block von heute zusätzlich um "), text)
         XCTAssertNil(chat.proposalWarning)
-        XCTAssertEqual(chat.currentProposal, "„Lernen“ nur diesmal auf \(DayWords.label(day(1))), \(String(format: "%02d", h + 1)):00 Uhr legen?")
         chat.confirm()
         let tomorrow = all(RoutineOccurrence.self).filter { cal.isDate($0.scheduledDate, inSameDayAs: day(1)) }.map(\.scheduledDate).sorted()
-        XCTAssertEqual(tomorrow, [day(1, h), day(1, h + 1)])
+        XCTAssertEqual(tomorrow.count, 2)
+        XCTAssertGreaterThanOrEqual(abs(tomorrow[1].timeIntervalSince(tomorrow[0])), 3600, "no overlap")
         XCTAssertEqual(DONNAUndoManager.shared.actionLabel, "„Lernen“ verschoben", "R1-21: one day, not the routine")
     }
 
