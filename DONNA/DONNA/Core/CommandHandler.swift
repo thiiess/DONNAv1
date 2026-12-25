@@ -341,7 +341,11 @@ final class CommandHandler {
         case .deleteTask(let id):       return "Aufgabe\(name(task: id)) gelöscht"
         case .createEvent(let title, _, _, _, _, _, _, _, _, _): return "Termin „\(title)“ erstellt"
         case .createEvents:             return "Termine erstellt"
-        case .batch(let commands):      return commands.compactMap { undoLabel(for: $0) }.joined(separator: ", ")
+        case .batch(let commands):
+            let labels = commands.compactMap { undoLabel(for: $0) }
+            // Several routines paused at once after days away (run 3).
+            if labels.count > 1, labels.allSatisfy({ $0 == "Routine pausiert" }) { return "Routinen pausiert" }
+            return labels.joined(separator: ", ")
         case .countAsRoutine:           return "Als Routine eingetragen"
         case .planRoutineOnce:          return "Für diesen Tag eingetragen"
         case .updateEvent(let id, _):   return "Termin\(name(event: id)) geändert"

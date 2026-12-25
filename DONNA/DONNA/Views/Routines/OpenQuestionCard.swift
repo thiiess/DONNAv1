@@ -112,8 +112,10 @@ struct OpenQuestion {
     let kind: Kind
     let occurrence: RoutineOccurrence
 
-    static func next(in occurrences: [RoutineOccurrence], focus: UUID?, now: Date = Date()) -> OpenQuestion? {
+    static func next(in occurrences: [RoutineOccurrence], focus: UUID?, now: Date = Date(), defaults: UserDefaults = .standard) -> OpenQuestion? {
         let cal = Calendar.current
+        // The day of coming back asks nothing old (run 3, R3-06); a tapped notification still counts.
+        if focus == nil, ReturnFlow.isReturnDay(now: now, defaults: defaults) { return nil }
         let open = occurrences.filter { $0.status == .scheduled && $0.routine?.isActive == true && $0.kind == .build }
             .sorted { ($0.scheduledDate, $0.title) < ($1.scheduledDate, $1.title) }
         func needsTime(_ o: RoutineOccurrence) -> Bool { o.routine?.isFlexible == true && !NotificationPlanner.hasTime(o) }

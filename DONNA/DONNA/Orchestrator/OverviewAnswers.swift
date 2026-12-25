@@ -57,7 +57,7 @@ enum OverviewAnswers {
             }
             // Same wording as the morning briefing, minus the greeting.
             let text = ProactiveMonitor().buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
-            return text.replacingOccurrences(of: "Guten Morgen. ", with: "")
+            return ["Guten Morgen. ", "Hallo. ", "Guten Abend. "].reduce(text) { $0.replacingOccurrences(of: $1, with: "") }
         case .tomorrow:
             let cal = Calendar.current
             guard let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) else { return "" }

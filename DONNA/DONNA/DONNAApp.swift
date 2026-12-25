@@ -145,6 +145,8 @@ struct DONNAApp: App {
     @MainActor
     private func runProactiveMonitor() {
         lastRefresh = Date()
+        // Opening the app: after five silent days the first start is a return (run 3).
+        ReturnFlow.noteOpening(now: Date())
         BriefingTime.adoptWakeTimeOnce(modelContext: sharedModelContainer.mainContext)
         ExternalCalendars.shared.refresh()
         let context = sharedModelContainer.mainContext

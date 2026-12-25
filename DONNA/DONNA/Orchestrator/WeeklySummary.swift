@@ -26,6 +26,8 @@ extension ProactiveMonitor {
     func generateWeeklySummaryIfDue(modelContext: ModelContext, now: Date? = nil) {
         let now = now ?? clock()
         guard defaults.object(forKey: Self.weeklySummaryEnabledKey) as? Bool ?? true else { return }
+        // Coming back after days away: one message only (run 3, R3-06).
+        guard !ReturnFlow.isReturnDay(now: now, defaults: defaults) else { return }
 
         let cal = Calendar.current
         guard cal.component(.weekday, from: now) == 1 else { return } // 1 = Sunday

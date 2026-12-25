@@ -68,6 +68,8 @@ final class InteractionOrchestrator {
 
     /// Suggested answers shown above the composer (weekly check-in).
     var quickReplies: [String] = []
+    /// While choosing what stays after days away: the routines chosen so far.
+    var returnPick: [UUID]?
 
     /// The last answer names events or routines and must not reach Gemini's history.
     private(set) var lastReplyIsLocalOnly = false
@@ -152,6 +154,46 @@ final class InteractionOrchestrator {
         if let topic = AppHelpAnswers.detect(userInput), [.medicine, .privacy, .forgetMe, .textSize].contains(topic) {
             checkIn = nil
             lastAssistantMessage = AppHelpAnswers.answer(topic)
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
+        }
+
+        // Coming back (run 3, R3-06): choosing what stays this week, then one card.
+        if returnPick != nil || conversationHistory.last.map(ReturnFlow.isOffer) == true {
+            let kept = returnPick ?? []
+            switch ReturnFlow.read(userInput, modelContext: modelContext) {
+            case .keep(let routine):
+                let now = kept.contains(routine.id) ? kept : kept + [routine.id]
+                returnPick = now
+                lastAssistantMessage = "„\(routine.title)“ bleibt. Noch etwas? \(ReturnFlow.more)"
+                quickReplies = ReturnFlow.buttons(modelContext: modelContext, besides: now)
+                lastReplyIsLocalOnly = true
+                phase = .idle
+                return
+            case .only(let routines):
+                returnPick = nil
+                return finishReturn(kept: routines.map(\.id))
+            case .finish:
+                returnPick = nil
+                return finishReturn(kept: kept)
+            case .leaveAll:
+                returnPick = nil
+                lastAssistantMessage = ReturnFlow.leaveAllText
+                lastReplyIsLocalOnly = true
+                phase = .idle
+                return
+            case .unrelated:
+                returnPick = nil
+            }
+        }
+        // „sorry ich war total weg", „ich weiß nicht wo ich anfangen soll": warm, on the device (R3-18).
+        if let warm = ReturnFlow.warm(userInput) {
+            lastAssistantMessage = ReturnFlow.warmAnswer(warm, modelContext: modelContext)
+            if ReturnFlow.offer(modelContext: modelContext) != nil {
+                returnPick = []
+                quickReplies = ReturnFlow.buttons(modelContext: modelContext)
+            }
             lastReplyIsLocalOnly = true
             phase = .idle
             return
@@ -740,6 +782,7 @@ final class InteractionOrchestrator {
     /// Check-in answers and crisis messages are never part of Gemini's history.
     func staysLocal(_ text: String) -> Bool {
         if CrisisSupport.detect(text) || (checkIn != nil && !WeeklyCheckIn.isUnrelated(text)) { return true }
+        if ReturnFlow.warm(text) != nil || returnPick != nil { return true }
         // Medicine and questions about DONNA herself never reach Gemini, not even as history.
         if AppHelpAnswers.detect(text) != nil { return true }
         if (routineSetup != nil && !RoutineSetup.isUnrelated(text)) || RoutineSetup.isStart(text) || RoutineSetup.wish(in: text) != nil { return true }
@@ -889,6 +932,14 @@ final class InteractionOrchestrator {
             lastReplyIsLocalOnly = true
             phase = .idle
         }
+    }
+
+    private func finishReturn(kept: [UUID]) {
+        let done = ReturnFlow.finish(kept: kept, modelContext: modelContext)
+        if let json = done.json { return offer(done.text, json) }
+        lastAssistantMessage = done.text
+        lastReplyIsLocalOnly = true
+        phase = .idle
     }
 
     private func offer(_ text: String, _ json: String) {
@@ -1531,6 +1582,9 @@ final class InteractionOrchestrator {
         case "skipOccurrences":
             let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
             return ids.isEmpty ? nil : .skipOccurrences(ids: ids)
+        case "pauseRoutines":
+            let ids = (data["routineIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
+            return ids.isEmpty ? nil : .batch(ids.map { .setRoutineActive(id: $0, active: false) })
         case "moveToTomorrow":
             let ids = (data["occurrenceIDs"] as? [String] ?? []).compactMap(UUID.init(uuidString:))
             return ids.isEmpty ? nil : .moveToTomorrow(ids: ids)

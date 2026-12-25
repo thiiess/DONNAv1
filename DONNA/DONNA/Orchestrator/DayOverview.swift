@@ -15,20 +15,23 @@ enum DayOverview {
         }
     }
 
-    static func sentence(of day: Date, label: String, events: [CalendarEvent], occurrences: [RoutineOccurrence], tasks: [DONNATask]) -> String {
+    /// `after`: only what starts later is named („Hallo. Heute noch: …" at noon, run 3 R3-05).
+    static func sentence(of day: Date, label: String, events: [CalendarEvent], occurrences: [RoutineOccurrence], tasks: [DONNATask], after: Date? = nil) -> String {
         let cal = Calendar.current
         let today = events.filter { $0.occurs(on: day) }
         let routines = occurrences.filter { isListed($0) && cal.isDate($0.scheduledDate, inSameDayAs: day) }
-        let timed = today.filter { !$0.isAnnual && !$0.spansWholeDay }.map { (start: $0.startTime, title: $0.title) }
+        let allTimed = today.filter { !$0.isAnnual && !$0.spansWholeDay }.map { (start: $0.startTime, title: $0.title) }
             + routines.filter(NotificationPlanner.hasTime).map { (start: $0.scheduledDate, title: $0.title) }
+        let timed = allTimed.filter { after == nil || $0.start >= after! }
+        let isLater = timed.count < allTimed.count
         let entries = timed.sorted { ($0.start, $0.title) < ($1.start, $1.title) }.map { "\($0.title) um \(DayPlan.clock($0.start))" }
             + routines.filter { !NotificationPlanner.hasTime($0) }.map { "\($0.title) ohne feste Uhrzeit" }
             + today.filter { $0.isAnnual || $0.spansWholeDay }.map { "\($0.title) (ganztägig)" }
 
         var text = switch entries.count {
-        case 0: "\(label) steht nichts Festes an."
-        case 1...3: "\(label): \(list(entries))."
-        default: "\(label): \(entries.count) Einträge, zuerst \(entries[0])."
+        case 0: isLater ? "\(label) steht nichts Festes mehr an." : "\(label) steht nichts Festes an."
+        case 1...3: isLater ? "\(label) noch: \(list(entries))." : "\(label): \(list(entries))."
+        default: isLater ? "\(label) noch: \(entries.count) Einträge, zuerst \(entries[0])." : "\(label): \(entries.count) Einträge, zuerst \(entries[0])."
         }
         let open = tasks.filter { $0.status == .open }
         let due = open.filter { $0.dueDate.map { cal.isDate($0, inSameDayAs: day) } == true }

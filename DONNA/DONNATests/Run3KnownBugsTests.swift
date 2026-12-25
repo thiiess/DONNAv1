@@ -114,8 +114,7 @@ final class Run3KnownBugsTests: XCTestCase {
         let text = ProactiveMonitor(now: { [now] in now }, defaults: defaults)
             .buildMorningBriefingText(modelContext: context, referenceDate: now)
         XCTAssertTrue(text.contains("Tutorium"), text)
-        XCTExpectFailure("R3-05: „zuerst Vorlesung um 10:00“ at 13:00") {
-            XCTAssertFalse(text.contains("Vorlesung"), text)
-        }
+        XCTAssertFalse(text.contains("Vorlesung"), text)
+        XCTAssertTrue(text.hasPrefix("Hallo."), text)
     }
 }

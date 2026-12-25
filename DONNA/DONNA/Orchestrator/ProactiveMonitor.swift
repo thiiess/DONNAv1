@@ -54,6 +54,11 @@ final class ProactiveMonitor {
                 // … or when its buttons are still waiting for an answer from today.
                 || ($0.actionsJSON != nil && now.timeIntervalSince($0.timestamp) < 86_400)) }
         runLearningCycle(modelContext: modelContext)
+        // Coming back after days away: one message, no old hints or questions (run 3, R3-06).
+        if ReturnFlow.isReturnDay(now: now, defaults: defaults) {
+            welcomeBack(modelContext: modelContext, now: now)
+            return
+        }
         if let hint = Activities.duplicateHint(modelContext: modelContext) { post(hint, modelContext: modelContext) }
         if let hint = Activities.hint(modelContext: modelContext, now: now) { post(hint, modelContext: modelContext) }
         detectCalendarConflicts(modelContext: modelContext, now: now)
@@ -70,6 +75,20 @@ final class ProactiveMonitor {
         if let hint = Preparation.learningHabit(modelContext: modelContext, now: now) { post(hint, modelContext: modelContext) }
         postNightNoteIfLate(modelContext: modelContext, now: now)
         reaskUnansweredQuestion(modelContext: modelContext, now: now)
+    }
+
+    /// „Schön, dass du da bist. Was soll diese Woche bleiben?" once on the day of the return.
+    /// It does not wait for other hints: there are none that day.
+    private func welcomeBack(modelContext: ModelContext, now: Date) {
+        guard let hint = ReturnFlow.welcome(modelContext: modelContext, now: now) else { return }
+        var keys = loadSeenKeys()
+        guard keys[hint.key] == nil else { return }
+        let result = CommandHandler(modelContext: modelContext, now: clock).execute(.postAssistantMessage(
+            content: hint.text, outputType: .interpretation, isLocalOnly: true,
+            actionsJSON: HintPayload(kind: hint.kind, actions: hint.actions).json))
+        guard case .success = result else { return }
+        keys[hint.key] = now.timeIntervalSince1970
+        defaults.set(keys, forKey: Self.seenKeysStoreKey)
     }
 
     // MARK: - Context memory: re-ask once (V2-S3)
@@ -363,6 +382,8 @@ final class ProactiveMonitor {
     func generateMorningBriefingIfDue(modelContext: ModelContext, now: Date? = nil) {
         let now = now ?? clock()
         guard defaults.bool(forKey: Self.briefingEnabledKey) else { return }
+        // Coming back after days away: the welcome instead of the briefing (run 3, R3-06).
+        guard !ReturnFlow.isReturnDay(now: now, defaults: defaults) else { return }
 
         // Fall back to the SettingsView default (07:30) if the time was never persisted.
         let interval: Double
@@ -480,10 +501,12 @@ final class ProactiveMonitor {
             highlightedEventID: highlightedEventID
         )
 
-        var parts: [String] = ["Guten Morgen."]
+        // By the time of day, and only what is still ahead (run 3, R3-05).
+        let hour = cal.component(.hour, from: referenceDate)
+        var parts: [String] = [hour < 11 ? "Guten Morgen." : hour < 18 ? "Hallo." : "Guten Abend."]
 
         // Termine, Sport und Lernen, fällige Aufgaben; danach, was sein muss
-        parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: openTasks))
+        parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: openTasks, after: referenceDate))
         if let must = DayOverview.must(of: referenceDate, occurrences: occurrences) { parts.append(must) }
 
         // Geplantes Schlaffenster (nie „gemessen" — DONNA misst keinen Schlaf bis V2-S10)

@@ -320,4 +320,129 @@ final class Run3FixTests: XCTestCase {
         for occ in all(RoutineOccurrence.self) where cal.isDate(occ.scheduledDate, inSameDayAs: at(0, 0)) { _ = handler.execute(.completeOccurrence(id: occ.id)) }
         XCTAssertEqual(followUps().count, 1)
     }
+
+    // MARK: - Step 4: coming back
+
+    private func ben() {
+        routine("Gym", hour: 17, minutes: 75, category: .sport)
+        routine("Lesen", hour: 22)
+        routine("Meditieren", hour: 9, minutes: 10)
+        must("Vitamine", hour: 9, minute: 15)
+        defaults.set(true, forKey: "donna_briefing_enabled")
+    }
+
+    private func welcome() -> ChatMessage? {
+        all(ChatMessage.self).first { $0.content.hasPrefix(ReturnFlow.opening) }
+    }
+
+    func testComingBackAfterFiveDaysIsOneMessage() {
+        ben()
+        XCTAssertFalse(ReturnFlow.noteOpening(now: now, defaults: defaults), "first start is no return")
+        XCTAssertFalse(ReturnFlow.noteOpening(now: at(4, 12), defaults: defaults), "four days are not five")
+        now = at(10, 13)
+        _ = handler.execute(.extendRoutineOccurrences)
+        XCTAssertTrue(ReturnFlow.noteOpening(now: now, defaults: defaults))
+        let monitor = ProactiveMonitor(now: { [now] in now }, defaults: defaults)
+        monitor.generateMorningBriefingIfDue(modelContext: context)
+        monitor.generateWeeklySummaryIfDue(modelContext: context)
+        monitor.run(modelContext: context)
+        let messages = all(ChatMessage.self)
+        XCTAssertEqual(messages.count, 1, messages.map(\.content).joined(separator: " | "))
+        let message = welcome()
+        XCTAssertTrue(message?.content.contains(ReturnFlow.question) == true)
+        XCTAssertTrue(message?.content.contains("„Vitamine“ läuft als „Muss sein“ weiter") == true, message?.content ?? "")
+        XCTAssertEqual(HintPayload(message: message!, now: now)?.actions.map(\.label), ["Gym", "Lesen", "Meditieren", "Fertig", "Alles so lassen"])
+        XCTAssertNil(OpenQuestion.next(in: all(RoutineOccurrence.self), focus: nil, now: now, defaults: defaults), "no old questions that day")
+        // Opening again the same day brings nothing new; the next day is ordinary again.
+        monitor.run(modelContext: context)
+        XCTAssertEqual(all(ChatMessage.self).count, 1)
+        XCTAssertFalse(ReturnFlow.noteOpening(now: at(1, 8), defaults: defaults), "next day")
+    }
+
+    func testChoosingWhatStaysPausesTheRestAfterOneCard() async {
+        ben()
+        _ = ReturnFlow.noteOpening(now: now, defaults: defaults)
+        now = at(10, 13)
+        _ = ReturnFlow.noteOpening(now: now, defaults: defaults)
+        ProactiveMonitor(now: { [now] in now }, defaults: defaults).run(modelContext: context)
+        let message = welcome()!
+        let chat = chat()
+        let said = chat.perform(HintPayload(message: message, now: now)!.actions[0], on: message, defaults: defaults)
+        XCTAssertEqual(said, "Gym")
+        await chat.process(userInput: said!, conversationHistory: [message])
+        XCTAssertTrue(chat.lastAssistantMessage?.hasPrefix("„Gym“ bleibt.") == true, chat.lastAssistantMessage ?? "")
+        XCTAssertEqual(chat.quickReplies, ["Lesen", "Meditieren", "Fertig", "Alles so lassen"])
+        await chat.process(userInput: "Fertig")
+        XCTAssertEqual(chat.phase, .awaitingConsent)
+        let card = chat.currentProposal ?? ""
+        XCTAssertTrue(card.contains("„Lesen“ und „Meditieren“"), card)
+        XCTAssertTrue(card.contains("Gelöscht wird nichts"), card)
+        XCTAssertFalse(card.contains("Pause machen „Vitamine“"), card)
+        // Nothing happens before the yes.
+        XCTAssertTrue(all(Routine.self).allSatisfy(\.isActive))
+        chat.confirm()
+        let active = Dictionary(uniqueKeysWithValues: all(Routine.self).map { ($0.title, $0.isActive) })
+        XCTAssertEqual(active, ["Gym": true, "Lesen": false, "Meditieren": false, "Vitamine": true])
+        XCTAssertEqual(all(Routine.self).count, 4, "paused, never deleted")
+        // One undo brings everything back.
+        _ = handler.execute(.undo)
+        XCTAssertTrue(all(Routine.self).allSatisfy(\.isActive))
+    }
+
+    func testTypedChoicesAfterTheWelcome() async {
+        ben()
+        _ = ReturnFlow.noteOpening(now: now, defaults: defaults)
+        now = at(10, 13)
+        _ = ReturnFlow.noteOpening(now: now, defaults: defaults)
+        ProactiveMonitor(now: { [now] in now }, defaults: defaults).run(modelContext: context)
+        let message = welcome()!
+        for (sentence, paused) in [("nur noch gym und vitamine", ["Lesen", "Meditieren"]), ("nur gym", ["Lesen", "Meditieren"]),
+                                   ("gym und lesen bleiben", ["Meditieren"]), ("das wars", ["Gym", "Lesen", "Meditieren"])] {
+            let chat = chat()
+            await chat.process(userInput: sentence, conversationHistory: [message])
+            XCTAssertEqual(chat.phase, .awaitingConsent, sentence)
+            let ids = (json(chat)["routineIDs"] as? [String]) ?? []
+            let titles = all(Routine.self).filter { ids.contains($0.id.uuidString) }.map(\.title).sorted()
+            XCTAssertEqual(titles, paused, sentence)
+        }
+        let leave = chat()
+        await leave.process(userInput: "Alles so lassen", conversationHistory: [message])
+        XCTAssertEqual(leave.lastAssistantMessage, ReturnFlow.leaveAllText)
+        // Something else leaves the choosing.
+        for sentence in ["gym morgen um 18 uhr", "was steht heute an", "lösch lesen"] {
+            XCTAssertNotEqual(String(describing: ReturnFlow.read(sentence, modelContext: context)).prefix(4), "keep", sentence)
+            if case .only = ReturnFlow.read(sentence, modelContext: context) { XCTFail(sentence) }
+        }
+    }
+
+    func testWarmAnswersOnTheDeviceWithTheSameOffer() async {
+        ben()
+        for sentence in ["sorry ich war total weg. hab alles schleifen lassen", "ich weiß nicht wo ich anfangen soll", "können wir das kleiner machen?",
+                         "bin wieder da", "das ist mir gerade alles zu viel", "lass uns weniger machen"] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(chat.phase, .idle, sentence)
+            XCTAssertTrue(chat.lastAssistantMessage?.contains(ReturnFlow.question) == true, "\(sentence): \(chat.lastAssistantMessage ?? "")")
+            XCTAssertTrue(chat.lastReplyIsLocalOnly, sentence)
+            XCTAssertEqual(chat.quickReplies.first, "Gym", sentence)
+        }
+        for sentence in ["mein schlüssel war weg", "ich weiß nicht, wann der zahnarzt ist", "mach die schrift kleiner"] {
+            XCTAssertNil(ReturnFlow.warm(sentence), sentence)
+        }
+        // Crisis sentences go to real help first.
+        let crisis = chat()
+        await crisis.process(userInput: "ich weiß nicht wo ich anfangen soll, ich will nicht mehr leben")
+        XCTAssertEqual(crisis.lastAssistantMessage, CrisisSupport.answer)
+    }
+
+    func testBriefingGreetsByTimeAndNamesWhatIsAhead() {
+        _ = handler.execute(.createEvent(title: "Vorlesung", start: at(0, 10), end: at(0, 12), locked: false, notes: nil))
+        _ = handler.execute(.createEvent(title: "Tutorium", start: at(0, 16), end: at(0, 17), locked: false, notes: nil))
+        func text(_ hour: Int) -> String {
+            ProactiveMonitor(now: { [self] in at(0, hour) }, defaults: defaults).buildMorningBriefingText(modelContext: context, referenceDate: at(0, hour))
+        }
+        XCTAssertTrue(text(8).hasPrefix("Guten Morgen. Heute: Vorlesung um 10:00 und Tutorium um 16:00."), text(8))
+        XCTAssertTrue(text(13).hasPrefix("Hallo. Heute noch: Tutorium um 16:00."), text(13))
+        XCTAssertTrue(text(19).hasPrefix("Guten Abend. Heute steht nichts Festes mehr an."), text(19))
+    }
 }

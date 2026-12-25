@@ -121,6 +121,9 @@ final class NotificationActionHandler: NSObject, UNUserNotificationCenterDelegat
     ) {
         let action = response.actionIdentifier
         let identifier = response.notification.request.identifier
+        // A button on a notification counts like opening DONNA (run 3, quieter plan and return).
+        let tapped = Date().timeIntervalSince1970
+        UserDefaults.standard.set(tapped, forKey: "donna_last_active")
         let info = response.notification.request.content.userInfo
         let occurrence = (info[Self.occurrenceKey] as? String).flatMap { UUID(uuidString: $0) }
         let task = (info[Self.taskKey] as? String).flatMap { UUID(uuidString: $0) }
