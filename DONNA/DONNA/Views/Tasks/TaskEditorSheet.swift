@@ -16,6 +16,8 @@ struct TaskEditorSheet: View {
     /// Set for „irgendwann bis due“.
     @State private var windowStart: Date?
     @State private var showsMore: Bool
+    /// „Anderer Tag": only then the date field shows (R3-24).
+    @State private var otherDay: Bool
     @Query private var allTasks: [DONNATask]
     @Query private var events: [CalendarEvent]
 
@@ -38,6 +40,21 @@ struct TaskEditorSheet: View {
                 : cal.date(bySettingHour: 18, minute: 0, second: 0, of: date) ?? date)
         } else {
             _due = State(initialValue: .suggestedStart())
+        }
+        _otherDay = State(initialValue: task.map { Self.needsDateField($0) } ?? false)
+    }
+
+    /// An existing date that none of the chips names, including a window of its own.
+    static func needsDateField(_ task: DONNATask, now: Date = .now) -> Bool {
+        guard let date = task.dueDate else { return false }
+        let cal = Calendar.current
+        if let start = task.windowStart {
+            return ![TaskWindow.thisWeek(from: now), TaskWindow.nextWeek(from: now)].contains {
+                cal.isDate(start, inSameDayAs: $0.start) && cal.isDate(date, inSameDayAs: $0.end)
+            }
+        }
+        return !(0...1).contains { offset in
+            cal.date(byAdding: .day, value: offset, to: now).map { cal.isDate(date, inSameDayAs: $0) } ?? false
         }
     }
 
@@ -76,20 +93,18 @@ struct TaskEditorSheet: View {
     private var dateSection: some View {
         EditorSection("Wann") {
             FlowLayout(spacing: 8) {
-                ChoiceChip(label: "Kein Datum", isOn: !hasDate) { withAnimation(DS.animation) { hasDate = false; hasTime = false; windowStart = nil } }
+                ChoiceChip(label: "Kein Datum", isOn: !hasDate) { withAnimation(DS.animation) { hasDate = false; hasTime = false; windowStart = nil; otherDay = false } }
                 ChoiceChip(label: "Heute", isOn: isDay(0)) { pickDay(0) }
                 ChoiceChip(label: "Morgen", isOn: isDay(1)) { pickDay(1) }
                 ChoiceChip(label: "Diese Woche", isOn: isWindow(TaskWindow.thisWeek())) { pickWindow(TaskWindow.thisWeek()) }
                 ChoiceChip(label: "Nächste Woche", isOn: isWindow(TaskWindow.nextWeek())) { pickWindow(TaskWindow.nextWeek()) }
+                ChoiceChip(label: "Anderer Tag", isOn: hasDate && otherDay) { pickOtherDay() }
             }
             if hasDate {
-                DatePicker(windowStart == nil ? "Tag" : "Bis", selection: $due, in: (windowStart ?? .distantPast)..., displayedComponents: .date)
-                Toggle("Irgendwann bis dahin", isOn: Binding(
-                    get: { windowStart != nil },
-                    set: { on in withAnimation(DS.animation) {
-                        windowStart = on ? min(Calendar.current.startOfDay(for: .now), Calendar.current.startOfDay(for: due)) : nil
-                        if on { hasTime = false }
-                    } }))
+                if otherDay {
+                    // A window of its own (from before) keeps its start; the field moves its end.
+                    DatePicker(windowStart == nil ? "Tag" : "Bis", selection: $due, in: (windowStart ?? .distantPast)..., displayedComponents: .date)
+                }
                 if windowStart == nil {
                     Toggle("Uhrzeit", isOn: $hasTime.animation())
                         .onChange(of: hasTime) { _, on in
@@ -116,14 +131,14 @@ struct TaskEditorSheet: View {
     }
 
     private func isWindow(_ w: (start: Date, end: Date)) -> Bool {
-        guard hasDate, let windowStart else { return false }
+        guard hasDate, !otherDay, let windowStart else { return false }
         let cal = Calendar.current
         return cal.isDate(due, inSameDayAs: w.end) && cal.isDate(windowStart, inSameDayAs: w.start)
     }
 
     private func pickWindow(_ w: (start: Date, end: Date)) {
         withAnimation(DS.animation) {
-            hasDate = true; hasTime = false
+            hasDate = true; hasTime = false; otherDay = false
             windowStart = w.start
             due = w.end
         }
@@ -152,8 +167,23 @@ struct TaskEditorSheet: View {
         }
     }
 
+    private func pickOtherDay() {
+        guard !(hasDate && otherDay) else { return }
+        let cal = Calendar.current
+        withAnimation(DS.animation) {
+            // Starts the day after tomorrow, so the field shows something the chips do not.
+            if !hasDate || windowStart != nil || isDay(0) || isDay(1), let day = cal.date(byAdding: .day, value: 2, to: .now) {
+                let time = cal.dateComponents([.hour, .minute], from: due)
+                due = cal.date(bySettingHour: time.hour ?? 18, minute: time.minute ?? 0, second: 0, of: day) ?? day
+            }
+            hasDate = true
+            windowStart = nil
+            otherDay = true
+        }
+    }
+
     private func isDay(_ offset: Int) -> Bool {
-        guard hasDate, let day = Calendar.current.date(byAdding: .day, value: offset, to: .now) else { return false }
+        guard hasDate, !otherDay, let day = Calendar.current.date(byAdding: .day, value: offset, to: .now) else { return false }
         return Calendar.current.isDate(due, inSameDayAs: day)
     }
 
@@ -164,6 +194,7 @@ struct TaskEditorSheet: View {
         withAnimation(DS.animation) {
             hasDate = true
             windowStart = nil
+            otherDay = false
             due = cal.date(bySettingHour: time.hour ?? 18, minute: time.minute ?? 0, second: 0, of: day) ?? day
         }
     }

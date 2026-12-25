@@ -7,6 +7,8 @@ struct RoutineListView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var isCreating = false
     @State private var showsSky = false
+    /// „Alle Routinen" is folded: today's rows already show most of them (R3-25).
+    @State private var showsAll = false
     @State private var router = AppRouter.shared
     @AppStorage(EveningRecap.closedKey) private var recapClosedOn = ""
 
@@ -37,15 +39,33 @@ struct RoutineListView: View {
                         daySection("Erledigt", today.filter { $0.status == .completed })
                         daySection("Heute ausgelassen", today.filter { $0.status == .skipped || $0.status == .rescheduled })
                         // Every routine stays reachable, whether or not it is due today.
+                        let open = showsAll || today.isEmpty
                         Section {
-                            ForEach(routines) { routine in
+                            if open { ForEach(routines) { routine in
                                 // Invisible link behind the card: the system arrow would sit outside of it.
                                 RoutineRow(routine: routine)
                                     .background { NavigationLink("") { RoutineDetailView(routine: routine) }.opacity(0) }
                                     .donnaListRow()
-                            }
+                            } }
                         } header: {
-                            DonnaSectionHeader("Alle Routinen").donnaListHeader()
+                            Button { withAnimation(DS.animation) { showsAll.toggle() } } label: {
+                                HStack(spacing: 6) {
+                                    DonnaSectionHeader("Alle Routinen")
+                                    if !today.isEmpty {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2.weight(.semibold))
+                                            .rotationEffect(.degrees(open ? 90 : 0))
+                                            .foregroundStyle(DS.Colors.textTertiary)
+                                    }
+                                    Spacer()
+                                }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(today.isEmpty)
+                            .accessibilityHint(open ? "Zuklappen" : "Aufklappen")
+                            .donnaListHeader()
                         }
                     }
                     .listStyle(.plain)

@@ -24,7 +24,7 @@ struct SleepSettingsSection: View {
             Text("\(current.bedtime, format: .dateTime.hour().minute()) – \(current.wakeTime, format: .dateTime.hour().minute())")
                 .foregroundStyle(DS.Colors.textSecondary)
         } else {
-            Text("Nicht geschützt").foregroundStyle(DS.Colors.textTertiary)
+            Text("Nicht eingetragen").foregroundStyle(DS.Colors.textTertiary)
         }
     }
 
@@ -149,8 +149,8 @@ struct SettingsAction: View {
     }
 }
 
-/// Export, import and the daily safety copies.
-struct BackupSettingsSection: View {
+/// The „Daten" group: rows given by the settings, then export, import and the daily safety copies.
+struct BackupSettingsSection<Extra: View>: View {
     private struct Pending: Identifiable { let id = UUID(); let backup: DONNABackup }
 
     @Environment(\.modelContext) private var modelContext
@@ -159,9 +159,13 @@ struct BackupSettingsSection: View {
     @State private var pending: Pending?
     @State private var message: String?
     @State private var copies: [URL] = []
+    private let extra: Extra
+
+    init(@ViewBuilder extra: () -> Extra) { self.extra = extra() }
 
     var body: some View {
         Section {
+            extra
             Button {
                 do { exportDocument = BackupDocument(content: try DONNABackup(modelContext: modelContext).data()) }
                 catch { message = "Der Export hat nicht geklappt." }
@@ -180,7 +184,7 @@ struct BackupSettingsSection: View {
                 .menuIndicator(.hidden)
             }
         } header: {
-            DonnaSectionHeader("Datensicherung")
+            DonnaSectionHeader("Daten")
         } footer: {
             Text(footer).foregroundStyle(DS.Colors.textTertiary)
         }

@@ -13,11 +13,6 @@ struct SettingsView: View {
     @State private var weeklySummaryPosted = false
     #endif
 
-    @AppStorage("donna_science_sport")    private var scienceSport    = true
-    @AppStorage("donna_science_sleep")    private var scienceSleep    = true
-    @AppStorage("donna_science_learning") private var scienceLearning = true
-    @AppStorage("donna_science_general")  private var scienceGeneral  = true
-
     @AppStorage("donna_briefing_enabled") private var briefingEnabled = false
     @AppStorage("donna_briefing_time")    private var briefingTimeInterval = BriefingTime.fallback
 
@@ -49,7 +44,6 @@ struct SettingsView: View {
         )
     }
 
-    @State private var showsSports = false
     @AppStorage(LiveActivities.key) private var showsCountdown = true
     @AppStorage(NightDimming.key) private var dimsAtNight = true
     private static let keychainKey = "donna_gemini_api_key"
@@ -57,16 +51,13 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // What is changed often comes first, then what is set up once.
+                // Five groups (R3-27): what is changed often first, then what is set up once.
                 SleepSettingsSection()
-                ExternalCalendarsSection()
                 mitteilungenSection
-                erscheinungsbildSection
+                aussehenSection
+                ExternalCalendarsSection()
+                BackupSettingsSection { datenRows }
                 apiKeySection
-                learnedProfileSection
-                wissenschaftSection
-                BackupSettingsSection()
-                datenschutzSection
                 #if DEBUG
                 if UserDefaults.standard.bool(forKey: "donna_debug") { debugSection }
                 #endif
@@ -79,94 +70,30 @@ struct SettingsView: View {
         .onAppear(perform: refreshMaskedKey)
     }
 
-    // MARK: - Lernprofil
+    // MARK: - Daten
 
-    private var learnedProfileSection: some View {
-        Section {
-            NavigationLink {
-                LearnedProfileView()
-            } label: {
-                Label("Was DONNA weiß", systemImage: "brain.head.profile")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            NavigationLink {
-                StorageDashboardView()
-            } label: {
-                Label("Speicher", systemImage: "internaldrive")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-        } header: {
-            DonnaSectionHeader("Dein Profil")
+    /// Rows of the „Daten" group above export and import.
+    @ViewBuilder
+    private var datenRows: some View {
+        NavigationLink {
+            LearnedProfileView()
+        } label: {
+            Label("Was DONNA weiß", systemImage: "brain.head.profile")
+                .foregroundStyle(DS.Colors.textPrimary)
         }
-        .listRowBackground(DS.Colors.backgroundSecondary)
-    }
-
-    // MARK: - Wissenschaftliche Regeln
-
-    private var wissenschaftSection: some View {
-        Section {
-            Toggle(isOn: $scienceSport) {
-                Label("Erholung nach Sport", systemImage: "figure.run")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            .tint(DS.Colors.warmAccent)
-            .toggleStyle(.switch)
-            if scienceSport {
-                Button { showsSports = true } label: { SettingsAction("Eigene Sportarten", icon: "plus.circle") }
-                    .buttonStyle(.plain)
-                    .sheet(isPresented: $showsSports) { SportTypesSheet() }
-            }
-            Toggle(isOn: $scienceSleep) {
-                Label("Genug Schlafzeit", systemImage: "moon.zzz")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            .tint(DS.Colors.warmAccent)
-            .toggleStyle(.switch)
-            Toggle(isOn: $scienceLearning) {
-                Label("Pausen beim Lernen", systemImage: "book")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            .tint(DS.Colors.warmAccent)
-            .toggleStyle(.switch)
-            Toggle(isOn: $scienceGeneral) {
-                Label("Volle Tage und Abende", systemImage: "calendar.badge.exclamationmark")
-                    .foregroundStyle(DS.Colors.textPrimary)
-            }
-            .tint(DS.Colors.warmAccent)
-            .toggleStyle(.switch)
-        } header: {
-            DonnaSectionHeader("Hinweise von DONNA")
-        } footer: {
-            Text("DONNA schaut auf deinen Plan und meldet sich höchstens mit einem Hinweis auf einmal. Lehnst du eine Art dreimal ab, fragt sie, ob sie damit aufhören soll.")
-                .foregroundStyle(DS.Colors.textTertiary)
+        Button { showClearChatConfirmation = true } label: {
+            SettingsAction("Chat-Verlauf löschen", icon: "trash", color: DS.Colors.destructive)
         }
-        .listRowBackground(DS.Colors.backgroundSecondary)
-    }
-
-    // MARK: - Datenschutz
-
-    private var datenschutzSection: some View {
-        Section {
-            Button { showClearChatConfirmation = true } label: {
-                SettingsAction("Chat-Verlauf löschen", icon: "trash", color: DS.Colors.destructive)
-            }
-            .buttonStyle(.plain)
-            .confirmationDialog(
-                "Chat-Verlauf löschen?",
-                isPresented: $showClearChatConfirmation,
-                titleVisibility: .visible
-            ) {
-                Button("Löschen", role: .destructive, action: clearChatHistory)
-            } message: {
-                Text("Alle Chatnachrichten werden unwiderruflich gelöscht. DONNAs Lernprofil bleibt erhalten.")
-            }
-        } header: {
-            DonnaSectionHeader("Datenschutz")
-        } footer: {
-            Text("An Gemini gehen Nachrichten, die DONNA nicht selbst versteht, im Wortlaut, dazu der letzte Chatverlauf, die Zeiten deiner nächsten 12 Stunden ohne Titel, deine Schlafzeiten und die Arten deiner Routinen. Gespeicherte Orte gehen nicht mit. Ortsvorschläge beim Tippen kommen von Apple Karten. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
-                .foregroundStyle(DS.Colors.textTertiary)
+        .buttonStyle(.plain)
+        .confirmationDialog(
+            "Chat-Verlauf löschen?",
+            isPresented: $showClearChatConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Löschen", role: .destructive, action: clearChatHistory)
+        } message: {
+            Text("Alle Chatnachrichten werden unwiderruflich gelöscht. Was DONNA weiß, bleibt erhalten.")
         }
-        .listRowBackground(DS.Colors.backgroundSecondary)
     }
 
     private func clearChatHistory() {
@@ -198,8 +125,11 @@ struct SettingsView: View {
                 }
             if weeklySummaryEnabled { timeRow("Sonntags um", weeklySummaryTime) }
             #if os(iOS)
-            Toggle(isOn: $showsCountdown) { Label("Countdown vor Terminen", systemImage: "timer") }
-                .onChange(of: showsCountdown) { _, _ in WidgetBridge.refresh(modelContext: modelContext) }
+            // No own switch any more (R3-27); whoever turned it off can still turn it back on.
+            if !showsCountdown {
+                Toggle(isOn: $showsCountdown) { Label("Countdown vor Terminen", systemImage: "timer") }
+                    .onChange(of: showsCountdown) { _, _ in WidgetBridge.refresh(modelContext: modelContext) }
+            }
             #endif
             Toggle(isOn: $followUpEnabled) { Label("Nach Routinen fragen", systemImage: "arrow.clockwise") }
                 .onChange(of: followUpEnabled) { _, enabled in
@@ -257,9 +187,9 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Erscheinungsbild
+    // MARK: - Aussehen
 
-    private var erscheinungsbildSection: some View {
+    private var aussehenSection: some View {
         Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 12)], spacing: 12) {
                 ForEach(DONNATheme.allCases) { theme in
@@ -294,7 +224,7 @@ struct SettingsView: View {
             .padding(.vertical, 6)
             Toggle(isOn: $dimsAtNight) { Label("Abends dunkler", systemImage: "moon") }
         } header: {
-            DonnaSectionHeader("Erscheinungsbild")
+            DonnaSectionHeader("Aussehen")
         } footer: {
             Text("Färbt Akzente und Flächen in ganz DONNA. Ab 22 Uhr und in deiner Schlafzeit werden die Farben ruhiger.")
                 .foregroundStyle(DS.Colors.textTertiary)
@@ -406,7 +336,7 @@ struct SettingsView: View {
         } header: {
             DonnaSectionHeader("KI-Verbindung (Gemini)")
         } footer: {
-            Text("Den kostenlosen API-Schlüssel erhältst du unter aistudio.google.com. Er liegt nur im Schlüsselbund dieses Geräts.")
+            Text("Den kostenlosen API-Schlüssel erhältst du unter aistudio.google.com. Er liegt nur im Schlüsselbund dieses Geräts.\n\nAn Gemini gehen Nachrichten, die DONNA nicht selbst versteht, im Wortlaut, dazu der letzte Chatverlauf, die Zeiten deiner nächsten 12 Stunden ohne Titel, deine Schlafzeiten und die Arten deiner Routinen. Gespeicherte Orte gehen nicht mit. Ortsvorschläge beim Tippen kommen von Apple Karten. Briefings, Übersichten, Check-ins und Notizen bleiben auf dem Gerät.")
                 .foregroundStyle(DS.Colors.textTertiary)
         }
         .listRowBackground(DS.Colors.backgroundSecondary)

@@ -12,14 +12,14 @@ enum RoutineKind: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .build: "Aufbauen"
+        case .build: "Darf mal ausfallen"
         case .must:  "Muss sein"
         case .due:   "Wenn fällig"
         }
     }
     var explanation: String {
         switch self {
-        case .build: "Darf mal ausfallen, und kürzer zählt auch. Zum Beispiel Sport oder Lernen."
+        case .build: "Kürzer zählt auch. Zum Beispiel Sport oder Lernen."
         case .must:  "Erledigt oder nicht, ohne Nachholen. DONNA erinnert bis zu dreimal. Zum Beispiel Vitamine oder Zähneputzen."
         case .due:   "Bleibt offen, bis es erledigt ist. Das nächste Mal zählt ab dem letzten Mal. Zum Beispiel Pflanzen gießen."
         }

@@ -3,7 +3,7 @@ import SwiftUI
 
 // MARK: - Themes
 
-/// User-selectable colour themes (Einstellungen → Erscheinungsbild). DONNA runs in dark
+/// User-selectable colour themes (Einstellungen → Aussehen). DONNA runs in dark
 /// mode; each theme tints the surfaces slightly towards its accent so the app reads as
 /// one warm, calm space instead of stock system grey.
 enum DONNATheme: String, CaseIterable, Identifiable {

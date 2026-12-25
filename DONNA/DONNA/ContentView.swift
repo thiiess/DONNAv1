@@ -25,7 +25,7 @@ struct ContentView: View {
                 .modifier(HintBadge(tab: .routines))
                 .tag(AppTab.routines)
             SettingsView()
-                .tabItem { Label("Mehr", systemImage: "slider.horizontal.3") }
+                .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.icon) }
                 .tag(AppTab.settings)
         }
         .toolbarBackground(DS.Colors.backgroundSecondary, for: .tabBar)

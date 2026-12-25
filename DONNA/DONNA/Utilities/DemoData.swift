@@ -144,7 +144,6 @@ struct DemoSheet: ViewModifier {
             case "external":
                 if let event = ExternalCalendars.shared.events.first { ExternalEventSheet(event: event) }
             case "profile": NavigationStack { LearnedProfileView() }
-            case "storage": NavigationStack { StorageDashboardView() }
             default: OnboardingView()
             }
         }

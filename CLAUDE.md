@@ -273,7 +273,7 @@ The user picks a colour theme in Einstellungen → Erscheinungsbild: `DONNATheme
 - Calendar blocks share `DayView.block`: quiet surface + coloured edge (events accent, routines area colour)
 - An open proposal is a card at the end of the chat, never a bubble as well
 - `AppleLocale` is set to de_DE in `DONNAApp.init`, because Mac pickers ignore the environment's locale
-- Look at every screen: iPhone simulator with `-donna_demo YES …`; Mac without screen access via `-donna_snapshot /path.png` (sidebar stays white there, that is the capture, not the app). More options: `-donna_mode Woche`, `-donna_empty YES`, `-donna_sheet eventEdit|taskEdit|routineEdit|routineDetail|profile|storage`
+- Look at every screen: iPhone simulator with `-donna_demo YES …`; Mac without screen access via `-donna_snapshot /path.png` (sidebar stays white there, that is the capture, not the app). More options: `-donna_mode Woche`, `-donna_empty YES`, `-donna_sheet eventEdit|taskEdit|routineEdit|routineDetail|profile`
 - The conversation (`InteractionOrchestrator`, running request) lives in `ChatSession.shared`, never in `@State` of ChatView: the Mac rebuilds the view on every tab switch and an open proposal was lost
 - New entries start at `Date.suggestedStart(on:)` (never at night)
 - Rows with a check circle are two buttons side by side, never a button inside a button

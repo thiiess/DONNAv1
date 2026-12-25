@@ -8,6 +8,12 @@ struct LearnedProfileView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var showResetConfirmation = false
+    @State private var showsSports = false
+
+    @AppStorage("donna_science_sport")    private var scienceSport    = true
+    @AppStorage("donna_science_sleep")    private var scienceSleep    = true
+    @AppStorage("donna_science_learning") private var scienceLearning = true
+    @AppStorage("donna_science_general")  private var scienceGeneral  = true
 
     private var profile: LearnedProfile? { profiles.first }
 
@@ -31,6 +37,7 @@ struct LearnedProfileView: View {
                 profileSummarySection
                 memorySection
                 preferencesSection
+                hintsSection
                 resetSection
             }
             .listRowBackground(DS.Colors.backgroundSecondary)
@@ -160,6 +167,40 @@ struct LearnedProfileView: View {
         } header: {
             DonnaSectionHeader("Deine Angaben")
         }
+    }
+
+    /// Which kinds of hints DONNA gives. Moved here from the settings page (R3-27).
+    private var hintsSection: some View {
+        Section {
+            Toggle(isOn: $scienceSport) {
+                Label("Erholung nach Sport", systemImage: "figure.run")
+                    .foregroundStyle(DS.Colors.textPrimary)
+            }
+            if scienceSport {
+                Button { showsSports = true } label: { SettingsAction("Eigene Sportarten", icon: "plus.circle") }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented: $showsSports) { SportTypesSheet() }
+            }
+            Toggle(isOn: $scienceSleep) {
+                Label("Genug Schlafzeit", systemImage: "moon.zzz")
+                    .foregroundStyle(DS.Colors.textPrimary)
+            }
+            Toggle(isOn: $scienceLearning) {
+                Label("Pausen beim Lernen", systemImage: "book")
+                    .foregroundStyle(DS.Colors.textPrimary)
+            }
+            Toggle(isOn: $scienceGeneral) {
+                Label("Volle Tage und Abende", systemImage: "calendar.badge.exclamationmark")
+                    .foregroundStyle(DS.Colors.textPrimary)
+            }
+        } header: {
+            DonnaSectionHeader("Hinweise von DONNA")
+        } footer: {
+            Text("DONNA schaut auf deinen Plan und meldet sich höchstens mit einem Hinweis auf einmal. Lehnst du eine Art dreimal ab, fragt sie, ob sie damit aufhören soll.")
+                .foregroundStyle(DS.Colors.textTertiary)
+        }
+        .tint(DS.Colors.warmAccent)
+        .toggleStyle(.switch)
     }
 
     private var resetSection: some View {

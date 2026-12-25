@@ -4,11 +4,13 @@ import SwiftData
 /// Creates a routine, or edits the given one.
 struct RoutineEditorSheet: View {
     private enum Rhythm: String, CaseIterable {
-        case daily = "Täglich", weekdays = "Mo–Fr", everyOther = "Jeden 2. Tag", custom = "Bestimmte Tage"
+        // „Mo–Fr" is „Bestimmte Tage" with those days ticked (R3-24).
+        case daily = "Täglich", custom = "Bestimmte Tage", everyOther = "Jeden 2. Tag"
     }
     private enum Timing: String, CaseIterable {
-        case fixed = "Feste Uhrzeit", flexible = "Am Vortag fragen", none = "Ohne Uhrzeit"
+        case fixed = "Uhrzeit", flexible = "Am Vortag fragen", none = "Ohne Uhrzeit"
     }
+    static let workdays: Set<Int> = [2, 3, 4, 5, 6]
 
     let routine: Routine?
 
@@ -55,13 +57,14 @@ struct RoutineEditorSheet: View {
         } ?? false)
         if let routine, routine.kind == .due, let open = routine.occurrences.filter({ $0.status == .scheduled }).map(\.scheduledDate).min() { _start = State(initialValue: open) }
         switch routine?.frequency {
-        case .weekdays: _rhythm = State(initialValue: .weekdays)
+        case .weekdays: _rhythm = State(initialValue: .custom)
         case .custom where (routine?.intervalDays ?? 0) > 1: _rhythm = State(initialValue: .everyOther)
         case .weekly, .custom: _rhythm = State(initialValue: .custom)
         default: _rhythm = State(initialValue: .daily)
         }
         // „Weekly" routines (chat, check-in) run on the weekday they were created.
         let current: [Int] = switch routine?.frequency {
+        case .weekdays: Array(Self.workdays)
         case .weekly: [cal.component(.weekday, from: routine?.createdAt ?? .now)]
         case .custom: routine?.weekdays ?? []
         default: [cal.component(.weekday, from: .now)]
@@ -93,7 +96,11 @@ struct RoutineEditorSheet: View {
                     ChipRow(options: [3, 7, 14, 30], label: { $0 == 7 ? "1 Woche" : $0 == 14 ? "2 Wochen" : $0 == 30 ? "1 Monat" : "\($0) Tage" }, selection: $interval)
                     DatePicker("Nächstes Mal", selection: $start, displayedComponents: .date)
                 } else {
-                    ChipRow(options: Rhythm.allCases, label: \.rawValue, selection: $rhythm)
+                    ChipRow(options: Rhythm.allCases, label: \.rawValue, selection: Binding(get: { rhythm }, set: { new in
+                        // A new routine starts with the working days ticked.
+                        if new == .custom, rhythm != .custom, routine == nil { days = Self.workdays }
+                        rhythm = new
+                    }))
                     if rhythm == .custom {
                         HStack(spacing: 6) {
                             ForEach(Routine.weekdayOrder, id: \.self) { day in
@@ -106,7 +113,7 @@ struct RoutineEditorSheet: View {
             }
 
             EditorSection("Wann") {
-                ChipRow(options: kind == .build ? Timing.allCases : [.fixed, .none], label: \.rawValue, selection: $timing.animation())
+                ChipRow(options: timingOptions, label: \.rawValue, selection: $timing.animation())
                 if hasTime {
                     DatePicker("Um", selection: $time, displayedComponents: .hourAndMinute)
                 } else if timing == .flexible {
@@ -157,9 +164,17 @@ struct RoutineEditorSheet: View {
         }
     }
 
+    /// „Ohne Uhrzeit" is part of „Am Vortag fragen" for routines that may fall out; it stays
+    /// for the other kinds and for a routine that has no time already, so none is lost.
+    private var timingOptions: [Timing] {
+        guard kind == .build else { return [.fixed, .none] }
+        let hadNone = routine.map { !$0.isFlexible && $0.preferredTimeOfDay == nil } ?? false
+        return hadNone ? Timing.allCases : [.fixed, .flexible]
+    }
+
     /// What „Mehr Optionen" holds, in plain words.
     private var moreSummary: String {
-        var parts = [kind == .build ? "Darf mal ausfallen" : kind == .must ? "Muss sein" : "Wenn fällig"]
+        var parts = [kind.title]
         if kind == .build { parts.append("\(minutes) Minuten") }
         if hasTime, kind != .due, !extras.isEmpty { parts.append("\(extras.count + 1)-mal am Tag") }
         parts.append("Bereich \(category.label)")
@@ -188,6 +203,7 @@ struct RoutineEditorSheet: View {
 
     private func kindChanged(to kind: RoutineKind) {
         if kind != .build, timing == .flexible { timing = .fixed }
+        if !timingOptions.contains(timing) { timing = .fixed }
         guard routine == nil else { return }
         minutes = kind == .build ? 30 : 5
         if kind == .due { timing = .none }
@@ -211,11 +227,11 @@ struct RoutineEditorSheet: View {
         let frequency: RoutineFrequency = switch rhythm {
         case _ where isDue: .custom
         case .daily: .daily
-        case .weekdays: .weekdays
+        case .custom where days == Self.workdays: .weekdays
         case .custom, .everyOther: .custom
         }
         let interval = isDue ? interval : rhythm == .everyOther ? max(2, routine?.intervalDays ?? 2) : 0
-        let chosen = !isDue && rhythm == .custom ? Array(days) : []
+        let chosen = !isDue && rhythm == .custom && frequency == .custom ? Array(days) : []
         let first = isDue || rhythm == .everyOther ? start : nil
         let handler = CommandHandler(modelContext: modelContext)
         if let routine {
