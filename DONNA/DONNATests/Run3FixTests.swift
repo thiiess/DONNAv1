@@ -243,4 +243,81 @@ final class Run3FixTests: XCTestCase {
         XCTAssertTrue(texts.contains { $0.contains("feste Termine bleiben") }, texts.joined(separator: " | "))
         XCTAssertFalse(texts.contains { $0.contains("auf morgen") || $0.contains("verschieb") }, texts.joined(separator: " | "))
     }
+
+    // MARK: - Step 3: quieter notifications
+
+    private func planned(_ settings: NotificationSettings = NotificationSettings(morning: DateComponents(hour: 7, minute: 30), evening: DateComponents(hour: 20, minute: 30), followUps: true)) -> [PlannedNotification] {
+        NotificationPlanner.plan(modelContext: context, settings: settings, now: now)
+    }
+
+    private func must(_ title: String, hour: Int, minute: Int = 0) {
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+            title: title, frequency: .daily, preferredTimeOfDay: at(0, hour, minute), durationMinutes: 5, startDate: at(0, 0), kind: .must)))
+    }
+
+    func testThePlanGetsQuieterWhenNobodyOpensTheApp() {
+        routine("Lesen", hour: 21)
+        must("Tablette", hour: 7, minute: 5)
+        _ = handler.execute(.createEvent(title: "Zahnarzt", start: at(6, 16), end: at(6, 17), locked: false, notes: nil))
+        _ = handler.execute(.createEvent(title: "Friseur", start: at(12, 10), end: at(12, 11), locked: false, notes: nil))
+        _ = handler.execute(.createTask(title: "Steuer", dueDate: at(3, 18), priority: .none, dueTimeIncluded: true))
+        let plan = planned()
+        let two = at(2, 12), five = at(5, 12)
+        XCTAssertFalse(plan.contains { $0.date > two && ($0.id.hasPrefix("routine_") || $0.id.hasPrefix("evening_") || $0.id.hasPrefix("task_")) },
+                       "after two days no routines, evenings or tasks")
+        XCTAssertTrue(plan.contains { $0.id.hasPrefix("morning_") && $0.date > two && $0.date < five }, "mornings until day five")
+        XCTAssertFalse(plan.contains { $0.id.hasPrefix("morning_") && $0.date > five })
+        XCTAssertTrue(plan.contains { $0.title == "Zahnarzt" } && plan.contains { $0.title == "Friseur" }, "appointments stay")
+        XCTAssertLessThanOrEqual(plan.count, NotificationPlanner.maxPending)
+        // „Muss sein“ on every single day of three weeks, and the last one says how it goes on.
+        let mustDays = Set(plan.filter { $0.id.hasPrefix("must_") }.map { cal.startOfDay(for: $0.date) })
+        for day in 1...21 { XCTAssertTrue(mustDays.contains(cal.startOfDay(for: at(day, 0))), "Muss sein on day \(day)") }
+        let lastMust = plan.filter { $0.id.hasPrefix("must_") }.max { $0.date < $1.date }
+        XCTAssertTrue(lastMust?.body.hasSuffix(NotificationPlanner.continueHint) == true, lastMust?.body ?? "")
+        XCTAssertEqual(plan.filter { $0.body.contains("Öffne DONNA") }.count, 1)
+    }
+
+    func testMustComesFirstWhenThereAreTooMany() {
+        must("Tablette", hour: 7); must("Vitamine", hour: 13); must("Spray", hour: 19)
+        for day in 0..<20 { _ = handler.execute(.createEvent(title: "Termin \(day)", start: at(day, 10), end: at(day, 11), locked: false, notes: nil)) }
+        let plan = planned()
+        XCTAssertLessThanOrEqual(plan.count, NotificationPlanner.maxPending)
+        let mustDays = plan.filter { $0.id.hasPrefix("must_") }.map { cal.startOfDay(for: $0.date) }
+        for day in 1...20 { XCTAssertEqual(mustDays.filter { $0 == cal.startOfDay(for: at(day, 0)) }.count, 3, "three on day \(day)") }
+        XCTAssertTrue(plan.contains { $0.body.contains("Öffne DONNA") })
+    }
+
+    func testNoReminderForWorkButForOwnAppointments() {
+        for weekday in 0..<5 {
+            _ = handler.execute(.createEventSeries(title: "Arbeit", start: at(weekday, 9), end: at(weekday, 17), locked: false, notes: nil, recurrence: .weekly))
+        }
+        _ = handler.execute(.createEventSeries(title: "Bouldern", start: at(3, 19), end: at(3, 21), locked: false, notes: nil, recurrence: .weekly))
+        _ = handler.execute(.createEventSeries(title: "Schicht", start: at(1, 14), end: at(1, 22), locked: false, notes: nil, recurrence: .weekly))
+        for weekday in [2, 4] {
+            _ = handler.execute(.createEventSeries(title: "Schicht", start: at(weekday, 14), end: at(weekday, 22), locked: false, notes: nil, recurrence: .weekly))
+        }
+        let plan = planned(NotificationSettings())
+        XCTAssertFalse(plan.contains { $0.title == "Arbeit" }, "work on five days at nine")
+        XCTAssertFalse(plan.contains { $0.title == "Schicht" }, "three days at the same time")
+        XCTAssertTrue(plan.contains { $0.title == "Bouldern" }, "once a week stays")
+        // A preparation time set by the user keeps its reminder.
+        let monday = all(CalendarEvent.self).first { $0.title == "Arbeit" && cal.isDate($0.startTime, inSameDayAs: at(1, 0)) }!
+        monday.prepTimeMinutes = 20
+        XCTAssertTrue(planned(NotificationSettings()).contains { $0.title == "Arbeit" && $0.body.contains("Vorbereitung") })
+    }
+
+    func testAtMostOneFollowUpADayAndNoneAfterAnUnansweredDay() {
+        now = at(0, 6)
+        routine("Meditieren", hour: 9, minutes: 10)
+        routine("Lernen", hour: 14, minutes: 60)
+        let followUps = { self.planned(NotificationSettings(followUps: true)).filter { $0.id.hasPrefix("routine_followup_") } }
+        XCTAssertEqual(followUps().count, 1, "one today; tomorrow waits until today is answered")
+        XCTAssertEqual(followUps().first?.title, "Meditieren")
+        // Next morning, yesterday left unanswered: no question for those routines.
+        now = at(1, 6)
+        XCTAssertTrue(followUps().isEmpty, followUps().map(\.title).joined(separator: ", "))
+        // Answered yesterday: the question comes again.
+        for occ in all(RoutineOccurrence.self) where cal.isDate(occ.scheduledDate, inSameDayAs: at(0, 0)) { _ = handler.execute(.completeOccurrence(id: occ.id)) }
+        XCTAssertEqual(followUps().count, 1)
+    }
 }

@@ -179,7 +179,8 @@ final class RoutineSetupTests: XCTestCase {
         XCTAssertFalse(plan.contains { $0.id.hasPrefix("routine_reminder_") }, "no reminder before there is a time")
         NotificationActionHandler.apply(action: "slot_\(Int(at(2, 18).timeIntervalSince1970))", occurrenceID: occ.id, modelContext: context)
         XCTAssertEqual(occ.scheduledDate, at(2, 18))
-        XCTAssertTrue(NotificationPlanner.plan(modelContext: context, settings: NotificationSettings(), now: at(0, 12)).contains { $0.id.hasPrefix("routine_reminder_") })
+        // Planned two days ahead (run 3): the next day's plan has the reminder.
+        XCTAssertTrue(NotificationPlanner.plan(modelContext: context, settings: NotificationSettings(), now: at(1, 12)).contains { $0.id.hasPrefix("routine_reminder_") })
     }
 
     func testEditingTheTitleKeepsAChosenTimeAndUndoKeepsTheKind() {

@@ -53,8 +53,9 @@ final class NotificationPlannerTests: XCTestCase {
     func testFollowUpsForEveryRoutineButQuietAtNight() {
         for hour in [9, 12, 15, 22] { addRoutine("R\(hour)", at: date(0, hour)) }
         addRoutine("Spät", at: date(1, 21, 45))
+        // Run 3: at most one follow-up a day, the first; none in the night.
         let titles = plan(.init(followUps: true)).filter { $0.id.hasPrefix("routine_followup_") }.map(\.title)
-        XCTAssertEqual(titles, ["R9", "R12", "R15"])
+        XCTAssertEqual(titles, ["R9"])
     }
 
     func testRoutineWithoutTimeGetsNoMidnightReminder() {
@@ -95,11 +96,15 @@ final class NotificationPlannerTests: XCTestCase {
     }
 
     func testWordingDoesNotRepeatWithinTheWeekAndIsStable() {
+        // The evening is planned two days ahead; opened every day, a week brings seven different lines.
         let settings = NotificationSettings(evening: DateComponents(hour: 20, minute: 30))
-        let bodies = plan(settings).map(\.body)
+        XCTAssertEqual(plan(settings).count, 2)
+        let bodies = (0..<7).compactMap { day in
+            NotificationPlanner.plan(modelContext: context, settings: settings, now: date(day, 6)).first?.body
+        }
         XCTAssertEqual(bodies.count, 7)
         XCTAssertEqual(Set(bodies).count, 7)
-        XCTAssertEqual(bodies, plan(settings).map(\.body))
+        XCTAssertEqual(plan(settings).map(\.body), plan(settings).map(\.body))
     }
 
     func testStaysBelowSystemLimit() {
@@ -108,7 +113,7 @@ final class NotificationPlannerTests: XCTestCase {
             context.insert(CalendarEvent(title: "T\(i)", startTime: start, endTime: start.addingTimeInterval(900)))
         }
         let time = DateComponents(hour: 7, minute: 30)
-        XCTAssertLessThanOrEqual(plan(.init(morning: time, evening: time, followUps: true)).count, 60)
+        XCTAssertLessThanOrEqual(plan(.init(morning: time, evening: time, followUps: true)).count, NotificationPlanner.maxPending)
     }
 
     func testWordingKeepsTheTone() {
