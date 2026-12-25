@@ -180,11 +180,19 @@ final class ProactiveMonitor {
     private static let nightNoteKey = "night_note_shown"
 
     /// After 22:00 DONNA says once that planning can wait until morning — then never again.
+    /// From an hour before the user's own bedtime until 5:00; 22:00 without a sleep window (run 3, R3-14).
+    static func isLate(_ now: Date, modelContext: ModelContext) -> Bool {
+        let cal = Calendar.current
+        let bed = ((try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []).max { $0.date < $1.date }
+            .map { cal.component(.hour, from: $0.bedtime) * 60 + cal.component(.minute, from: $0.bedtime) } ?? 23 * 60
+        let start = (bed - 60 + 1440) % 1440, morning = 5 * 60
+        let minutes = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        return start >= morning ? minutes >= start || minutes < morning : minutes >= start && minutes < morning
+    }
+
     private func postNightNoteIfLate(modelContext: ModelContext, now: Date? = nil) {
         let now = now ?? clock()
-        let hour = Calendar.current.component(.hour, from: now)
-        guard hour >= 22 || hour < 5,
-              !defaults.bool(forKey: Self.nightNoteKey) else { return }
+        guard Self.isLate(now, modelContext: modelContext), !defaults.bool(forKey: Self.nightNoteKey) else { return }
         let result = CommandHandler(modelContext: modelContext, now: clock).execute(.postAssistantMessage(
             content: "Es ist spät. Du kannst mir auch morgen früh sagen, was du planst.",
             outputType: .interpretation
@@ -416,7 +424,6 @@ final class ProactiveMonitor {
         var text = buildMorningBriefingText(modelContext: modelContext, referenceDate: now)
         // The task left from before carries its buttons with the briefing, and is named only once.
         let left = Self.leftOver(modelContext: modelContext, now: now, defaults: defaults).flatMap { text.contains($0.text) ? $0 : nil }
-        if let place = Self.waitingPlace(modelContext: modelContext) { text += " \(place) wartet ein Hinweis." }
         let result = CommandHandler(modelContext: modelContext, now: { now })
             .execute(.postAssistantMessage(content: text, outputType: .interpretation, isBriefing: true, isLocalOnly: true,
                                            actionsJSON: left.flatMap { HintPayload(kind: .leftover, actions: $0.actions).json }))
@@ -459,16 +466,6 @@ final class ProactiveMonitor {
             ])
     }
 
-    private static func waitingPlace(modelContext: ModelContext) -> String? {
-        let waiting = ((try? modelContext.fetch(FetchDescriptor<ChatMessage>())) ?? []).first { $0.tabRaw != nil && HintPayload(message: $0) != nil }
-        switch waiting?.tabRaw.flatMap(AppTab.init(rawValue:)) {
-        case .calendar: return "Im Kalender"
-        case .tasks:    return "Bei den Aufgaben"
-        case .routines: return "Bei den Routinen"
-        default:        return nil
-        }
-    }
-
     /// Composes the German briefing string. Pure and read-only — no persistence.
     func buildMorningBriefingText(modelContext: ModelContext, referenceDate: Date? = nil) -> String {
         let referenceDate = referenceDate ?? clock()
@@ -490,7 +487,6 @@ final class ProactiveMonitor {
             }
 
         let sleepWindows = (try? modelContext.fetch(FetchDescriptor<SleepWindow>())) ?? []
-        let todaysWindow = sleepWindows.first { cal.isDate($0.date, inSameDayAs: referenceDate) }
 
         // The event named in the day-overview part below; used to avoid repeating its
         // name in the conflict sentence.
@@ -509,23 +505,13 @@ final class ProactiveMonitor {
         parts.append(DayOverview.sentence(of: referenceDate, label: "Heute", events: events, occurrences: occurrences, tasks: openTasks, after: referenceDate))
         if let must = DayOverview.must(of: referenceDate, occurrences: occurrences) { parts.append(must) }
 
-        // Geplantes Schlaffenster (nie „gemessen" — DONNA misst keinen Schlaf bis V2-S10)
-        if let window = todaysWindow {
-            let hours = Double(window.durationMinutes) / 60.0
-            let hoursStr = String(format: "%.1f", hours).replacingOccurrences(of: ".", with: ",")
-            parts.append("Dein geplantes Schlaffenster: \(hoursStr) h.")
-        }
-
-        // Genau eine Frage oder ein Vorschlag zum Schluss
+        // A question only when there is something to decide; an ordinary day is one or two
+        // short sentences, without the same closing line every morning (run 3, R3-10).
         if let conflictSentence {
             parts.append(conflictSentence)
         } else if let left = Self.leftOver(modelContext: modelContext, now: referenceDate, defaults: defaults) {
             parts.append(left.text)
-        } else if !openRoutines.isEmpty {
-            parts.append("Soll ich dir helfen, mit einer Sache anzufangen?")
-        } else if !dueTasks.isEmpty {
-            parts.append("Womit möchtest du beginnen?")
-        } else {
+        } else if events.isEmpty && openRoutines.isEmpty && dueTasks.isEmpty && cal.component(.hour, from: referenceDate) < 18 {
             parts.append("Was möchtest du heute planen?")
         }
 

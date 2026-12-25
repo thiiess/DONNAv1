@@ -39,7 +39,10 @@ enum DayAdvisor {
 
         // Full day
         let engine = ScienceEngine()
-        let load = plan.map { ActivityBlockSnapshot(startTime: $0.start, endTime: $0.end, category: $0.category) }
+        // Fixed work (the same time on three or more days a week) is the frame of the day, not its load (run 3, R3-11).
+        let work = Set(events.filter { $0.occurs(on: day) && NotificationPlanner.isEveryday($0, among: events) }.map { "\($0.title)|\($0.startTime.timeIntervalSince1970)" })
+        let load = plan.filter { !work.contains("\($0.title)|\($0.start.timeIntervalSince1970)") }
+            .map { ActivityBlockSnapshot(startTime: $0.start, endTime: $0.end, category: $0.category) }
         if engine.checkDailyOverload(activities: load) != nil {
             let hours = load.reduce(0) { $0 + $1.durationMinutes } / 60
             result.append(Hint(key: "load_\(DateFormatter.isoDate.string(from: day))", kind: .load,

@@ -75,12 +75,15 @@ enum WeeklyCheckIn {
 
     static func isStart(_ text: String) -> Bool {
         let t = normalized(text)
-        return t.count <= 40 && (t.contains("check-in") || t.contains("checkin") || t.contains("check in"))
+        // „wochenrückblick", „können wir die woche durchgehen" (run 3, R3-16).
+        return t.count <= 40 && (t.contains("check-in") || t.contains("checkin") || t.contains("check in")
+            || t.firstMatch(of: /^(mein\w*\s+|den\s+)?wochen(rückblick|review|check)$/) != nil
+            || t.firstMatch(of: /\b(die|meine|diese|letzte)\s+woche\s+(kurz\s+)?(durchgehen|besprechen|anschauen|ansehen|reflektieren)\b/) != nil)
     }
 
     /// „Ja" right after the weekly summary, which ends by offering the check-in.
     static func isYes(_ text: String) -> Bool {
-        ["ja", "ja gern", "ja gerne", "gern", "gerne", "ok", "okay", "klar", "jo", "jau", "ja bitte"].contains(normalized(text))
+        ["ja", "ja gern", "ja gerne", "gern", "gerne", "ok", "okay", "klar", "jo", "jau", "ja bitte", "ja, kurz", "ja kurz", "kurz"].contains(normalized(text))
     }
 
     static func isNo(_ text: String) -> Bool { ["nein", "nö", "nee", "nein danke"].contains(normalized(text)) }

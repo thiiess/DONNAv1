@@ -53,13 +53,20 @@ extension ProactiveMonitor {
         guard !defaults.bool(forKey: storeKey) else { return }
 
         let text = buildWeeklySummaryText(modelContext: modelContext, referenceDate: now)
+        // „Wollen wir kurz zusammen draufschauen?" gets a button that starts the check-in (run 3, R3-16).
+        let actions = text.hasSuffix(Self.checkInOffer)
+            ? HintPayload(kind: .routine, actions: [HintAction(label: Self.checkInYes, effect: .say, value: Self.checkInYes),
+                                                    HintAction(label: "Ein andermal", effect: .say, value: "Ein andermal")]).json
+            : nil
         let result = CommandHandler(modelContext: modelContext, now: clock)
-            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true))
+            .execute(.postAssistantMessage(content: text, outputType: .interpretation, isLocalOnly: true, actionsJSON: actions))
         guard case .success = result else { return }
         defaults.set(true, forKey: storeKey)
     }
 
     static let weeklySummaryOpening = "Deine Woche im Überblick."
+    static let checkInOffer = "Wollen wir kurz zusammen draufschauen?"
+    static let checkInYes = "Ja, kurz"
 
     static func isWeeklySummary(_ message: ChatMessage) -> Bool {
         message.role == .assistant && message.content.hasPrefix(weeklySummaryOpening)
@@ -162,7 +169,7 @@ extension ProactiveMonitor {
 
         // Genau eine Frage zum Schluss
         if !routineStats.isEmpty {
-            parts.append("Wollen wir kurz zusammen draufschauen?")   // → WeeklyCheckIn
+            parts.append(Self.checkInOffer)   // → WeeklyCheckIn
         } else if let busiestDay, busiestDay.count >= 3 {
             parts.append("Soll ich am \(Self.weekdayFormatter.string(from: busiestDay.day)) etwas Puffer einplanen?")
         } else {

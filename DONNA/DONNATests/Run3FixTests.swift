@@ -445,4 +445,74 @@ final class Run3FixTests: XCTestCase {
         XCTAssertTrue(text(13).hasPrefix("Hallo. Heute noch: Tutorium um 16:00."), text(13))
         XCTAssertTrue(text(19).hasPrefix("Guten Abend. Heute steht nichts Festes mehr an."), text(19))
     }
+
+    // MARK: - Step 5: less repetition
+
+    func testOrdinaryBriefingIsShortAndDoesNotRepeatItself() {
+        routine("Lesen", hour: 21)
+        routine("Gym", hour: 17, minutes: 60, category: .sport)
+        _ = handler.execute(.createEvent(title: "Arbeit", start: at(1, 9), end: at(1, 17), locked: false, notes: nil))
+        _ = handler.execute(.postAssistantMessage(content: "Hinweis", outputType: .proposal, isLocalOnly: true,
+                                                  actionsJSON: HintPayload(kind: .load, actions: [HintAction(label: "Ok", effect: .close)]).json, tab: "calendar"))
+        defaults.set(true, forKey: "donna_briefing_enabled")
+        now = at(1, 7, 30)
+        ProactiveMonitor(now: { [now] in now }, defaults: defaults).generateMorningBriefing(modelContext: context)
+        let briefing = all(ChatMessage.self).first(where: \.isBriefing)?.content ?? ""
+        XCTAssertFalse(briefing.contains("Soll ich dir helfen"), briefing)
+        XCTAssertFalse(briefing.contains("wartet ein Hinweis"), briefing)
+        XCTAssertFalse(briefing.contains("Schlaffenster"), briefing)
+        let sentences = briefing.components(separatedBy: ". ").count
+        XCTAssertLessThanOrEqual(sentences, 3, "greeting and one or two short sentences: \(briefing)")
+    }
+
+    func testWorkDoesNotCountAsAFullDay() {
+        for weekday in 0..<5 {
+            _ = handler.execute(.createEventSeries(title: "Arbeit", start: at(weekday, 9), end: at(weekday, 17), locked: false, notes: nil, recurrence: .weekly))
+        }
+        _ = handler.execute(.createEvent(title: "Bouldern", start: at(3, 19), end: at(3, 21), locked: false, notes: nil))
+        let thursday = DayAdvisor.hints(modelContext: context, now: at(2, 18))
+        XCTAssertFalse(thursday.contains { $0.text.contains("verplant") }, thursday.map(\.text).joined(separator: " | "))
+        // A day full of own things still gets the question.
+        _ = handler.execute(.createEvent(title: "Seminar", start: at(5, 8), end: at(5, 13), locked: false, notes: nil))
+        _ = handler.execute(.createEvent(title: "Umzug", start: at(5, 13), end: at(5, 20), locked: false, notes: nil))
+        let saturday = DayAdvisor.hints(modelContext: context, now: at(4, 18))
+        XCTAssertTrue(saturday.contains { $0.text.contains("verplant") }, saturday.map(\.text).joined(separator: " | "))
+    }
+
+    func testTheNightNoteFollowsTheOwnBedtime() {
+        now = now.addingTimeInterval(60)
+        _ = handler.execute(.setSleepWindow(bedtime: at(0, 0, 30), wakeTime: at(0, 8, 30)))
+        XCTAssertFalse(ProactiveMonitor.isLate(at(0, 22), modelContext: context), "22:00 is not late for someone who sleeps at 0:30")
+        XCTAssertTrue(ProactiveMonitor.isLate(at(0, 23, 40), modelContext: context))
+        XCTAssertTrue(ProactiveMonitor.isLate(at(1, 2), modelContext: context))
+        XCTAssertFalse(ProactiveMonitor.isLate(at(1, 6), modelContext: context))
+        now = now.addingTimeInterval(60)
+        _ = handler.execute(.setSleepWindow(bedtime: at(0, 23, 30), wakeTime: at(0, 7)))
+        XCTAssertTrue(ProactiveMonitor.isLate(at(0, 22, 40), modelContext: context))
+        XCTAssertFalse(ProactiveMonitor.isLate(at(0, 22, 10), modelContext: context))
+    }
+
+    func testWeeklySummaryButtonAndWordsStartTheCheckIn() async {
+        let lesen = routine("Lesen", hour: 21)
+        now = at(6, 19, 30)
+        for occ in lesen.occurrences where occ.scheduledDate < at(0, 23) { _ = handler.execute(.completeOccurrence(id: occ.id)) }
+        _ = handler.execute(.extendRoutineOccurrences)
+        for occ in lesen.occurrences where occ.scheduledDate < at(-1, 23) && occ.status == .scheduled {
+            _ = handler.execute(.skipOccurrence(id: occ.id, reason: "Keine Zeit"))
+        }
+        ProactiveMonitor(now: { [now] in now }, defaults: defaults).generateWeeklySummary(modelContext: context)
+        let summary = all(ChatMessage.self).first { ProactiveMonitor.isWeeklySummary($0) }!
+        let actions = HintPayload(message: summary, now: now)?.actions ?? []
+        XCTAssertEqual(actions.map(\.label), ["Ja, kurz", "Ein andermal"], summary.content)
+        let chat = chat()
+        let said = chat.perform(actions[0], on: summary, defaults: defaults)!
+        await chat.process(userInput: said, conversationHistory: [summary])
+        XCTAssertNotNil(chat.checkIn, chat.lastAssistantMessage ?? chat.currentClarification ?? "")
+        for sentence in ["wochenrückblick", "Wochenrückblick", "können wir die woche durchgehen", "lass uns die letzte woche kurz anschauen", "meine woche besprechen"] {
+            XCTAssertTrue(WeeklyCheckIn.isStart(sentence), sentence)
+        }
+        for sentence in ["was steht die woche an", "wochenrückblick ausschalten", "die woche war anstrengend"] {
+            XCTAssertFalse(WeeklyCheckIn.isStart(sentence), sentence)
+        }
+    }
 }
