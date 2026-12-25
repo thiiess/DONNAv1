@@ -42,6 +42,9 @@ enum DONNATheme: String, CaseIterable, Identifiable {
     }
 
     var accentHex: String     { palette.0 }
+    var surfaceHex: String    { palette.2 }
+    var elevatedHex: String   { palette.3 }
+    var bubbleHex: String     { palette.4 }
     var backgroundHex: String { palette.1 }
     var accent: Color     { Color(hex: palette.0) }
     var background: Color { Color(hex: palette.1) }
@@ -83,7 +86,9 @@ enum DS {
         static let textPrimary          = Color("TextPrimary")
         // Light enough to read on every theme surface (contrast of at least 4.5 : 1).
         static let textSecondary        = Color(hex: "#BDB6AF")
-        static let textTertiary         = Color(hex: "#938D87")
+        /// One step lighter than before (R3-22): Ozean's proposal card had 4.4 : 1.
+        static let textTertiaryHex      = "#9A948E"
+        static let textTertiary         = Color(hex: textTertiaryHex)
         static let destructive          = Color("Destructive")
         static let success              = Color("Success")
         static let separator            = Color("LineSeparator")

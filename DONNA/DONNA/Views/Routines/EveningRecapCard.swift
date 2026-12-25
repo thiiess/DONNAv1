@@ -109,7 +109,7 @@ struct EveningRecapCard: View {
                 DonnaSectionHeader("Dein Abend")
                 Spacer()
                 Button(action: close) {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary).frame(width: 28, height: 28).contentShape(Rectangle())
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Abendrückblick schließen")

@@ -235,17 +235,31 @@ private struct SleepStep: View {
 
     @ViewBuilder
     private func timeRow(label: String, icon: String, selection: Binding<Date>) -> some View {
-        HStack {
+        let name = HStack(spacing: 8) {
             Image(systemName: icon)
                 .foregroundStyle(DS.Colors.textSecondary)
-                .frame(width: 28)
+                .frame(minWidth: 28)
             Text(label)
                 .font(DS.Typography.body)
                 .foregroundStyle(DS.Colors.textPrimary)
-            Spacer()
-            DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .colorScheme(.dark)
+                // Never „Schla-fen ab" (R3-19): at the largest text the time goes below.
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        let picker = DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
+            .labelsHidden()
+            .colorScheme(.dark)
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                name
+                Spacer()
+                picker
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                name
+                picker
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, DS.Spacing.horizontal)
         .padding(.vertical, DS.Spacing.vertical + 4)

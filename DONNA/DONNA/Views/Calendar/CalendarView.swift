@@ -21,16 +21,46 @@ struct CalendarView: View {
     }()
     @State private var showingCreationSheet = false
 
+    /// Tag / Woche / Monat. On the iPhone the system's segments do not grow with the text (R3-20),
+    /// so they are drawn here; the Mac keeps its own control.
+    @ViewBuilder
+    private var modePicker: some View {
+        #if os(iOS)
+        HStack(spacing: 2) {
+            ForEach(CalendarMode.allCases, id: \.self) { mode in
+                let isOn = mode == calendarMode
+                Button { withAnimation(DS.animation) { calendarMode = mode } } label: {
+                    Text(mode.rawValue)
+                        .font(.subheadline.weight(isOn ? .semibold : .regular))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(isOn ? DS.Colors.onAccent : DS.Colors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(isOn ? DS.Colors.warmAccent : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(DS.Colors.backgroundSecondary, in: Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        #else
+        Picker("Ansicht", selection: $calendarMode) {
+            ForEach(CalendarMode.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        #endif
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Ansicht", selection: $calendarMode) {
-                    ForEach(CalendarMode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                modePicker
                 .padding(.horizontal, DS.Spacing.horizontal)
                 .padding(.vertical, 8)
                 .background(DS.Colors.appBackground)
@@ -147,10 +177,17 @@ struct CalendarView: View {
                     .font(DS.Typography.subheading)
                     .foregroundStyle(DS.Colors.textPrimary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             case .month:
+                // Largest text: one line, never „Dezem-ber" (R3-20).
                 Text(selectedDate, format: .dateTime.month(.wide).year())
                     .font(DS.Typography.subheading)
                     .foregroundStyle(DS.Colors.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
             }
             .multilineTextAlignment(.center)
@@ -346,6 +383,8 @@ private struct MonthView: View {
 
     @Query private var allEvents: [CalendarEvent]
     @Query(filter: #Predicate<DONNATask> { $0.dueDate != nil }) private var datedTasks: [DONNATask]
+    /// iPhone cell height, grows with the text.
+    @ScaledMetric(relativeTo: .callout) private var phoneCell: CGFloat = 52
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
     /// German two-letter weekday names, rotated to the calendar's first weekday so the
@@ -361,7 +400,8 @@ private struct MonthView: View {
         #if os(macOS)
         max(64, (height - 8) / CGFloat(max(1, gridDays.count / 7)) - 2)
         #else
-        52
+        // Grows with the text, but a month must still fit on one screen.
+        min(phoneCell, 76)
         #endif
     }
 
@@ -372,7 +412,8 @@ private struct MonthView: View {
                     Text(sym)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(DS.Colors.textTertiary)
-                        .frame(height: 28)
+                        .lineLimit(1)
+                        .frame(minHeight: 28)
                 }
             }
             .padding(.horizontal, DS.Spacing.horizontal)
@@ -399,6 +440,8 @@ private struct MonthView: View {
             .scrollIndicators(.hidden)
             }
         }
+        // Seven columns: past this size the numbers would not fit their circles.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var gridDays: [Date?] {
@@ -431,12 +474,15 @@ private struct MonthDayCell: View {
     let height: CGFloat
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
+    @ScaledMetric(relativeTo: .callout) private var circle: CGFloat = 28
 
     private var number: some View {
         Text(day, format: .dateTime.day())
             .font(.callout.monospacedDigit())
             .foregroundStyle(isToday ? DS.Colors.onAccent : DS.Colors.textPrimary)
-            .frame(width: 28, height: 28)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: circle, height: circle)
             .background(isToday ? DS.Colors.warmAccent : Color.clear, in: Circle())
     }
 

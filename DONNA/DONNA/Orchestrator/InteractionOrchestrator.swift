@@ -68,6 +68,33 @@ final class InteractionOrchestrator {
 
     /// Suggested answers shown above the composer (weekly check-in).
     var quickReplies: [String] = []
+    /// The sentence whose Gemini request failed for a passing reason (timeout, no network, overload):
+    /// „Nochmal versuchen" sends it again with one tap.
+    private(set) var retryText: String?
+    static let retryLabel = "Nochmal versuchen"
+
+    /// A failure that may be gone in a moment; a missing or wrong key or the daily limit are not.
+    static func isPassing(_ error: Error) -> Bool {
+        if let urlError = error as? URLError { return urlError.code != .cancelled }
+        guard let ae = error as? AssistantError else { return false }
+        switch ae {
+        case .networkError, .offline: return true
+        case .apiError(let code, _): return code == 503 || code >= 500 || (code == 429 && !GeminiQuota.isDailyLimit(ae))
+        default: return false
+        }
+    }
+
+    /// After a failed request: one tap sends the same sentence again, if the reason may pass.
+    func offerRetry(after error: Error, for input: String) {
+        guard Self.isPassing(error) else { return }
+        retryText = input
+        quickReplies = [Self.retryLabel]
+    }
+
+    /// The sentence to send again when the user tapped „Nochmal versuchen", otherwise nil.
+    func retry(for text: String) -> String? {
+        text == Self.retryLabel ? retryText : nil
+    }
     /// While choosing what stays after days away: the routines chosen so far.
     var returnPick: [UUID]?
 
@@ -135,6 +162,7 @@ final class InteractionOrchestrator {
 
     func process(userInput: String, conversationHistory: [ChatMessage] = []) async {
         clearTransientState()
+        retryText = nil
         wasRevised = false
         phase = .interpreting
 
@@ -473,6 +501,7 @@ final class InteractionOrchestrator {
             }
             #endif
             fail(msg)
+            offerRetry(after: error, for: userInput)
             return
         }
 

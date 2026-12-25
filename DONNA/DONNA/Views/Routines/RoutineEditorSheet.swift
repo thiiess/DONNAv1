@@ -193,7 +193,7 @@ struct RoutineEditorSheet: View {
                 .minimumScaleFactor(0.5)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .foregroundStyle(isOn ? DS.Colors.onAccent : DS.Colors.warmAccent)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(isOn ? DS.Colors.warmAccent : DS.Colors.warmAccent.opacity(0.15), in: Circle())
                 .contentShape(Circle())
         }

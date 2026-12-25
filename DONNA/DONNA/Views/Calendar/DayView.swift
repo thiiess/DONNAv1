@@ -30,7 +30,10 @@ struct DayView: View {
     }
     private let endHour = 23
     private let hourHeight: CGFloat = 64
-    private let timeLabelWidth: CGFloat = 44
+    /// Grows with the text, so „15:00" stays whole (R3-20).
+    private var timeLabelWidth: CGFloat {
+        typeSize.isAccessibilitySize ? 76 : typeSize >= .xxLarge ? 56 : 44
+    }
 
     private var totalHeight: CGFloat {
         CGFloat(endHour - startHour + 1) * hourHeight
@@ -163,8 +166,8 @@ struct DayView: View {
             ScrollView {
                 HStack(alignment: .top, spacing: 0) {
                     timeLabels
-                        // Largest text: „15:00" stays whole in its narrow column.
-                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        // Largest text: „15:00" stays whole in its column, which grows with it.
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .frame(width: timeLabelWidth)
 
                     ZStack(alignment: .topLeading) {

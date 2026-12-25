@@ -137,10 +137,11 @@ struct ChatView: View {
                         .symbolEffect(.variableColor.iterative, isActive: speech.isListening)
                         .foregroundStyle(speech.isListening ? DS.Colors.warmAccent : DS.Colors.textSecondary)
                         .frame(width: 32, height: 32)
+                        // The picture stays 32 pt, the touch area is 44 pt (R3-21).
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.bottom, 4)
                 .disabled(isComposerLocked)
                 .help(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
                 .accessibilityLabel(speech.isListening ? "Aufnahme beenden" : "Sprechen statt tippen")
@@ -152,11 +153,11 @@ struct ChatView: View {
                         .foregroundStyle(canSend ? DS.Colors.onAccent : DS.Colors.textTertiary)
                         .frame(width: 32, height: 32)
                         .background(canSend ? DS.Colors.warmAccent : DS.Colors.backgroundSecondary, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
-                .padding(.trailing, 6)
-                .padding(.bottom, 4)
                 .accessibilityLabel("Senden")
             }
             .background(DS.Colors.backgroundTertiary, in: RoundedRectangle(cornerRadius: 20))
@@ -205,7 +206,7 @@ struct ChatView: View {
             Spacer()
             Button(action: close) {
                 Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Colors.textTertiary)
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(closeLabel)
@@ -294,12 +295,20 @@ struct ChatView: View {
         let allMessages = (try? modelContext.fetch(FetchDescriptor<ChatMessage>(sortBy: [SortDescriptor(\.timestamp)]))) ?? []
         // Error notices are stored as assistant messages; feeding them back to Gemini as
         // model turns would teach it to answer with error text, so they stay out of the history.
-        let history = Array(allMessages.filter { !Self.isErrorNotice($0) && $0.tabRaw == nil }.suffix(30))
+        var history = Array(allMessages.filter { !Self.isErrorNotice($0) && $0.tabRaw == nil }.suffix(30))
 
-        _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: orchestrator.staysLocal(text)))
+        // „Nochmal versuchen": the sentence is already in the chat, it is only sent again.
+        let input: String
+        if let again = orchestrator.retry(for: text) {
+            input = again
+            if let last = history.last, last.role == .user, last.content == again { history.removeLast() }
+        } else {
+            input = text
+            _ = CommandHandler(modelContext: modelContext).execute(.postUserMessage(content: text, isLocalOnly: orchestrator.staysLocal(text)))
+        }
 
         session.sendTask = Swift.Task { @MainActor in
-            await orchestrator.process(userInput: text, conversationHistory: history)
+            await orchestrator.process(userInput: input, conversationHistory: history)
             persistAssistantResponse(orchestrator: orchestrator)
             session.isSending = false
             session.sendTask = nil
@@ -307,7 +316,7 @@ struct ChatView: View {
     }
 
     private static let errorNoticePrefixes = [
-        "Serverfehler", "DONNA ist", "Netzwerkfehler", "API-Schlüssel", "Ungültige"
+        "Serverfehler", "DONNA ist", "Netzwerkfehler", "API-Schlüssel", "Ungültige", "Gerade erreiche ich", "Gerade ist kein Internet"
     ]
 
     private static func isErrorNotice(_ message: ChatMessage) -> Bool {
