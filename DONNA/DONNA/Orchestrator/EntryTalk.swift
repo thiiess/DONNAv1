@@ -26,6 +26,14 @@ enum EntryTalk {
         "erledigt", "fertig", "abhak", "geschafft", "verläng", "verkürz", "auslassen", "überspring", "findet nicht statt", "nach hinten", "nach vorn",
         "fängt", "beginnt",
     ]
+    /// „das lernen auf 15 uhr schieben", „leg das gym auf morgen", „pack den zahnarzt auf freitag":
+    /// moving with an everyday verb (run 3, R3-04). „leg einen termin an" stays new.
+    static func isMove(_ t: String) -> Bool {
+        t.firstMatch(of: /\b(schieb\w*|leg|lege|legen|pack|packe|packen|setz|setze|setzen|tu|tun|rück|rücke|rücken)\b/) != nil
+            && t.firstMatch(of: /\bauf\b/) != nil
+            && t.firstMatch(of: /\b(an|ein)\s*[.!]?$/) == nil
+            && t.firstMatch(of: /\b(einen?|neue[nrs]?)\b/) == nil
+    }
     private static let newEntryStarts = ["termin ", "neu", "trag", "erinner", "aufgabe ", "erstell", "leg ", "plane ", "jeden "]
 
     static func mentionedEntry(in text: String, modelContext: ModelContext, now: Date = Date()) -> Entry? {
@@ -46,8 +54,8 @@ enum EntryTalk {
     /// meaningful words wins; a word that fits another entry, or two that fit equally, mean asking.
     static func find(in text: String, modelContext: ModelContext, now: Date = Date()) -> Found? {
         let t = text.lowercased()
-        guard !t.hasSuffix("?"), !newEntryStarts.contains(where: { t.hasPrefix($0) }) else { return nil }
-        guard changeWords.contains(where: { t.contains($0) }) || t.firstMatch(of: /\bsag\b.*\bab\b/) != nil else { return nil }
+        guard !t.hasSuffix("?"), isMove(t) || !newEntryStarts.contains(where: { t.hasPrefix($0) }) else { return nil }
+        guard changeWords.contains(where: { t.contains($0) }) || isMove(t) || t.firstMatch(of: /\bsag\b.*\bab\b/) != nil else { return nil }
 
         // Events first and soonest first: at equal fit the next one comes first.
         var entries: [(entry: Entry, title: String, series: UUID?)] = []
@@ -162,6 +170,7 @@ enum EntryTalk {
     ich du er sie es wir ihr mir mich dir dich uns kannst könntest kann können würdest würde soll sollte sollst muss musst darf will möchte \
     für von vom auf mit bei beim zum zur fürs ins im am um an aus ab bis nach vor über unter statt anstatt gegen zu zwischen \
     ist sind war waren wird werden hat haben habe hab sein bin gibt geht gehen machen mach mache tu tun nimm nehmen trag leg lege schieb setz sag sage sagen \
+    schiebe schieben legen packen pack packe setze setzen rück rücke rücken tauschen tausch verschoben geschoben gelegt gepackt gesetzt \
     heute morgen übermorgen gestern montag dienstag mittwoch donnerstag freitag samstag sonnabend sonntag \
     januar februar märz april mai juni juli august september oktober november dezember \
     uhr stunde stunden minute minuten min std halbe halben halb viertel tag tage tagen woche wochen monat abend abends morgens mittag mittags \
@@ -247,16 +256,20 @@ enum EntryTalk {
     /// „verschieb das lernen auf morgen" when the routine has no open entry today any more:
     /// said on the device, instead of handing the sentence to a model that cannot do more.
     static func nothingToday(_ change: EntryChange, for subject: ChatSubject, modelContext: ModelContext, now: Date = Date()) -> String? {
-        guard subject.kind == .routine, change.action != .delete, change.action != .rename, change.action != .other,
-              change.action != .move || change.day != nil || change.shiftMinutes != nil,
+        guard subject.kind == .routine, change.action != .delete || change.day != nil, change.action != .rename, change.action != .other,
+              change.action != .move || change.day != nil || change.shiftMinutes != nil || (change.sourceDay != nil && change.hour != nil),
               let routine = ((try? modelContext.fetch(FetchDescriptor<Routine>())) ?? []).first(where: { $0.id == subject.id }) else { return nil }
         let cal = Calendar.current
-        guard !routine.occurrences.contains(where: { $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: now) }) else { return nil }
+        let leaving = change.action == .delete || change.action == .skip
+        let onDay = leaving ? change.day ?? now : change.action == .move ? change.sourceDay ?? now : now
+        guard !routine.occurrences.contains(where: { $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: onDay) }) else { return nil }
         let next = routine.occurrences.filter { $0.status == .scheduled && $0.scheduledDate > now }.min { $0.scheduledDate < $1.scheduledDate }
         let when = next.map { occ in
             " Als Nächstes steht es am \(day(occ.scheduledDate))\(NotificationPlanner.hasTime(occ) ? " um \(clock(occ.scheduledDate)) Uhr" : "") an."
         } ?? ""
-        return "„\(routine.title)“ steht heute nicht mehr offen im Plan, da gibt es nichts zu verschieben.\(when)"
+        let phrase = dayPhrase(onDay, now: now)
+        if leaving { return "„\(routine.title)“ steht \(phrase) nicht offen im Plan, da gibt es nichts auszulassen. Die Routine selbst bleibt.\(when)" }
+        return "„\(routine.title)“ steht \(phrase) nicht mehr offen im Plan, da gibt es nichts zu verschieben.\(when)"
     }
 
     // MARK: - Proposal
@@ -354,15 +367,22 @@ enum EntryTalk {
 
     private static func proposal(_ c: EntryChange, routine: Routine, now: Date) -> Proposal? {
         let cal = Calendar.current
-        let today = routine.occurrences.first { $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: now) }
+        // „das lernen heute auf 15 uhr": the entry of the day said before „auf" (run 3, R3-04).
+        let onDay = c.action == .move ? c.sourceDay ?? now : c.day ?? now
+        let today = routine.occurrences.first { $0.status == .scheduled && cal.isDate($0.scheduledDate, inSameDayAs: onDay) }
         let id = routine.id.uuidString
         switch c.action {
+        case .delete where c.day == nil:
+            // Only a sentence without a day deletes the routine, and the card says what is lost (run 3, R3-03).
+            return make("Routine „\(routine.title)“ ganz löschen? Damit sind alle geplanten Tage und der bisherige Verlauf weg. Nur für einen Tag geht es mit „\(routine.title) heute auslassen“.",
+                        ["type": "deleteRoutine", "routineID": id])
         case .delete:
-            return make("Routine „\(routine.title)“ mit ihrem Verlauf löschen?", ["type": "deleteRoutine", "routineID": id])
+            // „lösch das laufen heute": that day only, the routine stays.
+            return today.flatMap { make("„\(routine.title)“ \(dayPhrase(onDay, now: now)) auslassen? Die Routine selbst bleibt.", ["type": "skipOccurrence", "occurrenceID": $0.id.uuidString]) }
         case .complete:
             return today.flatMap { make("„\(routine.title)“ für heute als erledigt markieren?", ["type": "completeOccurrence", "occurrenceID": $0.id.uuidString]) }
         case .skip:
-            return today.flatMap { make("„\(routine.title)“ heute auslassen?", ["type": "skipOccurrence", "occurrenceID": $0.id.uuidString]) }
+            return today.flatMap { make("„\(routine.title)“ \(dayPhrase(onDay, now: now)) auslassen?", ["type": "skipOccurrence", "occurrenceID": $0.id.uuidString]) }
         case .other:
             return nil
         case .rename:
@@ -378,7 +398,7 @@ enum EntryTalk {
                     "startHour": cal.component(.hour, from: start), "startMinute": cal.component(.minute, from: start),
                 ])
             }
-            if c.day != nil || c.shiftMinutes != nil {
+            if c.day != nil || c.shiftMinutes != nil || (c.sourceDay != nil && c.hour != nil) {
                 // A day or „eine Stunde später" is about today's entry, not about the routine.
                 guard let today, NotificationPlanner.hasTime(today) || c.hour != nil, let start = moved(today.scheduledDate, by: c) else { return nil }
                 if c.hour == nil, let already = alreadyPlanned(routine, on: start, besides: today) {
@@ -437,6 +457,14 @@ enum EntryTalk {
         let hour = c.hour ?? cal.component(.hour, from: date)
         let minute = c.hour != nil ? c.minute ?? 0 : cal.component(.minute, from: date)
         return cal.date(bySettingHour: hour, minute: minute, second: 0, of: c.day ?? date)
+    }
+
+    /// „heute", „morgen", „am Freitag, 8. Januar".
+    static func dayPhrase(_ date: Date, now: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: now) { return "heute" }
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return "morgen" }
+        return "am \(day(date))"
     }
 
     private static func day(_ date: Date) -> String { date.formatted(style.weekday(.wide).day().month(.wide)) }

@@ -3,7 +3,11 @@ import Foundation
 /// Which days a German sentence names. The device works dates out itself: a model once
 /// called Saturday „Freitag, 19. Dezember".
 enum DayWords {
-    struct Hit: Equatable { let day: Date; let isWeekday: Bool; let position: Int }
+    struct Hit: Equatable {
+        let day: Date; let isWeekday: Bool; let position: Int
+        /// „Dienstag nächste Woche": the week is said, so the day is certain (run 3, R3-02).
+        var weekSaid = false
+    }
 
     private static let names: [(String, Int)] = [("montag", 2), ("dienstag", 3), ("mittwoch", 4), ("donnerstag", 5), ("freitag", 6), ("samstag", 7), ("sonnabend", 7), ("sonntag", 1)]
     private static let months = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"]
@@ -14,9 +18,9 @@ enum DayWords {
         let today = cal.startOfDay(for: now)
         let t = text.lowercased()
         var found: [Hit] = []
-        func add(_ day: Date?, _ range: Range<String.Index>, weekday: Bool = false) {
+        func add(_ day: Date?, _ range: Range<String.Index>, weekday: Bool = false, weekSaid: Bool = false) {
             guard let day else { return }
-            found.append(Hit(day: day, isWeekday: weekday, position: t.distance(from: t.startIndex, to: range.lowerBound)))
+            found.append(Hit(day: day, isWeekday: weekday, position: t.distance(from: t.startIndex, to: range.lowerBound), weekSaid: weekSaid))
         }
         func plus(_ n: Int) -> Date? { cal.date(byAdding: .day, value: n, to: today) }
         func dated(_ day: Int, _ month: Int, _ year: Int? = nil) -> Date? { date(day: day, month: month, year: year, now: now) }
@@ -41,11 +45,33 @@ enum DayWords {
                 let after = range.upperBound == t.endIndex ? nil : t[range.upperBound]
                 guard before?.isLetter != true, after?.isLetter != true, before?.isNumber != true else { continue }
                 if name == "so", !isSunday(t, at: range) { continue }
+                if let weeks = weeksAhead(t, around: range) {
+                    add(self.weekday(weekday, weeksAhead: weeks, now: now), range, weekday: true, weekSaid: true)
+                    continue
+                }
                 let ahead = (weekday - cal.component(.weekday, from: today) + 7) % 7
                 add(plus(ahead == 0 ? 7 : ahead), range, weekday: true)
             }
         }
         return found.sorted { $0.position < $1.position }
+    }
+
+    /// „dienstag nächste woche", „nächste woche dienstag", „am dienstag in der übernächsten woche":
+    /// how many calendar weeks ahead the weekday at `range` lies. nil = no week is said next to it.
+    static func weeksAhead(_ t: String, around range: Range<String.Index>) -> Int? {
+        let before = t[..<range.lowerBound], after = t[range.upperBound...]
+        if let m = after.firstMatch(of: /^\s+(?:in\s+der\s+|der\s+)?(über)?nächste[nr]?\s+woche\b/) { return m.1 == nil ? 1 : 2 }
+        if let m = before.firstMatch(of: /(über)?nächste[nr]?\s+woche\s+(?:am\s+|den\s+)?$/) { return m.1 == nil ? 1 : 2 }
+        return nil
+    }
+
+    /// The weekday (1 = Sunday) in the calendar week `weeksAhead` weeks after this one (weeks start on Monday).
+    static func weekday(_ weekday: Int, weeksAhead: Int, now: Date = Date()) -> Date? {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let fromMonday = (cal.component(.weekday, from: today) + 5) % 7
+        let target = (weekday + 5) % 7
+        return cal.date(byAdding: .day, value: 7 * weeksAhead - fromMonday + target, to: today)
     }
 
     /// A day that exists, and only then: Calendar would turn the 31.2. into the 3.3. (run 2, R2-01).
@@ -124,6 +150,7 @@ enum DayWords {
         let cal = Calendar.current
         guard let meant = single(in: text, now: now), !cal.isDate(meant, inSameDayAs: proposed) else { return nil }
         let hit = hits(in: text, now: now).first
+        if hit?.weekSaid == true { return meant }
         // „Freitag in einer Woche", „nächsten Freitag", or Friday said on a Friday: the weekday is all that is certain.
         if hit?.isWeekday == true, cal.component(.weekday, from: proposed) == cal.component(.weekday, from: meant),
            proposed >= cal.startOfDay(for: now),

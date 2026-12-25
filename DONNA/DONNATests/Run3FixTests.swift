@@ -1,0 +1,200 @@
+import XCTest
+import SwiftData
+@testable import DONNA
+
+// Fixes after run 3 (docs/usertests/run-3.md). Every language fix: the sentence of the run,
+// three new phrasings, and three sentences that must not be caught. Clock: Monday 4.1.2027.
+@MainActor
+final class Run3FixTests: XCTestCase {
+    private var container: ModelContainer!
+    private var context: ModelContext!
+    private var defaults: UserDefaults!
+    private let cal = Calendar.current
+    private var now = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 12, minute: 0))!
+    private var handler: CommandHandler { CommandHandler(modelContext: context, now: { [now] in now }) }
+    private func all<T: PersistentModel>(_ type: T.Type) -> [T] { (try? context.fetch(FetchDescriptor<T>())) ?? [] }
+    private func chat() -> InteractionOrchestrator {
+        InteractionOrchestrator(modelContext: context, persistsCheckIn: false, now: { [now] in now })
+    }
+    private func at(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        cal.date(bySettingHour: hour, minute: minute, second: 0, of: cal.date(byAdding: .day, value: offset, to: now)!)!
+    }
+    private func day(_ d: Int) -> Date { cal.date(from: DateComponents(year: 2027, month: 1, day: d))! }
+    private func json(_ chat: InteractionOrchestrator) -> [String: Any] {
+        (chat.pendingProposalJSON.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }) ?? [:]
+    }
+
+    override func setUp() async throws {
+        let schema = Schema([
+            DONNATask.self, CalendarEvent.self, Routine.self, RoutineOccurrence.self,
+            SleepWindow.self, Preference.self, LearnedProfile.self, ChatMessage.self, ContextMode.self,
+        ])
+        container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        context = container.mainContext
+        defaults = UserDefaults(suiteName: "run3fix-\(UUID().uuidString)")
+        DONNAUndoManager.shared.clear()
+        AppRouter.shared.subject = nil
+        try XCTSkipIf(ModelNetworkGate.isOpen, "eval run: these tests must never reach Gemini")
+        _ = handler.execute(.setSleepWindow(bedtime: at(0, 23), wakeTime: at(0, 7)))
+    }
+
+    @discardableResult
+    private func routine(_ title: String, hour: Int, minutes: Int = 30, category: RoutineCategory = .custom) -> Routine {
+        _ = handler.execute(.createRoutine(definition: RoutineDefinition(
+            title: title, frequency: .daily, preferredTimeOfDay: at(0, hour), durationMinutes: minutes,
+            category: category, startDate: at(0, 0))))
+        DONNAUndoManager.shared.clear()
+        return all(Routine.self).first { $0.title == title }!
+    }
+
+    // MARK: - R3-02: „dienstag nächste woche"
+
+    func testNextWeekWeekdayIsNextWeekAndNeverInTheTitle() async {
+        let cases: [(String, String, Int)] = [
+            ("zahnarzt nächste woche dienstag 16:30", "Zahnarzt", 12),
+            ("friseur am freitag nächste woche 10 uhr", "Friseur", 15),
+            ("kino übernächste woche mittwoch 20 uhr", "Kino", 20),
+            ("physio nächsten dienstag 9 uhr", "Physio", 5),
+        ]
+        for (sentence, title, wanted) in cases {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(chat.phase, .awaitingConsent, sentence)
+            let data = json(chat)
+            XCTAssertEqual(data["title"] as? String, title, sentence)
+            XCTAssertEqual(data["date"] as? String, DateFormatter.isoDate.string(from: day(wanted)), sentence)
+        }
+    }
+
+    func testNextWeekIsNotReadWhereItIsNotSaid() {
+        // Without the week the weekday is the coming one.
+        XCTAssertEqual(SimpleEntry.read("zahnarzt am dienstag 16:30", now: now)?.items.first, .event("Zahnarzt", at(1, 16, 30), at(1, 17, 30)))
+        // The week is said elsewhere in the sentence: only the weekday next to it moves.
+        let hits = DayWords.hits(in: "dienstag und nächste woche mittwoch", now: now)
+        XCTAssertEqual(hits.map(\.day), [day(5), day(13)])
+        XCTAssertEqual(DayWords.hits(in: "am dienstag, nächste woche ist urlaub", now: now).map(\.day), [day(5)])
+        // „nächste woche" alone is no day and no title.
+        XCTAssertNil(SimpleEntry.read("zahnarzt nächste woche 16:30", now: now))
+    }
+
+    // MARK: - R3-03: „lösch das laufen heute"
+
+    func testDeletingARoutineWithADayOnlyLeavesOutThatDay() async {
+        let laufen = routine("Laufen", hour: 18)
+        for (sentence, dayOffset) in [("lösch das laufen heute", 0), ("lösch das laufen morgen", 1), ("streich laufen heute", 0), ("das laufen heute bitte löschen", 0)] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(chat.phase, .awaitingConsent, sentence)
+            XCTAssertEqual(json(chat)["type"] as? String, "skipOccurrence", sentence)
+            let occ = laufen.occurrences.first { $0.id.uuidString == json(chat)["occurrenceID"] as? String }
+            XCTAssertTrue(occ.map { cal.isDate($0.scheduledDate, inSameDayAs: at(dayOffset, 0)) } == true, sentence)
+            XCTAssertFalse(chat.currentProposal?.contains("Verlauf") == true, sentence)
+        }
+        let chat = chat()
+        await chat.process(userInput: "lösch das laufen heute")
+        chat.confirm()
+        XCTAssertEqual(all(Routine.self).count, 1, "the routine stays")
+    }
+
+    func testDeletingTheWholeRoutineNeedsASentenceWithoutADay() async {
+        routine("Laufen", hour: 18)
+        _ = handler.execute(.createEvent(title: "Zahnarzt", start: at(0, 16), end: at(0, 17), locked: false, notes: nil))
+        // Without a day: the routine, and the card says what is lost.
+        let whole = chat()
+        await whole.process(userInput: "lösch die routine laufen")
+        XCTAssertEqual(json(whole)["type"] as? String, "deleteRoutine")
+        XCTAssertTrue(whole.currentProposal?.contains("ganz löschen") == true, whole.currentProposal ?? "")
+        XCTAssertTrue(whole.currentProposal?.contains("Verlauf") == true)
+        // Not to be caught: a no, and an appointment named with a day.
+        let no = chat()
+        await no.process(userInput: "laufen heute bitte nicht löschen")
+        XCTAssertNotEqual(json(no)["type"] as? String, "skipOccurrence")
+        XCTAssertNotEqual(json(no)["type"] as? String, "deleteRoutine")
+        let event = chat()
+        await event.process(userInput: "lösch den zahnarzt heute")
+        XCTAssertEqual(json(event)["type"] as? String, "deleteEvent")
+    }
+
+    // MARK: - R3-04: „auf 15 uhr schieben"
+
+    func testMovingVerbsNeverLandInTheTitle() async {
+        now = at(0, 14, 5)
+        let lernen = routine("Lernen", hour: 14, minutes: 120, category: .learning)
+        let todayID = lernen.occurrences.first { cal.isDate($0.scheduledDate, inSameDayAs: now) }?.id.uuidString
+        for (sentence, hour) in [("kannst du das lernen heute auf 15 uhr schieben", 15), ("leg das lernen heute auf 16 uhr", 16),
+                                 ("pack das lernen heute auf 17 uhr", 17), ("das lernen heute auf 18 uhr legen", 18)] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(chat.phase, .awaitingConsent, sentence)
+            let data = json(chat)
+            XCTAssertEqual(data["type"] as? String, "moveOccurrence", sentence)
+            XCTAssertEqual(data["occurrenceID"] as? String, todayID, sentence)
+            XCTAssertEqual(data["startHour"] as? Int, hour, sentence)
+            for verb in ["Schieben", "Leg", "Pack", "Legen"] { XCTAssertFalse(chat.currentProposal?.contains(verb) == true, sentence) }
+        }
+    }
+
+    func testNewEntriesAreNotTakenForMoves() {
+        XCTAssertFalse(EntryTalk.isMove("leg mir einen neuen termin auf freitag an"))
+        XCTAssertFalse(EntryTalk.isMove("trag kino freitag 20 uhr ein"))
+        XCTAssertFalse(EntryTalk.isMove("packen für den urlaub morgen 10 uhr"))
+        // Nothing to move: the verb never becomes part of a new title.
+        XCTAssertNil(SimpleEntry.read("zahnarzt auf freitag 10 uhr schieben", now: now))
+    }
+
+    // MARK: - R3-07: a reminder for a task that is already open
+
+    func testReminderForAnOpenTaskChangesThatTask() async {
+        _ = handler.execute(.createTask(title: "Steuerunterlagen sortieren", dueDate: at(2, 18), priority: .none, dueTimeIncluded: true))
+        let id = all(DONNATask.self).first!.id.uuidString
+        for (sentence, dayOffset, hour) in [("kannst du mich morgen um 18 uhr an die steuer erinnern", 1, 18), ("erinner mich morgen um 18 uhr an die steuer", 1, 18),
+                                            ("erinnere mich heute um 21 uhr an die steuerunterlagen", 0, 21), ("bitte erinner mich am freitag um 10 uhr an steuer", 4, 10)] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(chat.phase, .awaitingConsent, sentence)
+            let data = json(chat)
+            XCTAssertEqual(data["type"] as? String, "updateTask", sentence)
+            XCTAssertEqual(data["taskID"] as? String, id, sentence)
+            XCTAssertEqual(data["dueDate"] as? String, DateFormatter.isoDate.string(from: at(dayOffset, 0)), sentence)
+            XCTAssertEqual(data["dueHour"] as? Int, hour, sentence)
+        }
+        let chat = chat()
+        await chat.process(userInput: "erinner mich morgen um 18 uhr an die steuer")
+        chat.confirm()
+        XCTAssertEqual(all(DONNATask.self).count, 1, "no second task")
+    }
+
+    func testReminderForSomethingElseIsANewTask() async {
+        _ = handler.execute(.createTask(title: "Steuerunterlagen sortieren", dueDate: at(2, 18), priority: .none, dueTimeIncluded: true))
+        _ = handler.execute(.createTask(title: "Miete", dueDate: nil, priority: .none))
+        _ = handler.execute(.completeTask(id: all(DONNATask.self).first { $0.title == "Miete" }!.id))
+        for sentence in ["erinner mich morgen um 9 an den anruf bei oma", "erinner mich morgen um 18 uhr an die miete", "erinner mich morgen um 8 uhr an die blumen"] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            XCTAssertEqual(json(chat)["type"] as? String, "createTask", sentence)
+        }
+    }
+
+    // MARK: - R3-17: „was hab ich verpasst?"
+
+    func testMissedIsAnsweredOnTheDeviceWithWhatIsOpen() async {
+        _ = handler.execute(.createTask(title: "Steuer", dueDate: at(-3, 18), priority: .none, dueTimeIncluded: true))
+        _ = handler.execute(.createEvent(title: "Arbeit", start: at(0, 14), end: at(0, 17), locked: false, notes: nil))
+        routine("Lesen", hour: 9)
+        for sentence in ["wieder fit, was hab ich verpasst?", "hab ich was verpasst?", "was ist liegen geblieben?", "was habe ich in der zeit verpasst"] {
+            let chat = chat()
+            await chat.process(userInput: sentence)
+            let text = chat.lastAssistantMessage ?? ""
+            XCTAssertEqual(chat.phase, .idle, sentence)
+            XCTAssertTrue(text.contains("Steuer"), text)
+            XCTAssertTrue(text.contains("Arbeit"), text)
+            XCTAssertTrue(text.contains("Vorschlag"), text)
+            XCTAssertFalse(text.contains("Lesen"), "missed routines are not listed: \(text)")
+            XCTAssertNil(text.range(of: #"\d+\s+(Tag|Aufgabe|Routine|Termin)"#, options: .regularExpression), text)
+            XCTAssertTrue(chat.lastReplyIsLocalOnly)
+        }
+        for sentence in ["ich hab den bus verpasst", "hab das gym verpasst, leg es auf morgen", "nicht vergessen: steuer machen"] {
+            XCTAssertFalse(MissedAnswer.isQuestion(sentence), sentence)
+        }
+    }
+}

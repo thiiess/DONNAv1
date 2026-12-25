@@ -190,6 +190,24 @@ enum SimpleEntry {
             if let day = day(next, previous: nil, next: i + 2 < tokens.count ? tokens[i + 2] : nil, today: today) { return (.deadline(day), 2) }
             return (.unclear, 1)
         }
+        // „dienstag nächste woche", „nächste woche dienstag": the day of that week, and none of these
+        // words in the title (run 3, R3-02). „nächste woche" without a day is not one day.
+        let weekWords: Set<String> = ["nächste", "nächsten", "übernächste", "übernächsten"]
+        if let n = weekdays[w] ?? (previous == "am" ? shortDays[w] : nil), let next, weekWords.contains(next),
+           i + 2 < tokens.count, tokens[i + 2] == "woche", let date = DayWords.weekday(n, weeksAhead: next.hasPrefix("über") ? 2 : 1, now: today) {
+            return (.day(date), 3)
+        }
+        if weekWords.contains(w), next == "woche" {
+            var j = i + 2
+            if j < tokens.count, tokens[j] == "am" { j += 1 }
+            if j < tokens.count, let n = weekdays[tokens[j]] ?? shortDays[tokens[j]],
+               let date = DayWords.weekday(n, weeksAhead: w.hasPrefix("über") ? 2 : 1, now: today) {
+                return (.day(date), j - i + 1)
+            }
+            return (.unclear, 2)
+        }
+        // „nächsten dienstag", „kommenden freitag": the coming one, the word itself is no title.
+        if ["nächsten", "kommenden", "diesen"].contains(w), let next, weekdays[next] != nil { return (.skip, 1) }
         if let day = day(w, previous: previous, next: next, today: today) { return (.day(day), 1) }
         let afterDay = previous.map { day($0, previous: nil, next: w, today: today) != nil || $0 == "um" } ?? false
         if let time = clock(w, afterDay: afterDay) { return (time, 1) }
@@ -252,6 +270,7 @@ enum SimpleEntry {
     static let blocked: Set<String> = Set("""
     was wie wann wo wer warum welche welcher welches wieso weshalb kannst könntest kann könnte sag zeig zeige gib erzähl erklär hilf helfen \
     verschieb verschiebe verschieben verleg verlege verlegen lösch lösche löschen streich streiche absagen sag ab abgesagt fällt entfällt \
+    schieb schiebe schieben legen lege packen packe setzen setze rücken rücke tauschen \
     ändere ändern änder mach mache machen trag erinner erinnere erinnern \
     nicht kein keine keinen keiner keins statt stattdessen dafür aber sondern oder doch lieber vielleicht ungefähr etwa circa ca glaube glaub denke wohl eventuell evtl \
     ich du mir mich dir dich wir uns er sie es man bin bist ist sind war hab habe hast hat haben will willst möchte möchtest muss musst soll sollte würde \

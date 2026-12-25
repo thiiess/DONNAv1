@@ -39,6 +39,7 @@ enum RoutineTalk {
         let t = text.lowercased()
         guard !t.hasSuffix("?"), DayWords.start(in: text, now: now) == nil, let day = DayWords.single(in: text, now: now),
               t.firstMatch(of: /\b(nicht|keine?n?|neue?n?|fällt|auslassen|erinner\w*|lösch\w*|verschieb\w*|verleg\w*|überspring\w*|termin|aufgabe)\b/) == nil,
+              !EntryTalk.isMove(t),
               let routine = mentioned(in: text, modelContext: modelContext) else { return nil }
         let rest = EntryTalk.withoutTitle(text, routine.title)
         guard let (hour, minute, minutes) = clock(in: rest) else { return nil }

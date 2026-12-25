@@ -58,3 +58,35 @@ enum ReminderTalk {
         return (ProposalDraft(json: json, now: now)?.summary ?? title, json)
     }
 }
+
+import SwiftData
+
+extension ReminderTalk {
+    /// „erinner mich morgen um 18 uhr an die steuer" while „Steuerunterlagen sortieren" is open:
+    /// a reminder for that task, never a second one (run 3, R3-07). nil = no open task fits.
+    /// An empty json means the task is already there at that time: only a sentence.
+    @MainActor
+    static func forOpenTask(_ json: String, modelContext: ModelContext, now: Date = Date()) -> (text: String, json: String)? {
+        guard let data = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let title = data["title"] as? String, let dayText = data["dueDate"] as? String,
+              let day = DateFormatter.isoDate.date(from: dayText), let hour = data["dueHour"] as? Int else { return nil }
+        let minute = data["dueMinute"] as? Int ?? 0
+        let words = EntryTalk.meaningfulWords(in: title.lowercased())
+        guard !words.isEmpty else { return nil }
+        let fitting = ((try? modelContext.fetch(FetchDescriptor<DONNATask>())) ?? []).filter { task in
+            guard task.status == .open else { return false }
+            let own = EntryTalk.meaningfulWords(in: task.title.lowercased(), keepAll: true)
+            return words.allSatisfy { w in own.contains { EntryTalk.fits(w, $0) } }
+        }
+        guard let task = fitting.min(by: { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }) else { return nil }
+        let cal = Calendar.current
+        guard let due = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day) else { return nil }
+        let when = "\(EntryTalk.dayPhrase(due, now: now)) um \(String(format: "%02d:%02d", hour, minute)) Uhr"
+        if task.dueTimeIncluded, task.dueDate == due {
+            return ("„\(task.title)“ steht schon für \(when) drin. Die Erinnerung kommt eine halbe Stunde vorher.", "")
+        }
+        let update = SimpleEntry.encode(["type": "updateTask", "taskID": task.id.uuidString, "title": task.title,
+                                         "dueDate": dayText, "dueHour": hour, "dueMinute": minute])
+        return ("„\(task.title)“ steht schon in deinen Aufgaben. Soll ich sie auf \(when) legen, damit die Erinnerung dann kommt?", update)
+    }
+}

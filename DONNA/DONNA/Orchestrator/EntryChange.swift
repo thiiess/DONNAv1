@@ -17,6 +17,14 @@ struct EntryChange: Equatable {
     var title: String? = nil
     /// „fängt erst um 23 an": only the start moves, the end stays (R2-06).
     var keepsEnd = false
+    /// „das lernen heute auf 15 uhr": the day the entry is on now, said before „auf" (run 3, R3-04).
+    var sourceDay: Date? = nil
+
+    /// What changes; `sourceDay` only says where the entry is now.
+    static func == (a: EntryChange, b: EntryChange) -> Bool {
+        a.action == b.action && a.day == b.day && a.hour == b.hour && a.minute == b.minute && a.shiftMinutes == b.shiftMinutes
+            && a.durationMinutes == b.durationMinutes && a.title == b.title && a.keepsEnd == b.keepsEnd
+    }
 
     // MARK: - Rules
 
@@ -31,11 +39,12 @@ struct EntryChange: Equatable {
         if let m = text.firstMatch(of: /(?i)(?:umbenennen|nenn\w*|benenn\w*|heißt jetzt|heißt).*?[„"“'»](.+?)[“"”'«]/) {
             return EntryChange(action: .rename, title: String(m.1).trimmingCharacters(in: .whitespaces))
         }
+        // „lösch das laufen heute": with a day it is about that day only (run 3, R3-03).
         if has("lösch", "absag", "streich", "entfern", "fällt aus", "findet nicht statt") || t.firstMatch(of: /\bsag\b.*\bab\b/) != nil {
-            return EntryChange(action: .delete)
+            return EntryChange(action: .delete, day: day(in: t, entryStart: nil, now: now, cal: cal))
         }
         if has("überspring", "auslassen", "heute nicht", "ausfallen lassen") || t.firstMatch(of: /\blass\b.*\baus(fallen)?\b/) != nil {
-            return EntryChange(action: .skip)
+            return EntryChange(action: .skip, day: day(in: t, entryStart: nil, now: now, cal: cal))
         }
         if has("erledigt", "fertig", "abhak", "hak ", "geschafft", "ist gemacht", "habe ich gemacht", "hab ich gemacht") {
             return EntryChange(action: .complete)
@@ -64,6 +73,9 @@ struct EntryChange: Equatable {
             return change
         }
         change.day = day(in: target, entryStart: entryStart, now: now, cal: cal)
+        if let r = t.range(of: " auf ", options: .backwards) {
+            change.sourceDay = day(in: String(t[..<r.lowerBound]), entryStart: nil, now: now, cal: cal)
+        }
         // „10-14", „17:30 bis 19 Uhr": start and length (R2-04).
         if let span = span(in: target) {
             change.hour = span.hour; change.minute = span.minute; change.durationMinutes = span.minutes

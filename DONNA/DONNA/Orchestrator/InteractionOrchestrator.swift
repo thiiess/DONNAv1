@@ -302,6 +302,16 @@ final class InteractionOrchestrator {
         // „erinner mich morgen um 9 an …", also in the polite form: a task with a time (before run 3).
         if AppRouter.shared.subject == nil,
            let reminder = ReminderTalk.read(userInput, now: now()) ?? Politeness.unwrapped(userInput).flatMap({ ReminderTalk.read($0, now: now()) }) {
+            // An open task with the same name gets the reminder, no second task (run 3, R3-07).
+            if let existing = ReminderTalk.forOpenTask(reminder.json, modelContext: modelContext, now: now()) {
+                guard !existing.json.isEmpty else {
+                    lastAssistantMessage = existing.text
+                    lastReplyIsLocalOnly = true
+                    phase = .idle
+                    return
+                }
+                return offer(existing.text, existing.json)
+            }
             return offer(reminder.text, reminder.json)
         }
 
@@ -338,6 +348,16 @@ final class InteractionOrchestrator {
                 return offer(items: reading.items.map(SimpleEntry.json), unread: [])
             }
             if case .task(let text, let json)? = TaskTalk.read(plain, now: now()) { return offer(text, json) }
+        }
+
+        // „was hab ich verpasst?": what is still open, from the device (run 3, R3-17).
+        if MissedAnswer.isQuestion(userInput) {
+            let reply = MissedAnswer.answer(modelContext: modelContext, now: now())
+            lastAssistantMessage = reply.text
+            quickReplies = reply.quickReplies
+            lastReplyIsLocalOnly = true
+            phase = .idle
+            return
         }
 
         // What DONNA remembers is answered from the device, like the overviews.
@@ -727,7 +747,7 @@ final class InteractionOrchestrator {
         if RoutineTalk.change(in: text, modelContext: modelContext, now: now()) != nil || RoutineTalk.once(in: text, modelContext: modelContext, now: now()) != nil { return true }
         if placeProposal(text) != nil { return true }
         if let entry = correctable, Correction.concerns(text, title: entry.subject.title), Correction.change(in: text, for: entry, now: now()) != nil { return true }
-        if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) || UndoTalk.isTakeBack(text) { return true }
+        if AppRouter.shared.subject != nil || MemoryNote.fact(in: text) != nil || MemoryNote.isQuestion(text) || UndoTalk.isTakeBack(text) || MissedAnswer.isQuestion(text) { return true }
         if pendingSwap != nil || pendingTaskWeek != nil || SwapTalk.read(text, modelContext: modelContext, now: now()) != nil || TaskTalk.read(text, now: now()) != nil { return true }
         if SimpleEntry.read(text, now: now()) != nil || SleepTalk.proposal(in: text, modelContext: modelContext) != nil { return true }
         if let plain = Politeness.unwrapped(text), SimpleEntry.read(plain, now: now()) != nil { return true }

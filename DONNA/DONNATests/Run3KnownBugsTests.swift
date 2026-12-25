@@ -78,10 +78,8 @@ final class Run3KnownBugsTests: XCTestCase {
         let event = all(CalendarEvent.self).first
         XCTAssertNotNil(event, "setup: one event was proposed and entered")
         let wanted = cal.date(from: DateComponents(year: 2027, month: 1, day: 12))!
-        XCTExpectFailure("R3-02: Tuesday next week becomes tomorrow (5.1.) and „Nächste Woche“ is part of the title") {
-            XCTAssertTrue(cal.isDate(event?.startTime ?? .distantPast, inSameDayAs: wanted), "\(String(describing: event?.startTime))")
-            XCTAssertEqual(event?.title, "Zahnarzt")
-        }
+        XCTAssertTrue(cal.isDate(event?.startTime ?? .distantPast, inSameDayAs: wanted), "\(String(describing: event?.startTime))")
+        XCTAssertEqual(event?.title, "Zahnarzt")
     }
 
     // MARK: - R3-03: „lösch das laufen heute“ offers to delete the whole routine
@@ -92,13 +90,9 @@ final class Run3KnownBugsTests: XCTestCase {
         await chat.process(userInput: "lösch das laufen heute")
         XCTAssertEqual(chat.phase, .awaitingConsent, "setup: a card was shown")
         let card = chat.currentProposal ?? ""
-        XCTExpectFailure("R3-03: the card offers „Routine „Laufen“ mit ihrem Verlauf löschen?“") {
-            XCTAssertFalse(card.contains("Verlauf löschen"), card)
-        }
+        XCTAssertFalse(card.contains("Verlauf löschen"), card)
         chat.confirm()
-        XCTExpectFailure("R3-03: after yes the routine and its history are gone (undo exists)") {
-            XCTAssertEqual(all(Routine.self).count, 1)
-        }
+        XCTAssertEqual(all(Routine.self).count, 1)
     }
 
     // MARK: - R3-04: „das lernen heute auf 15 uhr schieben“ names the block „Lernen Schieben“
@@ -110,9 +104,7 @@ final class Run3KnownBugsTests: XCTestCase {
         await chat.process(userInput: "kannst du das lernen heute auf 15 uhr schieben")
         XCTAssertEqual(chat.phase, .awaitingConsent, "setup: a card was shown")
         let card = chat.currentProposal ?? ""
-        XCTExpectFailure("R3-04: the verb ends up in the title") {
-            XCTAssertFalse(card.contains("Schieben"), card)
-        }
+        XCTAssertFalse(card.contains("Schieben"), card)
     }
 
     // MARK: - R3-05: a briefing at 13:00 still says „Guten Morgen“ and starts with a past event
